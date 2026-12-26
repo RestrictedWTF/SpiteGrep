@@ -2,6 +2,8 @@
 
 An experimental Rust search library and command for LF-delimited files, source trees and stdin on Windows x64. Archmage handles SIMD filtering by default. ISPC and Google Highway are optional comparison backends.
 
+[B25](docs/research/b25/README.md) adds Unicode-aware SIMD shortcuts and short literal counting. Across 7,680 measured fresh launches, the 0.25 build beat bgrep on 15 of 18 medians and 13 of 18 p95s, and packaged ripgrep 16 on 18 medians and 17 p95s. The absent folded search and both C-file filters favored bgrep. Earlier, simpler SpiteGrep builds still win on several workloads.
+
 [B24](docs/research/b24/README.md) selects a directory scheduler from the worker budget and filter options. CPython full lines fell from **44.09 to 32.47 ms** with four workers in a within-build comparison. Listing the 6,228-file Blood fixture fell from **82.97 to 24.58 ms** at the default worker count.
 
 [B23](docs/research/b23/README.md) adds one-shot ignore rules, globs, binary detection, Unicode case folding and structured output. On the i7 the compatibility baseline kept the original log regex lead and lost the generated tree count lead. The [18-workload campaign](docs/research/b23/summary.csv) includes results for the previous CLI, bgrep and ripgrep 14 and 16.

@@ -569,3 +569,20 @@ python tools/lab/b24.py docs/research/b24
 ```
 
 The second command writes to target/b24/scheduler. The last command recomputes the summary from the archived rounds.
+
+## B25
+
+Start with B23's environment, oracle and archived executables. Use the [v3 build](../../research/i7-14650hx/manifest.md) of ripgrep 16 with PCRE2 as $rg16v3. Use PowerShell 7 with native stdout redirection.
+
+```powershell
+cargo build --locked --release -p engine --example fold --target-dir target/b25
+cargo build --locked --release -p spitegrep --features native --target-dir target/b25
+Copy-Item target/b25/release/spitegrep.exe target/b25/spitegrep.exe
+python tools/lab/b23diff.py check 28000 target/b25/spitegrep.exe B25
+target/b25/release/examples/fold.exe target/b12/log50m.txt 100 > target/b25/kernel.csv
+python tools/lab/b23.py target/b23/wide 32 all B22=target/b22/release/spitegrep.exe B23=target/b23/compat.exe "bgrep=$bg" "rg14=$rg14" "rg16=$rg16" B25=target/b25/spitegrep.exe "rg16v3=$rg16v3"
+Copy-Item target/b25/kernel.csv target/b23/wide/
+python tools/lab/b25.py target/b23/wide
+```
+
+Run the example and CLI timing separately. Regenerate the archived summary tables with `python tools/lab/b23.py docs/research/b25` and `python tools/lab/b25.py docs/research/b25`.

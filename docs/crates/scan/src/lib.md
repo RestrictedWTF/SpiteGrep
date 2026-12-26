@@ -15,3 +15,7 @@ The Archmage starts function tests each 64-byte block for either of two byte val
 The [adaptive probe module](probe.md) reuses starts for the first-byte strategy and implements comparisons at separated offsets for dense candidates.
 
 The [trigram module](trigram.md) exports three-byte probes, a sampled single-byte alternative and selection helpers for required literals.
+
+## B25
+
+Export the [brief count kernel](brief.md) and [folded probe plan](fold.md). Both require an Archmage x86-64-v3 token.

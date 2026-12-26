@@ -168,3 +168,9 @@
 ## B24
 
 - [Decision](decisions/0024-walk.md), [directory dispatch](crates/cli/src/input.md#b24--directory-dispatch), [selection](crates/cli/src/paths.md), [tests](crates/cli/tests/everyday.md), [runner](tools/lab/b24.md), [commands](tools/lab/README.md#b24) and [results](research/b24/README.md)
+
+## B25
+
+- [Decision](decisions/0025-count.md), [counter](crates/scan/src/brief.md), [probe plan](crates/scan/src/fold.md), [Unicode guard](crates/engine/src/case.md), [engine](crates/engine/src/lib.md#b25), [tests](crates/engine/tests/fold.md), [driver](crates/engine/examples/fold.md), [commands](tools/lab/README.md#b25) and [results](research/b25/README.md)
+
+- [B25 summary calculations](tools/lab/b25.md)

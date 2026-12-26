@@ -34,3 +34,7 @@ B2 adds scan for byte primitives and CPU selection, engine for query planning an
 ## B24 · Parallel rule discovery
 
 Compare serial, queued and work-stealing walks on the same executable. Keep explicit controls and choose a default from worker budget and filter settings. See the [decision](../decisions/0024-walk.md) and [measurements](../research/b24/README.md).
+
+## B25 · Case folding and short counts
+
+Use two folded SIMD probes, conservative Unicode fallback and a line counter that carries one bit between blocks. Keep repeated and absent inputs in the [comparison](../research/b25/README.md).

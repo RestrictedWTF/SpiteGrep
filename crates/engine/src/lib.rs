@@ -1,3 +1,4 @@
+mod case;
 mod index;
 mod plan;
 pub use index::Signature;
@@ -38,6 +39,7 @@ impl Short {
 
 pub struct Query {
     regex: Option<Regex>,
+    folded: Option<case::Folded>,
     plan: Option<Plan>,
     required: Option<plan::Anchor>,
     backend: Backend,
@@ -47,13 +49,14 @@ pub struct Query {
 impl Query {
     pub fn new(pattern: &str, backend: Backend, strategy: Strategy) -> Result<Self, regex::Error> {
         if strategy == Strategy::Auto
-            && (3..=256).contains(&pattern.len())
+            && (1..=256).contains(&pattern.len())
             && pattern
                 .bytes()
                 .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b' ' | b'-'))
         {
             return Ok(Self {
                 regex: None,
+                folded: None,
                 plan: None,
                 required: Some(plan::Anchor::literal(pattern.as_bytes(), true)),
                 backend,
@@ -61,6 +64,17 @@ impl Query {
             });
         }
         let regex = Some(Regex::new(pattern)?);
+        let folded = if strategy == Strategy::Auto && matches!(backend, Backend::Archmage(_)) {
+            pattern
+                .strip_prefix("(?i)")
+                .filter(|s| {
+                    s.bytes()
+                        .all(|b| b.is_ascii_alphanumeric() || b" /_=:-@".contains(&b))
+                })
+                .and_then(case::Folded::new)
+        } else {
+            None
+        };
         let plan = if strategy == Strategy::Reference {
             None
         } else {
@@ -77,6 +91,7 @@ impl Query {
         };
         Ok(Self {
             required,
+            folded,
             regex,
             plan,
             backend,
@@ -91,6 +106,9 @@ impl Query {
     }
 
     pub fn kind(&self) -> &'static str {
+        if self.folded.is_some() {
+            return "fold";
+        }
         match &self.plan {
             None if self.required.is_some() => "prefilter",
             None => "regex",
@@ -115,6 +133,28 @@ impl Query {
         src: &[u8],
         mut emit: impl FnMut(&[u8]) -> io::Result<()>,
     ) -> io::Result<u64> {
+        if let Some(fold) = &self.folded
+            && let Backend::Archmage(token) = self.backend
+            && fold.supports(src)
+        {
+            if COUNT && let Some(key) = fold.probes.pair() {
+                return Ok(scan::brief::<true, true>(token, src, key));
+            }
+            let mut floor = 0;
+            let mut count = 0;
+            fold.probes.visit(token, src, |at| {
+                let after = at + fold.probes.len_bytes();
+                let end = memchr(10, &src[after..]).map_or(src.len(), |p| after + p);
+                if !COUNT {
+                    let start = memrchr(10, &src[floor..at]).map_or(floor, |p| floor + p + 1);
+                    emit(&src[start..end])?;
+                }
+                floor = end + 1;
+                count += 1;
+                Ok::<_, io::Error>(floor)
+            })?;
+            return Ok(count);
+        }
         if matches!(self.strategy, Strategy::Auto | Strategy::First)
             && let Backend::Archmage(token) = self.backend
             && let Some(Plan {
@@ -175,6 +215,16 @@ impl Query {
                 return Ok(0);
             }
             if COUNT && anchor.exact && self.strategy == Strategy::Auto && src.len() >= 4096 {
+                if needle.len() <= 2
+                    && let Backend::Archmage(token) = self.backend
+                    && finder.find_iter(&src[..1024]).nth(1).is_some()
+                {
+                    match *needle {
+                        [a] => return Ok(scan::brief::<false, false>(token, src, [a, 0])),
+                        [a, b] => return Ok(scan::brief::<true, false>(token, src, [a, b])),
+                        _ => {}
+                    }
+                }
                 let mut count = 0;
                 let mut remaining = src;
                 while let Some(at) = finder.find(remaining) {
@@ -188,7 +238,7 @@ impl Query {
             if (self.strategy == Strategy::Trigram
                 || (self.strategy == Strategy::Auto && src.len() < 4096))
                 && let Backend::Archmage(token) = self.backend
-                && needle.len() <= 64
+                && (3..=64).contains(&needle.len())
             {
                 let skip = anchor.offset;
                 let key = needle[skip..skip + 3].try_into().unwrap();

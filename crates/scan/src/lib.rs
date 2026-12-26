@@ -1,4 +1,8 @@
+mod brief;
+mod fold;
+pub use brief::brief;
 mod probe;
+pub use fold::Fold;
 mod trigram;
 use archmage::prelude::*;
 pub use probe::Probe;
