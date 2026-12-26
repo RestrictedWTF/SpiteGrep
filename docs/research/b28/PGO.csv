@@ -1,0 +1,8 @@
+build,group,cases,differences,reference_unavailable,context_deviations
+PGO,line,4000,0,0,0
+PGO,unicode,4000,0,0,0
+PGO,format,4000,0,0,0
+PGO,walk,4000,0,0,0
+PGO,binary,4000,0,0,0
+PGO,mixed,4000,0,3,25
+PGO,arguments,4000,0,0,0

@@ -2,9 +2,30 @@
 
 An experimental Rust search library and command for LF-delimited files, source trees and stdin on Windows x64. Archmage handles SIMD filtering by default. ISPC and Google Highway are optional comparison backends.
 
+[Build and search](#try-it) · [Rust API](crates/cli/README.md) · [C and C++](crates/native/README.md) · [PowerShell](tools/pwsh/README.md) · [All measurements](docs/README.md)
+
+## Fresh search on Windows
+
+[13,300 measured launches](docs/research/b28/README.md) on an i7-14650HX. Median / p95 in ms. The first four commands are from the original Blood suite with output directed to NUL. Every command starts a new process. Both programs use warm filesystem data. The regular SpiteGrep build uses no saved index, result cache, training profile, affinity settings or priority boost.
+
+| Workload | SpiteGrep | bgrep 0.1.9 | ripgrep 16 |
+|---|---:|---:|---:|
+| 50 MB literal, one worker | 13.72 / 14.72 | 13.99 / 15.12 | 25.81 / 27.16 |
+| 50 MB regex, one worker | 18.76 / 19.71 | 64.37 / 67.10 | 55.09 / 57.09 |
+| 10,000-file count, one worker | 176.91 / 187.07 | 207.57 / 218.26 | 187.37 / 199.02 |
+| 10,000-file count, defaults | 36.92 / 39.34 | 38.37 / 39.96 | 42.59 / 45.13 |
+| CPython C glob, four workers, pipe | 16.91 / 18.62 | 14.16 / 14.76 | 17.21 / 19.16 |
+
+The literal margin is small. SpiteGrep won 530 of 800 paired rounds. bgrep won all 160 C glob rounds and had a lower median on an absent folded literal. The [all-pipe comparison](docs/research/b25/README.md) also favored bgrep on literal and folder p95. The [reproduction guide](docs/tools/lab/README.md#b28) includes the stock rg14 and rg16 packages and a separate profile-guided experiment.
+
+## In-process search
+
 [B27](docs/research/b27/README.md) compiles `Invoke-SpiteGrep` into the [PowerShell module](tools/pwsh/README.md). A fresh 4 KiB count in an existing shell took **72.3 µs median and 168.5 µs p95**, with an edit before every twentieth call. Direct calls to the managed method took **43.0 µs median and 99.5 µs p95**.
 
 [B26](docs/research/b26/README.md) lets [Rust](crates/cli/README.md#search-the-current-filesystem), [C](crates/native/README.md#fresh-file-or-directory-search) and [PowerShell](tools/pwsh/README.md#search-a-file-or-tree-directly) search a file or directory freshly without a child process or snapshot. A 1 MiB count took **198 µs** in Rust, **422 µs** through the PowerShell function and **5.30 ms** as a CLI launch. The same integrations took **27.02, 27.57 and 33.52 ms** to walk CPython and return 5,062 records.
+
+<details>
+<summary>Earlier results and how the engine changed</summary>
 
 [B25](docs/research/b25/README.md) adds Unicode-aware SIMD shortcuts and short literal counting. Across 7,680 measured fresh launches, the 0.25 build beat bgrep on 15 of 18 medians and 13 of 18 p95s, and packaged ripgrep 16 on 18 medians and 17 p95s. The absent folded search and both C-file filters favored bgrep. Earlier, simpler SpiteGrep builds still win on several workloads.
 
@@ -54,6 +75,8 @@ B6 adds [persistent file sessions](docs/crates/cli/src/session.md) and a native 
 
 [B3 results](docs/research/b3/README.md) · [B2 comparison](docs/research/b2/README.md) · [Reproduce the runs](docs/tools/lab/README.md) · [B0 and B1](docs/research/i7-14650hx/README.md) · [B1 disassembly](docs/research/i7-14650hx/paired/asm/index.csv)
 
+</details>
+
 ## Try it
 
 Build on Windows x64 with Rust and the MSVC toolchain. The default workspace build needs no external SIMD compilers.
@@ -89,6 +112,20 @@ For source trees, add `--tree`. The default snapshot keeps owned bytes and worke
 ```powershell
 @("count`tResult|Option", "lines`tpub fn", "quit") | .\target\release\spitegrep.exe --session --tree -j4 .\crates
 ```
+
+## Search directly in PowerShell
+
+Build once in a Windows x64 PowerShell host with the Rust MSVC toolchain. The [module](tools/pwsh/README.md) loads an in-process DLL. Use the same PowerShell runtime to build and run it.
+
+```powershell
+./tools/pwsh/build.ps1
+Import-Module ./target/embed/SpiteGrep
+Invoke-SpiteGrep 'TODO|FIXME' ./crates -Glob '*.rs' -LineNumber
+$s = Open-SpiteGrep ./crates
+try { Find-SpiteGrep $s 'TODO|FIXME' -Count } finally { Close-SpiteGrep $s }
+```
+
+The cmdlet reads the current files and applies ignore rules. The session reuses a watched snapshot. It has [different selection and refresh semantics](crates/cli/README.md). Opening the module or a session has a one-time cost.
 
 ## Share a tree across commands
 
@@ -148,6 +185,8 @@ let count = search.count("TODO")?;
 | [crates/engine](crates/engine) | Query planning, verification and streaming |
 | [crates/cli](crates/cli) | Library, command, file I/O, tree traversal and ordered parallel search |
 | [crates/ipc](crates/ipc) | Windows named pipe listener and client |
+| [crates/native](crates/native) | C ABI, static library and DLL |
+| [tools/pwsh](tools/pwsh) | PowerShell module and managed binding |
 | [tools/bench](tools/bench) | Native Windows process and session benchmarks |
 | [tools/lab](tools/lab) | Opt-in benchmark harness and analysis |
 | [docs](docs/README.md) | Source mirrors, decisions, research and raw data |

@@ -616,3 +616,22 @@ python tools/lab/b27.py docs/research/b27
 ```
 
 If rebuilding in separate checkout paths changes the DLL digest, use a copy of the same B26-compatible DLL for both modules. All native code is unchanged in B27.
+
+## B28
+
+Use B26's native prerequisites, B10 and B12 corpora, the B21 executable from B22 and the B27 module. Use Python with assertions enabled, Rust 1.100.1, LLVM 23 llvm-profdata, a repository path without spaces and the stock bgrep, rg14 and rg16 paths from B23. Use an unused target/b28 directory. Regenerate the B23 oracle only if absent or invalid. Check tools and all errors before starting a timed run. Run the two timing suites separately.
+
+```powershell
+$env:RUSTFLAGS = '-C target-cpu=x86-64-v3'
+$env:PYTHONUTF8 = '1'
+$env:REF_RG = $rg16
+./tools/lab/b26build.ps1
+./tools/lab/b28build.ps1
+python tools/lab/b23diff.py check 28000 target/b26/spitegrep.exe B26
+python tools/lab/b23diff.py check 28000 target/b28/control.exe Control
+python tools/lab/b23diff.py check 28000 target/b28/pgo.exe PGO
+python tools/lab/b28.py target/b28 $bg $rg14 $rg16
+python tools/lab/b28host.py target/b28 $bg $rg14 $rg16
+```
+
+To recompute summaries from archived data, use `python tools/lab/b28.py docs/research/b28` and `python tools/lab/b22.py docs/research/b28/session`.

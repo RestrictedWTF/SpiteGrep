@@ -46,3 +46,7 @@ Use the CLI's new traversal, binary and case handling from Rust, a C static libr
 ## B27 · Compile the fresh PowerShell command
 
 Measure parameter binding, first-use costs and steady-state counts with equal-size edits across three input sizes. Keep the [raw evidence](../research/b27/README.md) separate from session benchmarks.
+
+## B28 · Profile-guided compilation
+
+Train an instrumented binary on an independent corpus, confirm full output behavior and compare both builds with the same third-party packages across four passes. Recheck the retained SDK separately. See the [decision](../decisions/0028-profile.md) and [evidence](../research/b28/README.md).

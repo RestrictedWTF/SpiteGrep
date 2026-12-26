@@ -1,0 +1,8 @@
+build,group,cases,differences,reference_unavailable,context_deviations
+Control,line,4000,0,0,0
+Control,unicode,4000,0,0,0
+Control,format,4000,0,0,0
+Control,walk,4000,0,0,0
+Control,binary,4000,0,0,0
+Control,mixed,4000,0,3,25
+Control,arguments,4000,0,0,0

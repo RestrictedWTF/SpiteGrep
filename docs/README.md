@@ -183,3 +183,7 @@
 ## B27
 
 - [Decision](decisions/0027-cmdlet.md), [compiled command](tools/pwsh/Session.md#b27), [module](tools/pwsh/SpiteGrep.md#b27), [drivers](tools/lab/b27.md), [commands](tools/lab/README.md#b27) and [results](research/b27/README.md)
+
+## B28
+
+- [Decision](decisions/0028-profile.md), [build](tools/lab/b28build.md), [training](tools/lab/b28train.md), [validation](tools/lab/b28.md), [host checks](tools/lab/b28host.md), [commands](tools/lab/README.md#b28) and [measurements](research/b28/README.md)
