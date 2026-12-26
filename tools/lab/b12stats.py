@@ -95,7 +95,7 @@ def process(root):
     write(root, "literal", "reference metric saving_ms low95 high95", intervals)
 
 
-def service(root, schedule_service=plan, profiles=None, *, singles=()):
+def service(root, schedule_service=plan, profiles=None, *, singles=(), rounds=ROUNDS):
     is_multi = profiles is not None
     if profiles is None:
         profiles = {"profile"}
@@ -108,7 +108,7 @@ def service(root, schedule_service=plan, profiles=None, *, singles=()):
     schedules = {}
     for tree, case, arm, seed in schedule_service():
         mask = 0
-        for i in range(-12, ROUNDS):
+        for i in range(-12, rounds):
             r = next(data)
             if (tree, case, arm, seed, i) != (
                 r["tree"],

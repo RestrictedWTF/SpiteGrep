@@ -46,3 +46,7 @@ Server sinks receive physical bytes plus optional patch metadata. Use `ipc::slic
 ## B17 shared copy routine
 
 `append_slices` reserves space for both logical slices relative to the vector's current length and appends them in order. The embedded library can receive several output callbacks for one query. It clears once before searching. `Parts::copy_into` clears first and then uses the same append routine. This keeps the B16 large-copy path, including its alignment handling and store fence. No handshake or shared-memory layout changes.
+
+## B18 owned results
+
+[Lines](lines.md) keeps a private answer beyond the lifetime of a mapped reply. Each channel owns a unique reference-counted identity used to reject updates across connections. The service emits block packets through the existing reply channel. Plain `request` and `request_parts` retain their semantics. When the optional directory event fires, the listener runs the idle handler and can prefetch [shared result slots](shared.md) for segmented clients.

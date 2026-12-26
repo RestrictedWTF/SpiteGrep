@@ -128,3 +128,9 @@
 - [Decision](decisions/0017-queue.md), [directory reads](crates/cli/src/watch.md), [tree](crates/cli/src/tree.md), [prefetch](crates/cli/src/blocks.md), [library](crates/cli/src/lib.md) and [copy path](crates/ipc/src/lib.md)
 - [Launcher](tools/bench/src/delivery.md), [campaign](tools/lab/b14.md), [validator](tools/lab/b12stats.md), [matrix](tools/lab/b17.md), [reproduction](tools/lab/README.md#b17) and [measurements](research/b17/README.md)
 - [Retained search API tests](crates/cli/tests/library.md) and [eager service compatibility](crates/cli/src/command.md)
+
+## B18
+
+- [Decision](decisions/0018-lines.md), [session](crates/cli/src/session.md), [tree](crates/cli/src/tree.md), [cache](crates/cli/src/results.md) and [service tests](crates/cli/tests/service.md)
+- [IPC](crates/ipc/src/lib.md), [owned line buffers](crates/ipc/src/lines.md) and [shared region](crates/ipc/src/shared.md)
+- [Launcher](tools/bench/src/delivery.md), [validation](tools/lab/b12stats.md), [legacy campaign](tools/lab/b14.md), [matrix](tools/lab/b18.md), [reproduction](tools/lab/README.md#b18) and [results](research/b18/README.md)

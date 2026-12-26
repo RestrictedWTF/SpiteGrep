@@ -35,3 +35,9 @@ The segmented modes record readiness once both slices are available and ownershi
 `idle-local` constructs a retained Rust `Searcher` inside the launcher. It runs the same edit and query sequence as `idle-split-retain`. Both endpoints use one reusable vector, compare the entire output to the oracle after stopping the clock and check final state. The local readiness timestamp equals ownership because the API returns the completed vector. The service also checks both logical slices.
 
 `SPITE_NO_REPEAT` suppresses the immediate second query and records zero for its absent timer. `SPITE_REARM` requires this option and a local searcher. It times a single refill after output verification and before sleeping, without consulting the next edit. `SPITE_IDLE_SWEEP` varies the delay before measured query zero by twelve-row block. The other queries, warmups and regular runs use the original 2 ms request. [Schedule and interpretation](../../lab/b17.md).
+
+## B18 independent service
+
+`idle-split-flat` and `idle-split-pages` start a separate normal-priority eager server. The launcher keeps one private `ipc::Lines` per requested pattern, selected by pattern text after file close. It times `Channel::update_lines` through the complete client-owned answer as `ready_ns`. `owned_ns` includes a second linear copy into an independent reusable vector. Record `payload_bytes` before any repeat. Verify the count, length, all slices, the single-slice accessor in flat mode and the final vector against the independent oracle after stopping the clocks.
+
+`SPITE_LARGE_IDLE_MS` sets the measured query-zero pause. `SPITE_IDLE_ALL` extends it to all three measured queries. Keep twelve short warmups. B18 requests no repeats. A single-answer trace has one phase record per first response plus three final checks. [Analysis](../../lab/b18.md).

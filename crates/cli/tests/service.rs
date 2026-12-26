@@ -646,3 +646,91 @@ fn copying_segments_covers_streaming_edges() {
         }
     }
 }
+
+#[test]
+fn owned_updates_recover_from_eviction_replacement_and_reconnection() {
+    for flat in [true, false] {
+        let server =
+            Server::with_options("owned", &["--eager", "--cache-lines", "--cache-queries=2"]);
+        let mut client = ipc::Channel::segmented(&server.name).unwrap();
+        let path = server.path.join("a");
+        let other = server.path.join("b");
+        let mut lines = if flat {
+            ipc::Lines::contiguous()
+        } else {
+            ipc::Lines::default()
+        };
+        let mut alternate = ipc::Lines::default();
+        let mut output = vec![];
+        for i in 0..20 {
+            let input = if i % 5 == 4 {
+                b"skip".to_vec()
+            } else {
+                b"hit\xff\n".repeat(i * 400 + 1)
+            };
+            if i % 3 == 0 {
+                fs::write(&other, &input).unwrap();
+                fs::rename(&other, &path).unwrap();
+            } else {
+                fs::write(&path, &input).unwrap();
+            }
+            if i % 4 == 1 {
+                client.update_lines("hit", &mut alternate).unwrap();
+            }
+            let expected = if i % 5 == 4 { 0 } else { i * 400 + 1 };
+            assert_eq!(
+                client.update_lines("hit", &mut lines).unwrap(),
+                expected as u64
+            );
+            lines.copy_into(&mut output);
+            let mut row = format!("{}:hit", path.display()).into_bytes();
+            row.extend_from_slice(b"\xff\n");
+            assert_eq!(output, row.repeat(expected));
+            if flat {
+                assert_eq!(lines.as_bytes(), Some(output.as_slice()));
+            }
+            client.update_lines("hit", &mut lines).unwrap();
+            assert_eq!(lines.transferred(), 16);
+            if i % 4 == 2 {
+                client.update_lines("a", &mut alternate).unwrap();
+                client.update_lines("skip", &mut alternate).unwrap();
+            }
+        }
+        fs::write(&path, b"after\n").unwrap();
+        assert_eq!(client.update_lines("after", &mut lines).unwrap(), 1);
+        drop(client);
+        fs::remove_file(&path).unwrap();
+        assert_eq!(lines.matches(), 1);
+        let mut again = ipc::Channel::segmented(&server.name).unwrap();
+        assert_eq!(again.update_lines("after", &mut lines).unwrap(), 0);
+        assert!(lines.is_empty());
+    }
+}
+
+#[test]
+fn owned_updates_cross_frame_limit_and_coexist_with_mapped_queries() {
+    let server = Server::with_options("oversize-lines", &["--cache-lines"]);
+    let path = server.path.join("a");
+    let mut client = ipc::Channel::segmented(&server.name).unwrap();
+    let mut lines = ipc::Lines::contiguous();
+    let line = format!("{}:hit\n", path.display());
+    let n = (4 * 1024 * 1024 / line.len()) + 1;
+    fs::write(&path, b"hit\n".repeat(n)).unwrap();
+    assert_eq!(client.update_lines("hit", &mut lines).unwrap(), n as u64);
+    assert!(lines.transferred() > 4 * 1024 * 1024);
+    assert!(lines.as_bytes().unwrap() == line.repeat(n).as_bytes());
+    assert_eq!(client.update_lines("hit", &mut lines).unwrap(), n as u64);
+    assert_eq!(lines.transferred(), 16);
+    fs::write(&path, b"hit\n").unwrap();
+    let ordinary = client.request("auto\tlines\thit").unwrap();
+    assert!(ordinary.mapped);
+    assert_eq!(ordinary.bytes, line.as_bytes());
+    assert_eq!(client.update_lines("hit", &mut lines).unwrap(), 1);
+    assert_eq!(lines.as_bytes().unwrap(), line.as_bytes());
+    assert!(client.update_lines("[", &mut lines).is_err());
+    assert_eq!(lines.as_bytes().unwrap(), line.as_bytes());
+    assert_eq!(
+        client.request("auto\tlines\thit").unwrap().bytes,
+        line.as_bytes()
+    );
+}

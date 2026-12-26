@@ -98,6 +98,9 @@ struct Client<'a> {
     name: &'a str,
     channel: Option<ipc::Channel>,
     embedded: Option<spitegrep::Searcher>,
+    updates: Option<std::collections::HashMap<String, ipc::Lines>>,
+    contiguous: bool,
+    transferred: usize,
     mapped: bool,
     split: bool,
     output: Vec<u8>,
@@ -106,7 +109,34 @@ struct Client<'a> {
 impl Client<'_> {
     fn check(&mut self, query: &str, answer: &Answer, start: i64) -> io::Result<(i64, i64)> {
         self.output.clear();
-        let (ready, owned) = if let Some(search) = &mut self.embedded {
+        let (ready, owned) = if let Some(updates) = &mut self.updates {
+            let pattern = query.strip_prefix("auto\tlines\t").unwrap();
+            let dest = updates.entry(pattern.to_owned()).or_insert_with(|| {
+                if self.contiguous {
+                    ipc::Lines::contiguous()
+                } else {
+                    ipc::Lines::default()
+                }
+            });
+            let channel = self.channel.as_mut().unwrap();
+            let n = channel.update_lines(pattern, dest)?;
+            let ready = now();
+            dest.copy_into(&mut self.output);
+            let owned = now();
+            self.transferred = dest.transferred();
+            require(n == answer.total && dest.len() == answer.bytes.len())?;
+            if self.contiguous {
+                require(dest.as_bytes() == Some(answer.bytes.as_slice()))?;
+            }
+            let mut rest = answer.bytes.as_slice();
+            for part in dest.slices() {
+                rest = rest
+                    .strip_prefix(part)
+                    .ok_or_else(|| io::Error::other("incorrect owned lines"))?;
+            }
+            require(rest.is_empty())?;
+            (ready, owned)
+        } else if let Some(search) = &mut self.embedded {
             let n = search.lines_into(
                 query.strip_prefix("auto\tlines\t").unwrap(),
                 &mut self.output,
@@ -224,6 +254,8 @@ pub(super) fn run(lab: &mut Lab, exe: &str, tree: &str, arm: &str, case: &str) -
                 | "idle-adaptive"
                 | "idle-park"
                 | "idle-local"
+                | "idle-split-pages"
+                | "idle-split-flat"
                 | "idle-split-retain"
                 | "idle-split-eager"
                 | "idle-split"
@@ -266,6 +298,9 @@ pub(super) fn run(lab: &mut Lab, exe: &str, tree: &str, arm: &str, case: &str) -
             name: "",
             channel: None,
             embedded: Some(state),
+            updates: None,
+            contiguous: false,
+            transferred: 0,
             mapped: false,
             split: false,
             output: Vec::with_capacity(4 * 1024 * 1024),
@@ -288,7 +323,7 @@ pub(super) fn run(lab: &mut Lab, exe: &str, tree: &str, arm: &str, case: &str) -
         "idle-split-retain" => {
             cmd.arg("--retain");
         }
-        "idle-split-eager" => {
+        "idle-split-eager" | "idle-split-pages" | "idle-split-flat" => {
             cmd.arg("--eager");
         }
         "idle-split" => {
@@ -350,6 +385,9 @@ pub(super) fn run(lab: &mut Lab, exe: &str, tree: &str, arm: &str, case: &str) -
         };
         let mut client = Client {
             embedded: None,
+            updates: matches!(arm, "idle-split-pages" | "idle-split-flat").then(Default::default),
+            contiguous: arm != "idle-split-pages",
+            transferred: 0,
             split,
             name: &name,
             channel,
@@ -387,7 +425,10 @@ fn exercise(
     let rearm = std::env::var_os("SPITE_REARM").is_some();
     let sweep = std::env::var_os("SPITE_IDLE_SWEEP").is_some();
     let single = std::env::var_os("SPITE_NO_REPEAT").is_some();
-    require(!single || std::env::var_os("SPITE_PHASES").is_none())?;
+    let delay_all = std::env::var_os("SPITE_IDLE_ALL").is_some();
+    let delay = std::env::var("SPITE_LARGE_IDLE_MS")
+        .map_or(Ok(2u64), |v| v.parse().map_err(io::Error::other))?;
+    require((1..=60000).contains(&delay))?;
     let deltas = if editor && arm != "idle-diff" {
         work.edits
             .iter()
@@ -407,11 +448,16 @@ fn exercise(
     let profile = std::env::var_os("SPITE_PHASES").is_some();
     let observe = std::env::var_os("SPITE_OBSERVE_PARK").is_some();
     require(!rearm || (single && client.embedded.is_some()))?;
+    let traffic = if client.updates.is_some() {
+        ",payload_bytes"
+    } else {
+        ""
+    };
     let maintenance = if rearm { ",rearm_ns" } else { "" };
     let fields = if observe { ",pause_ns,sleeping" } else { "" };
     let suffix = if profile { ",close_qpc,frequency" } else { "" };
     println!(
-        "tree,arm,case,seed,round,query,edit,mask,input_bytes,matches,bytes,setup_ns,write_ns,ready_ns,owned_ns,repeat_ns{suffix}{fields}{maintenance}"
+        "tree,arm,case,seed,round,query,edit,mask,input_bytes,matches,bytes,setup_ns,write_ns,ready_ns,owned_ns,repeat_ns{suffix}{fields}{maintenance}{traffic}"
     );
     for round in -12..lab.rounds {
         let pos = round.rem_euclid(12) as usize;
@@ -432,7 +478,9 @@ fn exercise(
         let pause = if observe { now() } else { 0 };
         if arm.starts_with("idle") {
             std::thread::sleep(std::time::Duration::from_millis(
-                if sweep && q == 0 && round >= 0 {
+                if (delay_all || q == 0) && round >= 0 && !sweep {
+                    delay
+                } else if sweep && q == 0 && round >= 0 {
                     match (round / 12) % 10 {
                         9 => 250,
                         i if i % 2 == 1 => 50,
@@ -474,6 +522,11 @@ fn exercise(
             query
         };
         let (ready, owned) = client.check(first, answer, close)?;
+        let transfer = if client.updates.is_some() {
+            format!(",{}", client.transferred)
+        } else {
+            String::new()
+        };
         let repeat = if single {
             0
         } else {
@@ -497,7 +550,7 @@ fn exercise(
             String::new()
         };
         println!(
-            "{tree},{arm},{case},{seed},{round},{q},{bits},{state},{size},{},{},{setup},{},{},{},{}{extra}{parking}{refill}",
+            "{tree},{arm},{case},{seed},{round},{q},{bits},{state},{size},{},{},{setup},{},{},{},{}{extra}{parking}{refill}{transfer}",
             answer.total,
             answer.bytes.len(),
             lab.ns(close - before),

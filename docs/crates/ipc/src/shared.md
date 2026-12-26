@@ -15,3 +15,7 @@ The internal `Mapping` owns the handle and view for both result and control regi
 A segmented connection keeps the gap in its physical slot. A second aligned atomic word in the 64-byte header packs two 32-bit offsets relative to the slot. Publish the bounds before the normal generation and mailbox completion. Check ordering and range against the response length on receipt, then validate slot bounds and generation before exposing logical slices. A zero-width gap means a single slice.
 
 Flat connections store logical bytes contiguously. Translate the changed physical interval into logical offsets, extending through the suffix when logical length changes. Keep the previous slot length for this check. New slots receive a full copy, and oversized replies fall back to ordinary logical framing.
+
+## B18 idle prefetch
+
+After a successful directory wake on a segmented connection, issue temporal hints at 64-byte intervals over up to eight most recently allocated result slots, bounded to 768 KiB total. Only occupied lengths are considered. Allocation order is independent of the pattern the client will send. A block update uses ordinary bytes and clears the region's slot table. The read hints neither publish a result nor change generation state.

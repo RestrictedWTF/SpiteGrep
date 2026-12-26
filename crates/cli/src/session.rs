@@ -237,6 +237,16 @@ impl<'a> Session<'a> {
         } else {
             request
         };
+        if let Some(update) = request.strip_prefix("blocks-v1\t") {
+            let (base, pattern) = update
+                .split_once('\t')
+                .ok_or_else(|| io::Error::other("missing update pattern"))?;
+            let base = base.parse().map_err(io::Error::other)?;
+            let Some(Source::Tree(tree)) = &mut self.source else {
+                return Err(io::Error::other("line updates require a tree"));
+            };
+            return tree.update_lines(self.queries.get(pattern)?, base, out);
+        }
         let (op, pattern) = request
             .split_once('\t')
             .filter(|(op, _)| matches!(*op, "count" | "lines"))

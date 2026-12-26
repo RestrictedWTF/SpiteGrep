@@ -49,3 +49,11 @@ The retained library and `--retain` service use five pending directory reads. Ea
 In the queued configuration, before rereading through a retained handle, prefetch up to 512 KiB of the old document for the subsequent exact comparison. Both stamp queries, the full read, block comparison, structural invalidation and snapshot replacement stay in the automatic path. The ordinary open-per-query policy remains the default.
 
 The eager regression test waits on the listener's duplicate event for eight successive resizes. It checks the pending path, the reset event and the refreshed document after every save.
+
+## B18 private line updates
+
+The [block protocol](../../ipc/src/lines.md) reads the current snapshot after the usual automatic drain. It takes the subscription for the compiled pattern. If its ID matches the caller's base, rescan every dirty block in sorted document order, even when the replacement contains no matches. An empty block removes prior lines. Otherwise, scan the entire current tree on the service thread and transmit all nonempty blocks. The cold path can use the optional trigram filter. A failed scan or write leaves no subscription for that revision, forcing a reset on retry.
+
+Keep one new revision after successful emission. Reuse the temporary serialization vector only if its capacity fits the configured line-cache limit. This limit does not bound the size of a cold result under construction or the client's retained bytes. Large responses can use ordinary pipe framing.
+
+The eager handler also hints up to 512 KiB of the existing spare read buffer for each pending retained path. This can shift work into the save interval. Reading the file and verifying both stamps remain mandatory.

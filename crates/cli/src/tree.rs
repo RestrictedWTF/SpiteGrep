@@ -516,6 +516,9 @@ impl Tree {
             if self.pending.paths.contains(path) {
                 let bytes = self.docs[*i].document.bytes();
                 blocks::prefetch::<64>(&bytes[..bytes.len().min(512 * 1024)]);
+                if let Some((_, buf)) = self.spare.iter().find(|(slot, _)| slot == i) {
+                    blocks::prefetch::<64>(&buf[..buf.len().min(512 * 1024)]);
+                }
             }
         }
         Ok(0)
@@ -869,6 +872,67 @@ impl Tree {
         output
     }
 
+    pub fn update_lines(
+        &mut self,
+        q: &Arc<Query>,
+        base: u64,
+        out: &mut ipc::Sink<'_>,
+    ) -> io::Result<u64> {
+        if !self.options.lines {
+            return Err(io::Error::other("line updates require --cache-lines"));
+        }
+        let previous = self
+            .results
+            .take(q, false, true)
+            .filter(|set| set.id == base);
+        let mut next = ResultSet::new(q, false);
+        next.delta = true;
+        phase!(Lookup);
+        let mut payload = std::mem::take(&mut self.scratch);
+        payload.clear();
+        payload.extend_from_slice(&next.id.to_le_bytes());
+        payload.extend_from_slice(&u64::from(previous.is_none()).to_le_bytes());
+        let mut total = 0;
+        let mut visit = |index: usize, mask: u64, full: bool| {
+            let doc = &self.docs[index].document;
+            blocks::visit(doc.bytes(), mask, |slot, data| -> io::Result<()> {
+                let start = payload.len();
+                payload.extend_from_slice(&(blocks::key(index, slot) as u64).to_le_bytes());
+                payload.extend_from_slice(&[0; 16]);
+                let matches = doc.search(data, q, false, &mut payload)?;
+                phase!(Scan);
+                if matches == 0 && full {
+                    payload.truncate(start);
+                } else {
+                    let len = (payload.len() - start - 24) as u64;
+                    payload[start + 8..start + 16].copy_from_slice(&len.to_le_bytes());
+                    payload[start + 16..start + 24].copy_from_slice(&matches.to_le_bytes());
+                    total += matches;
+                }
+                phase!(Patch);
+                Ok(())
+            })
+        };
+        if let Some(set) = previous {
+            for (index, mask) in set.dirty {
+                visit(index, mask, false)?;
+            }
+        } else {
+            for (index, entry) in self.docs.iter().enumerate() {
+                if !self.options.index || entry.document.index().candidate(q) {
+                    visit(index, blocks::active(entry.document.bytes()), true)?;
+                }
+            }
+        }
+        out(&payload, None)?;
+        phase!(Publish);
+        if payload.capacity() <= self.options.limit {
+            self.scratch = payload;
+        }
+        self.results.save(next, self.options.limit);
+        Ok(total)
+    }
+
     pub fn search(
         &mut self,
         q: &Arc<Query>,
@@ -881,7 +945,7 @@ impl Tree {
             self.options.lines
         };
         let limit = self.options.limit;
-        if enabled && let Some(mut set) = self.results.take(q, count) {
+        if enabled && let Some(mut set) = self.results.take(q, count, false) {
             phase!(Lookup);
             let mut fits = true;
             for (index, mask) in std::mem::take(&mut set.dirty) {

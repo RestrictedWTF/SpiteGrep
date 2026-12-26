@@ -55,3 +55,7 @@ The session passes byte slices to a sink, together with a dirty interval when th
 The [library](lib.md) and the wire command handler reuse `Queries`. A hit promotes the compiled query to the front. On a miss, compile before evicting the least recently used entry. Result entries reference compiled queries weakly.
 
 The service can duplicate the tree notification event and call the tree's idle handler between requests. Only the normal request path updates the snapshot. The stream session frames the two logical output slices in order, skipping any internal result-cache gap.
+
+## B18 block requests
+
+`Channel::update_lines` uses the automatic prefix on every call. The session applies normal filesystem refresh before splitting the revision from the pattern and looking up its compiled query. The underlying `blocks-v1` operation requires a tree with line caching. The request uses a version token from the previous response and has no fields for changed files or content.

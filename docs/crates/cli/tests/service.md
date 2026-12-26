@@ -19,3 +19,7 @@ The editor test opens an independent event-based connection. It checks that inva
 B16 exercises replacement by rename, truncation, deletion and recreation with retained handles and eager notification draining. It checks the expected Windows sharing violation when a retained reader conflicts with an exclusive open. A separate editor test replays 150 multi-position changes, switches between segmented and flat connections and compares complete output with independent line construction. Copy tests cover alignments 0 through 64 and lengths around the streaming threshold.
 
 A reply that grows past the 4 MiB mapping must return the complete byte stream over framed IPC. The test then issues a no-match query on the same connection. Invalid combinations of eager processing, priority, editor mode and disabled watching are rejected.
+
+B18 exercises contiguous and paged [client results](../../ipc/src/lines.md) against independently constructed output. The test alternates sizes, invalid UTF-8 content, no-match results, renames, stale revisions, query eviction, deletion and reconnect. An unchanged query returns only the 16-byte header. The old answer stays readable after disconnect.
+
+An additional test crosses the 4 MiB mapping limit with a reset, checks the full framed response, shrinks the file to a single matching line and interleaves updates with mapped queries. A failed pattern must leave the client's previous answer readable.

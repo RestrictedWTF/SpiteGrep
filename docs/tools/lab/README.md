@@ -428,3 +428,24 @@ if ($LASTEXITCODE) { throw 'B17 measurement' }
 The recorded B17 binaries come from `90894fd`. A subsequent change preserves single-event wakeups under `--eager`, which this matrix never enables. For the extra per-row copy statistic, run the latest B17 analysis on the recorded data.
 
 Rebuild from the final sources and run `python tools/lab/b17.py check` for the separate short-pause confirmation. Use `python tools/lab/b17.py docs/research/b17/check` to regenerate only those summaries.
+
+## B18
+
+Use the same Windows x64 native toolchain and B10 fixture layout as [B17](#b17). Keep the release from `595bcd6` in `target/b18/spitegrep.exe`. The campaign checks it against the archived B17 confirmation hash. Run on a quiet host with logical CPU 14 available. Use the workspace root so relative paths match the reference.
+
+```powershell
+$env:RUSTFLAGS = '-C target-cpu=x86-64-v3'
+cargo build --release --locked -p spitegrep -p bench --features native,phases
+if ($LASTEXITCODE) { throw 'profile build' }
+Copy-Item target/release/spitegrep.exe target/b18/profile.exe
+cargo build --release --locked -p spitegrep -p bench --features native
+if ($LASTEXITCODE) { throw 'release build' }
+python tools/lab/b18.py run
+if ($LASTEXITCODE) { throw 'B18 measurement' }
+```
+
+The [six configurations](b18.md) have different timing boundaries and pause lengths. To validate the checked-in data and regenerate the summaries without rerunning searches, use `python tools/lab/b18.py docs/research/b18` with Python 3.11 or later.
+
+For the separate CPython long-pause trace, use `python tools/lab/b18.py wake` after the main run. Rebuild only its summaries with `python tools/lab/b18.py docs/research/b18/wake`.
+
+Run `python tools/lab/b18.py check` for the paged confirmation after 250 ms before all three query sizes. Regenerate it from the archive with `python tools/lab/b18.py docs/research/b18/check`. Run campaigns sequentially because they edit the same fixtures.

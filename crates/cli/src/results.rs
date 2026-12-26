@@ -12,7 +12,8 @@ pub struct Part {
 
 pub struct ResultSet {
     key: Weak<Query>,
-    id: u64,
+    pub id: u64,
+    pub delta: bool,
     gap: std::ops::Range<usize>,
     change: Option<std::ops::Range<usize>>,
     count: bool,
@@ -28,6 +29,7 @@ impl ResultSet {
         static NEXT: AtomicU64 = AtomicU64::new(1);
         Self {
             id: NEXT.fetch_add(1, Ordering::Relaxed),
+            delta: false,
             gap: 0..0,
             change: None,
             key: Arc::downgrade(q),
@@ -177,12 +179,11 @@ impl Results {
         }
     }
 
-    pub fn take(&mut self, q: &Arc<Query>, count: bool) -> Option<ResultSet> {
+    pub fn take(&mut self, q: &Arc<Query>, count: bool, delta: bool) -> Option<ResultSet> {
         self.0.retain(|s| s.key.strong_count() != 0);
-        let pos = self
-            .0
-            .iter()
-            .position(|s| s.count == count && s.key.as_ptr() == Arc::as_ptr(q))?;
+        let pos = self.0.iter().position(|s| {
+            s.delta == delta && s.count == count && s.key.as_ptr() == Arc::as_ptr(q)
+        })?;
         self.0.remove(pos)
     }
 

@@ -137,6 +137,26 @@ impl Region {
         }
     }
 
+    pub(super) fn prefetch(&self) {
+        #[cfg(target_arch = "x86_64")]
+        {
+            use std::arch::x86_64::*;
+            let mut budget = 768 * 1024;
+            for slot in self.slots.iter().rev().take(8) {
+                let len = slot.len.min(budget);
+                for part in self.bytes(slot.offset, len).chunks(64) {
+                    unsafe {
+                        _mm_prefetch::<_MM_HINT_T0>(part.as_ptr().cast());
+                    }
+                }
+                budget -= len;
+                if budget == 0 {
+                    break;
+                }
+            }
+        }
+    }
+
     pub(super) fn clear(&mut self) {
         self.slots.clear();
         self.next = 0;

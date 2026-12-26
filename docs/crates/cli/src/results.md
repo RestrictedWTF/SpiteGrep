@@ -23,3 +23,7 @@ B15 tracks an ordered map of document numbers to dirty block masks per answer. R
 Keep part offsets logical. Store the output in one vector with an unused interval at a part boundary. To replace an equal-sized part, translate its start by the gap width if it lies to the right. To resize a part, move the intervening bytes with overlap-safe copies, consume the old part into the gap, then write the replacement. Grow by the missing space plus 512 bytes when needed. Compact gaps over 64 KiB. The allocation counts against the cache budget.
 
 The published patch covers changed physical bytes, including the interval crossed by a moving gap. Compaction replaces the entire range. Publication also carries the current gap bounds. A warm edit at the same boundary can change length without rewriting the rest of the file results. Edits far apart can still move substantial data.
+
+## B18 update subscriptions
+
+Use an independent cache entry for the [block protocol](../../ipc/src/lines.md). A compiled pattern can have a count, a full answer and an update subscription at the same time. Match the weak query identity and both mode flags. Every new subscription gets a fresh process-local result ID. Its payload stays in the client. The service retains the dirty map and the revision while the compiled query lives. Existing block comparisons, mark operations and structural cache resets apply to subscriptions too.

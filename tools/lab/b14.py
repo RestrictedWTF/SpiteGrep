@@ -104,6 +104,8 @@ def campaign(root, arms, programs, versions, schedule, *, options=None):
         writer.writeheader()
         for tree, case, arm, seed in schedule(arms):
             env = os.environ.copy()
+            env.pop("SPITE_LARGE_IDLE_MS", None)
+            env.pop("SPITE_IDLE_ALL", None)
             env.pop("SPITE_REARM", None)
             env.pop("SPITE_NO_REPEAT", None)
             env.pop("SPITE_IDLE_SWEEP", None)

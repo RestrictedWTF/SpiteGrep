@@ -1,3 +1,5 @@
+mod lines;
+pub use lines::Lines;
 mod edit;
 pub use edit::{Edit, edit_lines, parse_edits};
 mod event;
@@ -180,14 +182,21 @@ impl Listener {
             let mut reader = BufReader::new(&self.0);
             let mut out = BufWriter::with_capacity(128 * 1024, &self.0);
             let mut line = String::new();
-            let mut region = None;
+            let mut region: Option<Region> = None;
             let mut stop = false;
             let mut persistent = false;
             let mut split = false;
             let mut mailbox: Option<Mailbox> = None;
             while let Ok(true) = match &mailbox {
                 Some(ctrl) => ctrl.next(&mut reader, &mut line, &mut event, || {
-                    handle(None, &mut |_, _| Ok(())).is_ok()
+                    let ok = handle(None, &mut |_, _| Ok(())).is_ok();
+                    if ok
+                        && split
+                        && let Some(view) = &region
+                    {
+                        view.prefetch();
+                    }
+                    ok
                 }),
                 None => read_line(&mut reader, &mut line, LIMIT),
             } {
@@ -454,6 +463,7 @@ pub fn request(name: &str, query: &str, out: impl Write) -> io::Result<u64> {
 }
 
 pub struct Channel {
+    identity: std::sync::Arc<()>,
     reader: BufReader<File>,
     region: Option<Region>,
     mailbox: Option<Mailbox>,
@@ -571,6 +581,7 @@ impl Channel {
             _ => return Err(io::Error::other("channel negotiation failed")),
         };
         Ok(Self {
+            identity: std::sync::Arc::new(()),
             reader,
             region,
             mailbox: if fast {
