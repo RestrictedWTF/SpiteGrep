@@ -241,6 +241,7 @@
 - [Preparing the archive on wake](research/b32/gate/README.md), [paired runner](tools/lab/b32gate.md) and [commands](tools/lab/README.md#b32-parked-preparation)
 - [Request handoff](research/b32/handoff/README.md), [IPC clocks](crates/ipc/src/timing.md), [analysis](tools/lab/b32handoff.md) and [commands](tools/lab/README.md#b32-request-timing)
 - [Processor counters](tools/lab/b32cpu.md), [DPC analysis](tools/lab/b32dpc.md), [two independent hosts](tools/lab/b32duet.md) and [race commands](tools/lab/README.md#b32-independent-hosts)
+- [Write prefetch experiment](research/b32/intent/README.md), [paired measurements](tools/lab/b32intent.md) and [commands](tools/lab/README.md#b32-write-prefetch)
 - [Thread cycles and client observation](research/b32/cycles/README.md), [analysis](tools/lab/b32cycles.md) and [commands](tools/lab/README.md#b32-client-observation-and-thread-cycles)
 - [Repeated watcher names](research/b32/duplicate/README.md), [path comparison](crates/watch/src/lib.md#repeated-writes) and [commands](tools/lab/README.md#b32-duplicate-notifications)
 - [Client request storage](research/b32/frame/README.md), [phase runner](tools/lab/b32frame.md) and [commands](tools/lab/README.md#b32-requests-before-submission)

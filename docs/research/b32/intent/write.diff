@@ -1,0 +1,66 @@
+diff --git a/tools/catalog/src/live.rs b/tools/catalog/src/live.rs
+index 80caba5..097b9b6 100644
+--- a/tools/catalog/src/live.rs
++++ b/tools/catalog/src/live.rs
+@@ -416 +416 @@ impl<'a> Watched<'a> {
+-        archive: Option<&File>,
++        archive: Option<(&File, bool)>,
+@@ -436 +436 @@ impl<'a> Watched<'a> {
+-        if let Some(file) = archive
++        if let Some((file, _)) = archive
+@@ -450,0 +451,2 @@ impl<'a> Watched<'a> {
++        let exclusive =
++            buffer.len() >= 64 * 1024 && archive.is_some_and(|(_, supported)| supported);
+@@ -460 +462 @@ impl<'a> Watched<'a> {
+-            for bytes in [source, buffer] {
++            for (bytes, write) in [(source, false), (buffer, exclusive)] {
+@@ -462 +464,6 @@ impl<'a> Watched<'a> {
+-                    for line in data[..data.len().min(4096)].chunks(64) {
++                    let page_bytes = &data[..data.len().min(4096)];
++                    #[cfg(feature = "phases")]
++                    if write {
++                        sample.exclusive_bytes += page_bytes.len();
++                    }
++                    for line in page_bytes.chunks(64) {
+@@ -464 +471,9 @@ impl<'a> Watched<'a> {
+-                            _mm_prefetch::<_MM_HINT_T0>(line.as_ptr().cast());
++                            if write {
++                                std::arch::asm!(
++                                    "prefetchw [{p}]",
++                                    p = in(reg) line.as_ptr(),
++                                    options(nostack, readonly, preserves_flags)
++                                );
++                            } else {
++                                _mm_prefetch::<_MM_HINT_T0>(line.as_ptr().cast());
++                            }
+@@ -499,0 +515,6 @@ impl<'a> Watched<'a> {
++        let archive = archive.map(|file| {
++            use std::arch::x86_64::__cpuid;
++            let supported =
++                __cpuid(0x8000_0000).eax >= 0x8000_0001 && __cpuid(0x8000_0001).ecx & (1 << 8) != 0;
++            (file, supported)
++        });
+diff --git a/tools/catalog/src/timeline.rs b/tools/catalog/src/timeline.rs
+index 55ff981..e9ad739 100644
+--- a/tools/catalog/src/timeline.rs
++++ b/tools/catalog/src/timeline.rs
+@@ -105,0 +106 @@ pub(crate) struct Sample {
++    pub exclusive_bytes: usize,
+@@ -148 +149 @@ impl Trace {
+-            "serial,wake,collected,callbacks,enter,refreshed,updated,published,host_start,host_end,paths,changed,rescan,drain_ns,read_ns,transfer_ns,armed,signals,wakes,parked_breaks,probe,probed,success,prepared,wait,returned,slot,timeouts,peek,checked,ready,first_ns,last_ns,duplicate_writes,host_cycles,read_cycles,prep_switches,host_switches"
++            "serial,wake,collected,callbacks,enter,refreshed,updated,published,host_start,host_end,paths,changed,rescan,drain_ns,read_ns,transfer_ns,armed,signals,wakes,parked_breaks,probe,probed,success,prepared,wait,returned,slot,timeouts,peek,checked,ready,first_ns,last_ns,duplicate_writes,host_cycles,read_cycles,prep_switches,host_switches,exclusive_bytes"
+@@ -155 +156 @@ impl Trace {
+-                "{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{}",
++                "{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{}",
+@@ -193 +194,2 @@ impl Trace {
+-                s.host_switches
++                s.host_switches,
++                s.exclusive_bytes
+diff --git a/tools/catalog/tests/answers.rs b/tools/catalog/tests/answers.rs
+index 5442ad6..e28326a 100644
+--- a/tools/catalog/tests/answers.rs
++++ b/tools/catalog/tests/answers.rs
+@@ -795 +795,2 @@ fn shared_protocol(policy: &str) {
+-            assert_eq!(nums.len(), 38);
++            assert_eq!(nums.len(), 39);
++            assert!(nums[38] <= 256 * 1024);

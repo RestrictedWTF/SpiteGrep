@@ -1,0 +1,9 @@
+140026f49:         nopl    (%rax)
+140026f50:         cmpq    $0x40, %rax
+140026f54:         movl    $0x40, %ecx
+140026f59:         cmovbq    %rax, %rcx
+140026f5d:         prefetchw    (%rdx)
+140026f60:         addq    %rcx, %rdx
+140026f63:         subq    %rcx, %rax
+140026f66:         jne    0x140026f50 <.text+0x25f50>
+140026f68:         jmp    0x140026ea0 <.text+0x25ea0>

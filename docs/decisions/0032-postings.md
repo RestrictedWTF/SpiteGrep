@@ -79,3 +79,7 @@ The [paired host trial](../research/b32/duplicate/README.md) separates final dra
 The original application timer includes the tail of speculative staging, observation of the mailbox transition and applying its data. Keep that aggregate for comparison. Add two client timestamps and record entry into the event wait path. Preserve the protocol, ownership rules, polling budgets and normal release clocks.
 
 Add current-thread cycle deltas behind the phases feature. Compare with elapsed time within each clock on the same machine. Keep the complete first-answer timer as the acceptance test. The [study](../research/b32/cycles/README.md) reports associations with endpoint processors. Assigning a delay to an interrupt or driver requires simultaneous evidence.
+
+## Scratch buffer cache hints
+
+Retain the existing read prefetch on both inputs. The [write prefetch experiment](../research/b32/intent/README.md) showed no median paired transfer gain in the 104–133 kB group and a loss in the largest group. Keep the guarded assembly and counter in the research patch. A lower pooled p99 by itself is insufficient when the intended phase shows no reliable improvement.

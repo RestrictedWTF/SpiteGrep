@@ -1146,3 +1146,24 @@ python tools/lab/b32cycles.py docs/research/b32/cycles/dispatch
 ```
 
 For the pilot binaries use a separate copy of d29f9f2 and apply [pilot.diff](../../research/b32/cycles/pilot.diff) with git apply --unidiff-zero. The pilot records thread cycles only. Point the current runner at those release artifacts and choose a different destination. The on-disk program digests identify each capture.
+
+## B32 write prefetch
+
+Use separate source trees based on ed694f6. Keep one unchanged. In the other run git apply --unidiff-zero on [write.diff](../../research/b32/intent/write.diff). Build each with the usual x86-64-v3 flags. OLD and NEW refer to the two release directories. Only the control client is needed. The [analyzer](b32intent.md) expects a fresh root with two subdirectories created by the paired host runner.
+
+```powershell
+cargo build --offline --locked --release --manifest-path tools/catalog/Cargo.toml --features phases --bin catalog --example edits --target-dir target/catalog
+llvm-objdump -d --no-show-raw-insn "$NEW/catalog.exe" | Select-String 'prefetchw\s' -Context 4,4
+$root = "target/b32/intent-test"
+python tools/lab/b32frame.py "$root/warm" warm-hosts "$OLD/examples/edits.exe" "$OLD/catalog.exe" "$NEW/catalog.exe"
+python tools/lab/b32frame.py "$root/idle" idle-hosts "$OLD/examples/edits.exe" "$OLD/catalog.exe" "$NEW/catalog.exe"
+$env:PYTHONPATH = "tools/lab"
+python -c "from b32cores import capture, Path; capture(Path('$root/cpus.csv'))"
+python tools/lab/b32intent.py $root
+```
+
+Regenerate reports from the [archived rows](../../research/b32/intent/README.md).
+
+```powershell
+python tools/lab/b32intent.py docs/research/b32/intent
+```
