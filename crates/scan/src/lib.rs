@@ -112,3 +112,37 @@ pub fn classify<const F: bool>(backend: Backend, src: &[u8], out: &mut [u64], ke
         *dest = bits;
     }
 }
+
+#[attune(wrap, import_intrinsics)]
+pub fn starts<E>(
+    _token: X64V3Token,
+    src: &[u8],
+    first: [u8; 2],
+    visit: impl FnMut(usize) -> Result<(), E>,
+) -> Result<(), E> {
+    let mut visit = visit;
+    let a = _mm256_set1_epi8(first[0] as i8);
+    let b = _mm256_set1_epi8(first[1] as i8);
+    let (blocks, tail) = src.as_chunks::<64>();
+    for (i, block) in blocks.iter().enumerate() {
+        let [left, right] = block.as_chunks::<32>().0 else {
+            unreachable!()
+        };
+        let x = _mm256_loadu_si256(left);
+        let y = _mm256_loadu_si256(right);
+        let lo = _mm256_or_si256(_mm256_cmpeq_epi8(x, a), _mm256_cmpeq_epi8(x, b));
+        let hi = _mm256_or_si256(_mm256_cmpeq_epi8(y, a), _mm256_cmpeq_epi8(y, b));
+        let mut hits =
+            (_mm256_movemask_epi8(lo) as u32 as u64) | ((_mm256_movemask_epi8(hi) as u64) << 32);
+        while hits != 0 {
+            visit(i * 64 + hits.trailing_zeros() as usize)?;
+            hits &= hits - 1;
+        }
+    }
+    for (i, &x) in tail.iter().enumerate() {
+        if x == first[0] || x == first[1] {
+            visit(blocks.len() * 64 + i)?;
+        }
+    }
+    Ok(())
+}

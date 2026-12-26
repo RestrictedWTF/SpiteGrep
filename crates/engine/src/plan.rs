@@ -187,3 +187,20 @@ pub(crate) fn compile(pattern: &str) -> Option<Plan> {
         }),
     })
 }
+
+pub(crate) fn required(pattern: &str) -> Option<memchr::memmem::Finder<'static>> {
+    let hir = regex_syntax::parse(pattern).ok()?;
+    let parts = match hir.kind() {
+        HirKind::Literal(_) => std::slice::from_ref(&hir),
+        HirKind::Concat(v) => v.as_slice(),
+        _ => return None,
+    };
+    let literal = parts
+        .iter()
+        .filter_map(|p| match p.kind() {
+            HirKind::Literal(s) if s.0.len() >= 3 && !s.0.contains(&10) => Some(&s.0),
+            _ => None,
+        })
+        .max_by_key(|s| s.len())?;
+    Some(memchr::memmem::Finder::new(literal).into_owned())
+}

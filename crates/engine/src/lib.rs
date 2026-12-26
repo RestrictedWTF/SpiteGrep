@@ -9,15 +9,33 @@ use std::io::{self, Read};
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Strategy {
+    Auto,
     Sparse,
     Fused,
     Filtered,
     Reference,
 }
 
+struct Short {
+    mask: u64,
+    value: u64,
+}
+
+impl Short {
+    fn new(s: &[u8]) -> Self {
+        let mut bytes = [0; 8];
+        bytes[..s.len()].copy_from_slice(s);
+        Self {
+            mask: u64::MAX >> ((8 - s.len()) * 8),
+            value: u64::from_le_bytes(bytes),
+        }
+    }
+}
+
 pub struct Query {
     regex: Regex,
     plan: Option<Plan>,
+    required: Option<memchr::memmem::Finder<'static>>,
     backend: Backend,
     strategy: Strategy,
 }
@@ -30,7 +48,13 @@ impl Query {
         } else {
             plan::compile(pattern)
         };
+        let required = if plan.is_none() && strategy == Strategy::Auto {
+            plan::required(pattern)
+        } else {
+            None
+        };
         Ok(Self {
+            required,
             regex,
             plan,
             backend,
@@ -40,6 +64,7 @@ impl Query {
 
     pub fn kind(&self) -> &'static str {
         match &self.plan {
+            None if self.required.is_some() => "prefilter",
             None => "regex",
             Some(_) if self.strategy == Strategy::Filtered => "filtered",
             Some(p) => match p.check {
@@ -49,17 +74,85 @@ impl Query {
         }
     }
 
-    pub fn search(
+    pub fn search(&self, src: &[u8], emit: impl FnMut(&[u8]) -> io::Result<()>) -> io::Result<u64> {
+        self.execute::<false>(src, emit)
+    }
+
+    pub fn count(&self, src: &[u8]) -> io::Result<u64> {
+        self.execute::<true>(src, |_| Ok(()))
+    }
+
+    fn execute<const COUNT: bool>(
         &self,
         src: &[u8],
         mut emit: impl FnMut(&[u8]) -> io::Result<()>,
     ) -> io::Result<u64> {
+        if self.strategy == Strategy::Auto
+            && let Backend::Archmage(token) = self.backend
+            && let Some(Plan {
+                check: Check::Literals(a, b),
+                ..
+            }) = &self.plan
+            && a.len().max(b.len()) <= 32
+        {
+            let mut floor = 0;
+            let mut count = 0;
+            let packed = if a.len().max(b.len()) <= 8 {
+                Some((Short::new(a), Short::new(b)))
+            } else {
+                None
+            };
+            scan::starts(token, src, [a[0], b[0]], |at| {
+                if at < floor {
+                    return Ok(());
+                }
+                let tail = &src[at..];
+                let hit = if let Some((x, y)) = &packed
+                    && let Some(word) = tail.first_chunk::<8>()
+                {
+                    let word = u64::from_le_bytes(*word);
+                    (word & x.mask == x.value) | (word & y.mask == y.value)
+                } else {
+                    tail.starts_with(a) || tail.starts_with(b)
+                };
+                if hit {
+                    let end = memchr(10, &src[at..]).map_or(src.len(), |i| at + i);
+                    if !COUNT {
+                        let begin = memrchr(10, &src[floor..at]).map_or(floor, |i| floor + i + 1);
+                        emit(&src[begin..end])?;
+                    }
+                    floor = end + 1;
+                    count += 1;
+                }
+                Ok::<(), io::Error>(())
+            })?;
+            return Ok(count);
+        }
         if let Some(plan) = &self.plan {
             return if self.strategy == Strategy::Fused {
                 self.fast::<true>(plan, src, emit)
             } else {
                 self.fast::<false>(plan, src, emit)
             };
+        }
+        if let Some(finder) = &self.required {
+            let mut total = 0;
+            let mut floor = 0;
+            while let Some(i) = finder.find(&src[floor..]) {
+                let at = floor + i;
+                let start = memrchr(10, &src[floor..at]).map_or(floor, |p| floor + p + 1);
+                let end = memchr(10, &src[at..]).map_or(src.len(), |p| at + p);
+                let line = &src[start..end];
+                if self.regex.is_match(line) {
+                    total += 1;
+                    emit(line)?;
+                }
+                if end == src.len() {
+                    break;
+                }
+                floor = end + 1;
+            }
+            return Ok(total);
         }
         let mut begin = 0;
         let mut total = 0;
@@ -142,7 +235,17 @@ impl Query {
         mut reader: impl Read,
         mut emit: impl FnMut(&[u8]) -> io::Result<()>,
     ) -> io::Result<u64> {
-        let mut buf = vec![0; 256 * 1024];
+        self.buffered::<false>(&mut reader, &mut vec![0; 256 * 1024], &mut emit)
+    }
+
+    pub fn buffered<const COUNT: bool>(
+        &self,
+        mut reader: impl Read,
+        buf: &mut Vec<u8>,
+        mut emit: impl FnMut(&[u8]) -> io::Result<()>,
+    ) -> io::Result<u64> {
+        assert!(!buf.is_empty());
+        let mut emit = |line: &[u8]| if COUNT { Ok(()) } else { emit(line) };
         let mut held = 0;
         let mut count = 0;
         loop {
@@ -154,7 +257,7 @@ impl Query {
                 other => other?,
             };
             if n == 0 {
-                return Ok(count + self.search(&buf[..held], emit)?);
+                return Ok(count + self.execute::<COUNT>(&buf[..held], emit)?);
             }
             let end = held + n;
             let Some(last) = memrchr(10, &buf[held..end]) else {
@@ -162,7 +265,7 @@ impl Query {
                 continue;
             };
             let cut = held + last + 1;
-            count += self.search(&buf[..cut], &mut emit)?;
+            count += self.execute::<COUNT>(&buf[..cut], &mut emit)?;
             buf.copy_within(cut..end, 0);
             held = end - cut;
         }

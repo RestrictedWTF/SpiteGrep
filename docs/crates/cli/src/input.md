@@ -1,0 +1,11 @@
+# Windows file and tree input
+
+[Source](../../../../crates/cli/src/input.rs)
+
+The serial path opens a file and streams complete records with a reusable scratch vector. The optional mapping experiment opens a stable file with read-only sharing, keeps the guard alive while reading the map and handles zero-length files before mapping. File-backed maps require the caller to prevent concurrent modification, including through existing mappings.
+
+For multiple workers, keep a read-sharing guard open. Move nominal cuts forward to the byte after LF. Discard cuts inside an earlier partition. A very long line can therefore reduce parallelism. Workers open independent handles, seek to their starting offsets and read at most the assigned length. Keep the file and path stable for the run. Merge results in partition order and sum counts.
+
+Directory mode walks regular files, skipping dot-prefixed entries and Windows reparse points inside the root. There is no ignore-file processing or binary detection. The supplied root is explicit. Sort paths, divide the list into contiguous groups and reuse one scratch vector per group. Prefix each selected line or positive count with the file path and a colon. Names use display formatting. Errors propagate.
+
+Parallel workers buffer their entire output before merging. Peak memory can grow with output size, path count and the longest records. Use one worker for bounded streaming output. The main thread drains completed groups in order.

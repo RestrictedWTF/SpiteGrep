@@ -3,3 +3,5 @@
 [Source](../../../../crates/engine/tests/parity.rs)
 
 Use an independent split-inclusive line loop and regex::bytes oracle. Compare counts and ordered record bytes for every strategy and available backend, both in memory and across limited reads. Assert both benchmark patterns select their intended plans. Include different literals and numeric ranges, invalid UTF-8, NUL, CRLF, reversed fields, later valid hits, empty lines, absent final LF, offsets around 32 KiB boundaries and a record larger than the stream buffer.
+
+B3 adds automatic strategy and count-only checks. The held-out expressions exercise longer alternatives, a single literal, a literal followed by a range and mandatory text after a group.

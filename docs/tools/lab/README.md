@@ -51,3 +51,24 @@ python tools/lab/compare.py target/b2/verification --verification
 Check target/b2 for [raw data](b2.md) and [summaries](compare.md). Verify the programs.csv fingerprints against the expected reference tools. To recalculate statistics from the published CSVs, pass docs/research/b2 to compare.py and docs/research/b2/verification with --verification for the second comparison. No search executable is needed to recompute the statistics.
 
 For ordinary single-file use, start in a clean shell without the lab flags. Run `cargo build --locked --release` for the Rust-only command. Use `cargo test --release --locked` for Rust-only checks. The default workspace selection excludes the external B1 lab.
+
+## B3
+
+Use the B2 toolchain, reference paths and RUSTFLAGS above. Run from a Git checkout with B2 commit 1ee0296 available. The phase script rebuilds B2 in an ignored snapshot and saves the unmodified executable. In the published comparison the saved B2 binary came directly from the previous run. Use that artifact if available or copy the unmodified rebuild as below. Local rebuilds may have different SHA-256 digests.
+
+```powershell
+git clone --depth 1 --branch 16.0.0 https://github.com/BurntSushi/ripgrep.git target/rg-src
+git clone --depth 1 --branch v3.14.0 https://github.com/python/cpython.git target/cpython
+python tools/lab/phases.py
+Copy-Item target/b3/original.exe target/b3/b2.exe
+cargo build --locked --release --features native
+$paths = @('--blood', $bgrep, '--rg16', $rg16, '--rust', 'target/rg-src', '--cpp', $env:HIGHWAY_DIR, '--python', 'target/cpython')
+python tools/lab/b3.py --sweep
+python tools/lab/b3.py @paths
+python tools/lab/b3.py @paths --repeat
+python tools/lab/results.py
+```
+
+The pinned tree commits must be present in their respective checkouts. These experiments target the recorded CPU topology with SPITE_CPU=8 and four P-cores at 8, 10, 12 and 14. The launcher and analysis use that layout. Source trees appear under target/b3/trees. Store fresh material in an empty target/b3 directory. Run `python tools/lab/results.py docs/research/b3` to recheck the archived rounds without rebuilding any executable. This rewrites summary.csv with the same statistics.
+
+For the original B2 CLI timings, use a separate checkout at 1ee0296. Later releases explicitly select the B2 strategies in the B2 harness but share the newer CLI.

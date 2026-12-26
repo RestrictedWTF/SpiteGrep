@@ -27,3 +27,30 @@ fn mask_parity() {
     verify::<true>();
     verify::<false>();
 }
+
+#[test]
+fn start_offsets() {
+    let Some(Backend::Archmage(token)) = Backend::select("archmage") else {
+        return;
+    };
+    let src = b"abbcd\x00a\xff".repeat(40);
+    for offset in 0..32 {
+        for len in 0..=256 {
+            let buf = &src[offset..offset + len];
+            for first in [*b"aa", *b"bc", [0, 255]] {
+                let mut hits = vec![];
+                scan::starts(token, buf, first, |at| {
+                    hits.push(at);
+                    Ok::<_, ()>(())
+                })
+                .unwrap();
+                let expected: Vec<_> = buf
+                    .iter()
+                    .enumerate()
+                    .filter_map(|(i, c)| first.contains(c).then_some(i))
+                    .collect();
+                assert_eq!(hits, expected);
+            }
+        }
+    }
+}

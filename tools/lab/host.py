@@ -49,10 +49,10 @@ def core():
 
 
 @contextmanager
-def affinity(index):
+def affinity(index, *extra):
     process = api.GetCurrentProcess()
     old = mask(process)
-    if not api.SetProcessAffinityMask(process, 1 << index):
+    if not api.SetProcessAffinityMask(process, sum(1 << i for i in {index, *extra})):
         raise c.WinError(c.get_last_error())
     try:
         yield

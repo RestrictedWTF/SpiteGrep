@@ -29,6 +29,7 @@ fn check(pattern: &str, src: &[u8], widths: &[usize]) {
             continue;
         };
         for st in [
+            Strategy::Auto,
             Strategy::Sparse,
             Strategy::Fused,
             Strategy::Filtered,
@@ -42,6 +43,7 @@ fn check(pattern: &str, src: &[u8], widths: &[usize]) {
                 assert_eq!(q.kind(), "ordered");
             }
             for &width in widths {
+                assert_eq!(q.count(src).unwrap() as usize, expected.len());
                 let mut lines = Vec::new();
                 let emit = |line: &[u8]| {
                     lines.push(line.to_vec());
@@ -114,6 +116,11 @@ fn held_out() {
     }
     for p in [
         "BEGIN|END",
+        "BEGINNING|END",
+        "BEGIN[A-Z]+",
+        "BEGINNING",
+        "(?:abc|client)-[AB][0-9] limit=",
+        "limit=[0-9]+ BEGINNING",
         "BEGINS|END",
         "client-(A[1-5]|B[3-8]).*limit=[78][0-9]{2}",
         "client-[A-Z][0-9].*limit=[56][0-9]{2}",

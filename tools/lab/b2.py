@@ -24,7 +24,7 @@ def main():
     answers = corpus(path)
     executable = Path('target/release/spitegrep.exe')
     tools = dict(entry.split('=', 1) for entry in args.tools)
-    programs = {label: [str(executable), '--backend='+label] for label in
+    programs = {label: [str(executable), '--backend='+label, '--strategy=sparse'] for label in
                 ('archmage', 'ispc', 'highway')}
     programs['fused'] = [str(executable), '--backend=archmage', '--strategy=fused']
     programs['control'] = programs['archmage']

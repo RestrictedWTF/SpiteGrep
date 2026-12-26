@@ -1,16 +1,20 @@
+mod input;
 use engine::{Backend, Query, Strategy};
 use std::{
     env,
     ffi::OsString,
-    fs::File,
     io::{self, BufWriter, Write},
+    path::Path,
     process::ExitCode,
 };
 
 fn run() -> Result<bool, Box<dyn std::error::Error>> {
     let mut count = false;
+    let mut mapping = false;
+    let mut workers = 1;
+    let mut size = 256 * 1024;
     let mut backend = Backend::default();
-    let mut strategy = Strategy::Sparse;
+    let mut strategy = Strategy::Auto;
     let mut args: Vec<OsString> = vec![];
     let mut flags = true;
     for value in env::args_os().skip(1) {
@@ -18,7 +22,22 @@ fn run() -> Result<bool, Box<dyn std::error::Error>> {
         if flags && text.starts_with('-') && text != "-" {
             match text {
                 "--" => flags = false,
-                "--no-config" | "--color=never" | "-j1" | "-a" | "--text" => (),
+                "--mmap" => mapping = true,
+                "--no-mmap" => mapping = false,
+                "--no-config" | "--color=never" | "--no-ignore" | "-a" | "--text" => (),
+                flag if flag.starts_with("-j") => {
+                    workers = flag[2..].parse::<usize>()?;
+                    if !(1..=64).contains(&workers) {
+                        return Err("expected -j1 through -j64".into());
+                    }
+                }
+                flag if flag.starts_with("--buffer-kib=") => {
+                    let kib = flag[13..].parse::<usize>()?;
+                    if !(1..=4096).contains(&kib) {
+                        return Err("buffer must be 1..4096 KiB".into());
+                    }
+                    size = kib * 1024;
+                }
                 "-c" | "--count" => count = true,
                 "--version" => {
                     println!("spitegrep {}", env!("CARGO_PKG_VERSION"));
@@ -26,7 +45,7 @@ fn run() -> Result<bool, Box<dyn std::error::Error>> {
                 }
                 "-h" | "--help" => {
                     println!(
-                        "spitegrep [-c] [--backend=archmage|scalar|ispc|highway] [--strategy=sparse|fused|filtered|regex] PATTERN [PATH|-]\nSingle-file LF text search. ISPC and Highway require a native build."
+                        "spitegrep [-c] [-jN] [--buffer-kib=N] [--mmap] [--backend=archmage|scalar|ispc|highway] [--strategy=auto|sparse|fused|filtered|regex] PATTERN [PATH|-]\nLF text search. Directories skip dot entries and reparse points, with no ignore processing. Use --mmap only with stable files and -j1. ISPC and Highway require a native build."
                     );
                     return Ok(true);
                 }
@@ -35,6 +54,7 @@ fn run() -> Result<bool, Box<dyn std::error::Error>> {
                 }
                 flag if flag.starts_with("--strategy=") => {
                     strategy = match &flag[11..] {
+                        "auto" => Strategy::Auto,
                         "sparse" => Strategy::Sparse,
                         "fused" => Strategy::Fused,
                         "filtered" => Strategy::Filtered,
@@ -56,22 +76,16 @@ fn run() -> Result<bool, Box<dyn std::error::Error>> {
         backend,
         strategy,
     )?;
-    let input: Box<dyn io::Read> = match args.get(1) {
-        Some(p) if p != "-" => Box::new(File::open(p)?),
-        _ => Box::new(io::stdin().lock()),
+    let job = input::Job {
+        query,
+        count,
+        size,
+        workers,
+        mapping,
     };
+    let path = args.get(1).filter(|p| *p != "-").map(Path::new);
     let mut output = BufWriter::with_capacity(128 * 1024, io::stdout().lock());
-    let n = if count {
-        query.stream(input, |_| Ok(()))?
-    } else {
-        query.stream(input, |line| {
-            output.write_all(line)?;
-            output.write_all(b"\n")
-        })?
-    };
-    if count && n > 0 {
-        writeln!(output, "{n}")?;
-    }
+    let n = job.run(path, &mut output)?;
     output.flush()?;
     Ok(n > 0)
 }

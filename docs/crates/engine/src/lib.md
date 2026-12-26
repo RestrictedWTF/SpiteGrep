@@ -7,3 +7,9 @@ A Query keeps a compiled bytes regex for every pattern. Reference checks each LF
 Verify each candidate line once, then advance the search floor beyond its end. Filtered always delegates verification to the regex. A literal plan can accept a full prefix hit directly and checks the whole line with the regex on a false prefix. The [ordered verifier](plan.md) handles multiple occurrences and field ordering on ASCII. Non-ASCII records use the regex.
 
 Search emits borrowed records without LF and returns a u64 count. Stream starts with 256 KiB, processes the complete prefix through the last LF and retains the suffix. It doubles capacity for long records and processes the final unterminated record at EOF. Memory usage can grow with the longest line. Read and callback errors propagate.
+
+## Automatic planning
+
+For two LF-free literal alternatives up to 32 bytes, Archmage scans initial bytes in order. For lengths up to eight and sufficient remaining input, compare a single little-endian word under two length masks. Use safe prefix checks near EOF and for longer alternatives. Count only needs the next LF after a full match. Output also recovers the preceding boundary. An unsuccessful initial-byte probe advances to the next candidate. Branches with a frequent shared first byte can create considerable extra work.
+
+If the earlier plans fail and a [required literal](plan.md) exists, search for it with memmem and verify the whole candidate line. This covers mandatory text anywhere in a top-level concatenation. Otherwise use line-by-line regex checks. The count method and buffered count specialization suppress emission. The buffered API reuses the caller’s nonempty scratch vector across files.

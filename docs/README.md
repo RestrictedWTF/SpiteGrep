@@ -26,3 +26,12 @@
 - [Command](crates/cli/src/main.md) and [process tests](crates/cli/tests/process.md)
 - [Resident driver](crates/engine/examples/measure.md), [launcher](tools/lab/b2.md) and [analysis](tools/lab/compare.md)
 - [B2 results and raw samples](research/b2/README.md)
+
+## B3
+
+- [Input and parallelism decision](decisions/0003-input.md)
+- [Windows file and directory input](crates/cli/src/input.md)
+- [B2 process attribution](tools/lab/phases.md)
+- [Pinned source fixtures](tools/lab/trees.md)
+- [Process suite](tools/lab/b3.md) and [statistics](tools/lab/results.md)
+- [B3 results, controls and samples](research/b3/README.md)

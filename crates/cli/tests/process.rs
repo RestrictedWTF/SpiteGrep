@@ -40,3 +40,49 @@ fn no_match_and_errors() {
         assert!(error.stdout.is_empty() && !error.stderr.is_empty());
     }
 }
+
+#[test]
+fn splits_and_tree_order() {
+    use std::fs;
+    let root = std::env::temp_dir().join(format!("spitegrep-test-{}", std::process::id()));
+    fs::create_dir(&root).unwrap();
+    let nested = root.join("sub");
+    fs::create_dir(&nested).unwrap();
+    let first = root.join("a.txt");
+    let second = nested.join("b.txt");
+    let mut data = b"miss\nWARN ERROR\n".repeat(5000);
+    data.extend(vec![b'x'; 300000]);
+    data.extend_from_slice(b"ERROR\nWARN");
+    fs::write(&first, &data).unwrap();
+    fs::write(&second, b"WARN").unwrap();
+    fs::write(root.join(".hidden"), b"ERROR").unwrap();
+    fs::write(root.join("empty"), b"").unwrap();
+    let file = first.to_str().unwrap();
+    let baseline = invoke(&["--strategy=regex", "ERROR|WARN", file], b"");
+    assert!(baseline.status.success());
+    for option in ["-j2", "-j4", "-j16", "--mmap", "--buffer-kib=1"] {
+        let lines = invoke(&[option, "ERROR|WARN", file], b"");
+        assert!(lines.status.success());
+        assert_eq!(lines.stdout, baseline.stdout);
+        let count = invoke(&[option, "-c", "ERROR|WARN", file], b"");
+        assert_eq!(count.stdout, b"5002\n");
+    }
+    for workers in ["-j1", "-j4"] {
+        let tree = root.to_str().unwrap();
+        let counts = invoke(&[workers, "-c", "ERROR|WARN", tree], b"");
+        assert_eq!(
+            counts.stdout,
+            format!("{file}:5002\n{}:1\n", second.display()).as_bytes()
+        );
+        let lines = invoke(&[workers, "^WARN$", tree], b"");
+        assert_eq!(
+            lines.stdout,
+            format!("{file}:WARN\n{}:WARN\n", second.display()).as_bytes()
+        );
+    }
+    for path in [first, second, root.join(".hidden"), root.join("empty")] {
+        fs::remove_file(path).unwrap();
+    }
+    fs::remove_dir(nested).unwrap();
+    fs::remove_dir(root).unwrap();
+}

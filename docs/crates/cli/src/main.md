@@ -1,5 +1,9 @@
-# Single-file command
+# Command
 
-Run `spitegrep [-c] PATTERN [PATH|-]`. A missing path reads stdin. Use `--` before a pattern starting with a dash. Search is case sensitive by default. The command treats the input as LF-delimited text, preserves CR and NUL bytes, and adds LF to a selected unterminated record. It buffers up to 128 KiB of output. With `-c`, only a positive count is printed. Status is 0 for matches or a closed output pipe, 1 for no matches and 2 for errors.
+[Source](../../../../crates/cli/src/main.rs)
 
-The default selects Archmage when available and uses sparse line recovery. Select `--backend=scalar|archmage|ispc|highway` and `--strategy=sparse|fused|filtered|regex` to run comparisons. External backends require the native feature. The flags `-a`, `--text`, `--no-config`, `--color=never` and `-j1` describe existing behavior. There is no recursion, binary detection, color or parallel execution.
+Run `spitegrep [-c] [-jN] PATTERN [PATH|-]`. A missing path reads stdin. Use `--` before a pattern starting with a dash. Search is case sensitive by default. The command treats input as LF-delimited text, preserves CR and NUL bytes, and adds LF to a selected unterminated record. It buffers 128 KiB of output. With `-c`, only positive counts are printed. Status is 0 for matches or a closed output pipe, 1 for no matches and 2 for errors.
+
+The default selects Archmage when available and uses automatic planning. Select `--backend=scalar|archmage|ispc|highway` and `--strategy=auto|sparse|fused|filtered|regex` to compare engines. External backends require the native feature. The flags `-a`, `--text`, `--no-config`, `--color=never` and `--no-ignore` describe existing behavior.
+
+[Input](input.md) accepts one file or directory. Workers range from 1 through 64 with a default of 1. Stdin always runs serially. Set `--buffer-kib=N` for a starting capacity of 1 through 4096 KiB per worker. The default is 256. Use `--mmap` only on a stable, single file with one worker. `--no-mmap` selects streaming.
