@@ -85,14 +85,45 @@ fn answer(result: io::Result<u64>, out: &mut impl Write) -> io::Result<()> {
     }
 }
 
+pub(super) struct Queries {
+    backend: Backend,
+    strategy: Strategy,
+    capacity: usize,
+    queries: VecDeque<(String, Arc<Query>)>,
+}
+
+impl Queries {
+    pub(super) fn new(backend: Backend, strategy: Strategy, capacity: usize) -> Self {
+        Self {
+            backend,
+            strategy,
+            capacity,
+            queries: VecDeque::new(),
+        }
+    }
+    pub(super) fn get(&mut self, pattern: &str) -> io::Result<&Arc<Query>> {
+        let queries = &mut self.queries;
+        if let Some(i) = queries.iter().position(|(key, _)| key == pattern) {
+            let hit = queries.remove(i).unwrap();
+            queries.push_front(hit);
+        } else {
+            let q = Query::new(pattern, self.backend, self.strategy)
+                .map_err(|_| io::Error::other("invalid regex"))?;
+            if queries.len() == self.capacity {
+                queries.pop_back();
+            }
+            queries.push_front((pattern.to_owned(), Arc::new(q)));
+        }
+
+        Ok(&queries[0].1)
+    }
+}
+
 pub struct Session<'a> {
     path: &'a Path,
     mode: Mode,
-    backend: Backend,
-    strategy: Strategy,
     source: Option<Source>,
-    capacity: usize,
-    queries: VecDeque<(String, Arc<Query>)>,
+    queries: Queries,
     buf: Vec<u8>,
     pending: Vec<u8>,
 }
@@ -115,11 +146,8 @@ impl<'a> Session<'a> {
         Ok(Self {
             path,
             mode,
-            backend,
-            strategy,
             source,
-            capacity,
-            queries: VecDeque::new(),
+            queries: Queries::new(backend, strategy, capacity),
             buf,
             pending: Vec::with_capacity(128 * 1024),
         })
@@ -201,19 +229,7 @@ impl<'a> Session<'a> {
             .source
             .as_mut()
             .ok_or_else(|| io::Error::other("reload required"))?;
-        let queries = &mut self.queries;
-        if let Some(i) = queries.iter().position(|(key, _)| key == pattern) {
-            let hit = queries.remove(i).unwrap();
-            queries.push_front(hit);
-        } else {
-            let q = Query::new(pattern, self.backend, self.strategy)
-                .map_err(|_| io::Error::other("invalid regex"))?;
-            if queries.len() == self.capacity {
-                queries.pop_back();
-            }
-            queries.push_front((pattern.to_owned(), Arc::new(q)));
-        }
-        let q = &queries[0].1;
+        let q = self.queries.get(pattern)?;
         let count = op == "count";
         let pending = &mut self.pending;
         pending.clear();

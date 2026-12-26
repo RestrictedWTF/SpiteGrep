@@ -26,30 +26,29 @@ struct Slot {
 pub(super) struct Region {
     slots: Vec<Slot>,
     next: usize,
-    base: MEMORY_MAPPED_VIEW_ADDRESS,
-    _handle: OwnedHandle,
+    mapping: Mapping,
     version: u64,
 }
 
-impl Region {
-    fn map(handle: OwnedHandle, access: u32) -> io::Result<Self> {
-        let base = unsafe { MapViewOfFile(handle.as_raw_handle(), access, 0, 0, START + CAP) };
+pub(super) struct Mapping {
+    pub(super) base: MEMORY_MAPPED_VIEW_ADDRESS,
+    _handle: OwnedHandle,
+}
+
+impl Mapping {
+    fn map(handle: OwnedHandle, access: u32, size: usize) -> io::Result<Self> {
+        let base = unsafe { MapViewOfFile(handle.as_raw_handle(), access, 0, 0, size) };
         if base.Value.is_null() {
             return Err(io::Error::last_os_error());
         }
         Ok(Self {
             base,
             _handle: handle,
-            version: 0,
-            slots: vec![],
-            next: 0,
         })
     }
 
-    pub(super) fn create() -> io::Result<(Self, String)> {
-        let id = RandomState::new().hash_one(std::process::id());
-        let name = format!("{PREFIX}{id:016x}");
-        let encoded = wide(&name);
+    pub(super) fn create(name: &str, size: usize) -> io::Result<Self> {
+        let encoded = wide(name);
         let attrs = permissions()?;
         let handle = unsafe {
             let raw = CreateFileMappingW(
@@ -57,7 +56,7 @@ impl Region {
                 &attrs,
                 PAGE_READWRITE,
                 0,
-                (CAP + START) as u32,
+                size as u32,
                 encoded.as_ptr(),
             );
             let code = GetLastError();
@@ -71,7 +70,35 @@ impl Region {
             }
             handle
         };
-        Ok((Self::map(handle, FILE_MAP_WRITE)?, name))
+        Self::map(handle, FILE_MAP_WRITE, size)
+    }
+
+    pub(super) fn open(name: &str, access: u32, size: usize) -> io::Result<Self> {
+        let handle = unsafe { OpenFileMappingW(access, 0, wide(name).as_ptr()) };
+        if handle.is_null() {
+            return Err(io::Error::last_os_error());
+        }
+        Self::map(
+            unsafe { OwnedHandle::from_raw_handle(handle) },
+            access,
+            size,
+        )
+    }
+}
+
+impl Region {
+    fn new(mapping: Mapping) -> Self {
+        Self {
+            mapping,
+            version: 0,
+            slots: vec![],
+            next: 0,
+        }
+    }
+    pub(super) fn create() -> io::Result<(Self, String)> {
+        let id = RandomState::new().hash_one(std::process::id());
+        let name = format!("{PREFIX}{id:016x}");
+        Ok((Self::new(Mapping::create(&name, START + CAP)?), name))
     }
 
     pub(super) fn open(name: &str) -> io::Result<Self> {
@@ -81,23 +108,21 @@ impl Region {
         {
             return Err(io::Error::other("invalid shared region"));
         }
-        let handle = unsafe { OpenFileMappingW(FILE_MAP_READ, 0, wide(name).as_ptr()) };
-        if handle.is_null() {
-            return Err(io::Error::last_os_error());
-        }
-        Self::map(
-            unsafe { OwnedHandle::from_raw_handle(handle) },
-            FILE_MAP_READ,
-        )
+        Ok(Self::new(Mapping::open(name, FILE_MAP_READ, START + CAP)?))
     }
 
     fn generation(&self) -> &AtomicU64 {
-        unsafe { &*self.base.Value.cast::<AtomicU64>() }
+        unsafe { &*self.mapping.base.Value.cast::<AtomicU64>() }
     }
 
     pub(super) fn bytes(&self, offset: usize, len: usize) -> &[u8] {
         assert!(offset <= CAP && len <= CAP - offset);
-        unsafe { std::slice::from_raw_parts(self.base.Value.cast::<u8>().add(START + offset), len) }
+        unsafe {
+            std::slice::from_raw_parts(
+                self.mapping.base.Value.cast::<u8>().add(START + offset),
+                len,
+            )
+        }
     }
 
     pub(super) fn write(&mut self, offset: usize, bytes: &[u8]) {
@@ -105,7 +130,7 @@ impl Region {
         unsafe {
             std::ptr::copy_nonoverlapping(
                 bytes.as_ptr(),
-                self.base.Value.cast::<u8>().add(START + offset),
+                self.mapping.base.Value.cast::<u8>().add(START + offset),
                 bytes.len(),
             );
         }
@@ -159,7 +184,7 @@ impl Region {
     }
 }
 
-impl Drop for Region {
+impl Drop for Mapping {
     fn drop(&mut self) {
         unsafe {
             UnmapViewOfFile(self.base);

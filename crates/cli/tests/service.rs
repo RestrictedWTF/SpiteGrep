@@ -226,8 +226,13 @@ fn channels_publish_complete_replies_and_recover() {
     let a = server.path.join("a");
     let b = server.path.join("b");
     let prefix = format!("{}:", a.display());
-    for shared in [true, false, true] {
-        let mut channel = ipc::Channel::connect(&server.name, shared).unwrap();
+    for (shared, fast) in [(true, false), (false, false), (true, true), (true, false)] {
+        let mut channel = if fast {
+            ipc::Channel::mailbox(&server.name)
+        } else {
+            ipc::Channel::connect(&server.name, shared)
+        }
+        .unwrap();
         for size in [9, 4 * 1024 * 1024 - prefix.len() - 1, 4 * 1024 * 1024, 7] {
             let mut data = vec![b'x'; size];
             data[2] = 0;
@@ -344,4 +349,32 @@ fn pipe_client_session_refreshes_and_releases() {
         0,
         format!("{}:xx\n", file.display()).as_bytes(),
     );
+}
+
+#[test]
+fn mailbox_sleeps_recovers_and_reconnects() {
+    let server = Server::with_options("mailbox", &["--cache-lines"]);
+    let file = server.path.join("a");
+    let expected = format!("{}:a\n", file.display());
+    for _ in 0..3 {
+        let mut channel = ipc::Channel::mailbox(&server.name).unwrap();
+        std::thread::sleep(std::time::Duration::from_millis(8));
+        assert!(channel.request("auto\tlines\t[").is_err());
+        assert!(channel.request("mailbox-v1").is_err());
+        for length in [4085, 4086, 8192, 32768] {
+            let q = format!("auto\tlines\t{}", "x".repeat(length));
+            assert_eq!(channel.request(&q).unwrap().matches, 0);
+        }
+        for i in 0..500 {
+            let q = if i % 2 == 0 { "a" } else { "ø" };
+            let ans = channel.request(&format!("auto\tlines\t{q}")).unwrap();
+            assert_eq!(
+                ans.bytes,
+                if i % 2 == 0 { expected.as_bytes() } else { b"" }
+            );
+        }
+    }
+    server.check(&["--mailbox", "a"], 0, expected.as_bytes());
+    server.check(&["--mailbox", "--shared", "a"], 2, b"");
+    server.check(&["--mailbox", "--stop"], 2, b"");
 }

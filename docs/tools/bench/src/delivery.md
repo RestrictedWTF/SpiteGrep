@@ -11,3 +11,5 @@ Start the response timer after the last close. Send `auto<TAB>lines<TAB>pattern`
 B11 adds `cold` to rotate twelve distinct patterns against eight slots without writes. `indexed` enables document signatures and `trigram` requests the three-byte strategy. Both use shared delivery. Set `SPITE_REPORT_LOAD` to emit launch-to-ready nanoseconds on stderr separately from connection setup. See the [B11 runner](../../lab/b11stats.md).
 
 With `SPITE_PHASES` set, append close-time QPC ticks and frequency to each observation. The reader retains the original B10 schema otherwise. The [service runner](../../lab/b12service.md) joins these fields to a separate instrumented server trace.
+
+B13 adds `mailbox` and `idle`. Both use an independent service and a persistent mailbox connection. The idle variant sleeps for a requested 2 ms before each write so the server can park. The timer still begins after the file close. Check the mapped reply and a complete owned copy against the oracle, then repeat the request immediately.

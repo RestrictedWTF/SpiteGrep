@@ -95,3 +95,8 @@
 - [CLI comparison](tools/lab/b12.md), [service runs](tools/lab/b12service.md), [delivery](tools/bench/src/delivery.md), [statistics](tools/lab/b12stats.md) and [results](research/b12/README.md)
 
 - [Local Rust caller](crates/cli/examples/local.md), [replay](tools/lab/b12local.md) and [literal replication](tools/lab/b12literal.md)
+
+## B13
+
+- [Decision](decisions/0013-mailbox.md), [library](crates/cli/src/lib.md), [API tests](crates/cli/tests/library.md), [command](crates/cli/src/command.md), [query cache](crates/cli/src/session.md) and [embedded replay](crates/cli/examples/local.md)
+- [IPC](crates/ipc/src/lib.md), [mailbox](crates/ipc/src/mailbox.md), [mappings](crates/ipc/src/shared.md), [service tests](crates/cli/tests/service.md) and [launcher](tools/bench/src/delivery.md)

@@ -1,3 +1,5 @@
+mod mailbox;
+use mailbox::Mailbox;
 mod shared;
 use shared::{CAP, Region};
 use std::{
@@ -162,11 +164,22 @@ impl Listener {
             let mut region = None;
             let mut stop = false;
             let mut persistent = false;
-            while let Ok(true) = read_line(&mut reader, &mut line, LIMIT) {
-                if !persistent && matches!(line.as_str(), "shared-v1" | "stream-v1") {
-                    let hello = if line == "shared-v1" {
+            let mut mailbox: Option<Mailbox> = None;
+            while let Ok(true) = match &mailbox {
+                Some(ctrl) => ctrl.next(&mut reader, &mut line),
+                None => read_line(&mut reader, &mut line, LIMIT),
+            } {
+                if !persistent && matches!(line.as_str(), "shared-v1" | "stream-v1" | "mailbox-v1")
+                {
+                    let hello = if line != "stream-v1" {
                         match Region::create() {
                             Ok((view, id)) => {
+                                if line == "mailbox-v1" {
+                                    let Ok(ctrl) = Mailbox::create(&id) else {
+                                        break;
+                                    };
+                                    mailbox = Some(ctrl);
+                                }
                                 region = Some(view);
                                 writeln!(out, "map\t{id}")
                             }
@@ -224,6 +237,12 @@ impl Listener {
                     Ok(n) => {
                         if let Some(view) = mapped {
                             view.publish();
+                            if mailbox
+                                .as_ref()
+                                .is_some_and(|ctrl| ctrl.publish(n, offset, len))
+                            {
+                                continue;
+                            }
                             writeln!(out, "view\t{n}\t{offset}\t{len}")
                         } else {
                             writeln!(out, "ok\t{n}")
@@ -298,7 +317,7 @@ fn connect(name: &str) -> io::Result<File> {
 fn validate(query: &str) -> io::Result<()> {
     if query.len() > LIMIT
         || query.contains(['\n', '\r'])
-        || matches!(query, "shared-v1" | "stream-v1")
+        || matches!(query, "shared-v1" | "stream-v1" | "mailbox-v1")
     {
         return Err(io::Error::other("invalid request line"));
     }
@@ -371,6 +390,7 @@ pub fn request(name: &str, query: &str, out: impl Write) -> io::Result<u64> {
 pub struct Channel {
     reader: BufReader<File>,
     region: Option<Region>,
+    mailbox: Option<Mailbox>,
     buffer: Vec<u8>,
     broken: bool,
 }
@@ -383,8 +403,18 @@ pub struct Reply<'a> {
 
 impl Channel {
     pub fn connect(name: &str, shared: bool) -> io::Result<Self> {
+        Self::negotiate(name, shared, false)
+    }
+
+    pub fn mailbox(name: &str) -> io::Result<Self> {
+        Self::negotiate(name, true, true)
+    }
+
+    fn negotiate(name: &str, shared: bool, fast: bool) -> io::Result<Self> {
         let mut file = connect(name)?;
-        file.write_all(if shared {
+        file.write_all(if fast {
+            b"mailbox-v1\n"
+        } else if shared {
             b"shared-v1\n"
         } else {
             b"stream-v1\n"
@@ -400,6 +430,11 @@ impl Channel {
         Ok(Self {
             reader,
             region,
+            mailbox: if fast {
+                Some(Mailbox::open(line.strip_prefix("map\t").unwrap())?)
+            } else {
+                None
+            },
             buffer: vec![],
             broken: false,
         })
@@ -411,11 +446,20 @@ impl Channel {
             return Err(io::Error::other("channel closed"));
         }
         self.broken = true;
-        self.reader
-            .get_mut()
-            .write_all(format!("{query}\n").as_bytes())?;
         self.buffer.clear();
-        let result = match reply(&mut self.reader, &mut self.buffer)? {
+        let direct = if let Some(ctrl) = &self.mailbox {
+            ctrl.submit(query, self.reader.get_mut())?
+        } else {
+            self.reader
+                .get_mut()
+                .write_all(format!("{query}\n").as_bytes())?;
+            None
+        };
+        let response = match direct {
+            Some(r) => r,
+            None => reply(&mut self.reader, &mut self.buffer)?,
+        };
+        let result = match response {
             Response::Mapped(matches, offset, len) => {
                 let view = self
                     .region

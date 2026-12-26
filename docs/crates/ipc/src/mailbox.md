@@ -1,0 +1,11 @@
+# Mailbox protocol v1
+
+[Source](../../../../crates/ipc/src/mailbox.rs) · [Transport](lib.md) · [Mapping ownership](shared.md)
+
+One client and one server share a second, writable mapping named by appending `-control` to the validated result region name. Fresh Windows pagefile-backed storage starts at zero. The layout is C-compatible for this x64 build. Request and answer records start on separate 64-byte boundaries. Aligned atomic integers have no invalid bit patterns. The server copies inline atomic bytes into private storage, checks the length, UTF-8 and request syntax and never follows a shared pointer.
+
+Only one request can be outstanding. Before posting, the client resets the previous answer to idle. Each producer writes its fields then swaps the corresponding state to ready with acquire/release ordering. A consumer polls briefly, then attempts to change idle to sleeping. If publication won the race the consumer acquires ready. If parking won the producer must send a pipe notification. The server resets the request to idle after copying. The client cannot overwrite a request until receiving its answer.
+
+For an inline request up to 4,096 bytes, a sleeping server reads a single LF. Longer requests always send one normal line, which also wakes a parked reader. The server waits up to 600 µs before blocking. The client waits up to 160 µs. A mapped answer publishes the result generation before the control fields. A sleeping client receives the normal view frame. Errors and oversized results always travel over the pipe, so a polling client takes the timeout path in those cases. Pipe EOF ends a parked connection. A connected but unresponsive peer can still block the single-client service.
+
+Use only between trusted peers. The control mapping carries lengths, offsets and counts, with normal result bounds and generation checks on receipt. The client retains a read-only view of the independent result mapping. A reply borrows the channel until its last use. No concurrent reader may retain that view across requests.

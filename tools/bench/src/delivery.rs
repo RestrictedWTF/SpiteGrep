@@ -167,7 +167,14 @@ pub(super) fn run(lab: &mut Lab, exe: &str, tree: &str, arm: &str, case: &str) -
     require(
         matches!(
             arm,
-            "b9" | "pipe" | "stream" | "shared" | "page" | "indexed" | "trigram"
+            "b9" | "pipe"
+                | "stream"
+                | "shared"
+                | "mailbox"
+                | "idle"
+                | "page"
+                | "indexed"
+                | "trigram"
         ) && matches!(
             case,
             "hot" | "mixed" | "batch" | "cold" | "churn" | "wide" | "resize"
@@ -204,8 +211,13 @@ pub(super) fn run(lab: &mut Lab, exe: &str, tree: &str, arm: &str, case: &str) -
         if std::env::var_os("SPITE_REPORT_LOAD").is_some() {
             eprintln!("{}", lab.ns(start - launch));
         }
-        let mapped = matches!(arm, "shared" | "page" | "indexed" | "trigram");
-        let channel = if mapped || arm == "stream" {
+        let mapped = matches!(
+            arm,
+            "idle" | "mailbox" | "shared" | "page" | "indexed" | "trigram"
+        );
+        let channel = if matches!(arm, "idle" | "mailbox") {
+            Some(ipc::Channel::mailbox(&name)?)
+        } else if mapped || arm == "stream" {
             Some(ipc::Channel::connect(&name, mapped)?)
         } else {
             None
@@ -244,6 +256,9 @@ pub(super) fn run(lab: &mut Lab, exe: &str, tree: &str, arm: &str, case: &str) -
             state ^= bits;
             let query = &work.commands[q];
             let answer = &work.answers[q][state];
+            if arm == "idle" {
+                std::thread::sleep(std::time::Duration::from_millis(2));
+            }
             let before = now();
             let size = work.write(bits, state)?;
             let close = now();

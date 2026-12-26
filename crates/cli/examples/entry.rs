@@ -1,12 +1,3 @@
-#[allow(dead_code)]
-mod command {
-    include!("../src/main.rs");
-
-    pub fn invoke() {
-        assert!(run().unwrap());
-    }
-}
-
 fn stamp() -> i64 {
     unsafe extern "system" {
         fn QueryPerformanceCounter(t: &mut i64) -> i32;
@@ -18,7 +9,7 @@ fn stamp() -> i64 {
 
 fn main() {
     let entry = stamp();
-    command::invoke();
+    assert!(spitegrep::command::run().unwrap());
     let end = stamp();
     if let Ok(name) = std::env::var("SPITE_MEASURE_MODULE") {
         unsafe extern "system" {

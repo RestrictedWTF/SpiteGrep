@@ -15,3 +15,7 @@ A default connection carries one UTF-8 request terminated by LF, with a maximum 
 Call `channel.request("auto\tlines\tpattern")` for an automatically refreshed search. It returns `Reply { matches, bytes, mapped }`. A mapped reply carries only `view<TAB>matches<TAB>offset<TAB>length` over the pipe. The client borrows the byte range until its next mutable channel operation. The server publishes a generation after writing. Both sides count successful mapped replies. Overflow and stream mode return ordinary framed data in a client-owned reusable buffer. Query errors allow another request. Framing failures invalidate the channel.
 
 A cooperative client sends exactly one request and consumes its complete reply before sending another. Pipelining can overwrite the previous shared result. The Rust API enforces that lifetime by borrowing the channel.
+
+## Mailbox
+
+`Channel::mailbox` negotiates `mailbox-v1` on the same trusted endpoint. The server creates both mappings before sending the usual region name. The [control record](mailbox.md) handles the active request and answer. Oversized and parked transfers retain the existing pipe framing. The server serializes clients as before. A transport failure leaves the channel closed, while a query error permits another request.

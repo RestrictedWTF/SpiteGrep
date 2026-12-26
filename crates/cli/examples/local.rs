@@ -1,28 +1,3 @@
-#[allow(dead_code)]
-mod command {
-    include!("../src/main.rs");
-
-    pub fn open(root: &Path, workers: usize) -> io::Result<session::Session<'_>> {
-        session::Session::open(
-            root,
-            session::Mode::Tree(tree::Options {
-                workers,
-                mapping: false,
-                balanced: true,
-                index: false,
-                counts: false,
-                lines: true,
-                limit: 16 * 1024 * 1024,
-                watch: true,
-            }),
-            Backend::default(),
-            Strategy::Auto,
-            256 * 1024,
-            8,
-        )
-    }
-}
-
 use std::{
     fs,
     io::{self, BufRead},
@@ -80,7 +55,7 @@ fn main() -> io::Result<()> {
             let n = memchr::memchr_iter(10, &b).count() as u64;
             outputs.push((b, n));
         }
-        queries.push((format!("auto\tlines\t{p}"), outputs));
+        queries.push((p.to_owned(), outputs));
     }
     let mut schedule = vec![];
     for line in io::stdin().lock().lines() {
@@ -97,17 +72,15 @@ fn main() -> io::Result<()> {
         }
         schedule.push((*q, *file));
     }
-    let mut session = command::open(&root, if cpu == "1" { 1 } else { 4 })?;
+    let mut options = spitegrep::Options::default();
+    options.workers = cpu.parse().unwrap();
+    let mut session = spitegrep::Searcher::with_options(&root, options)?;
     let mut output = Vec::with_capacity(4 * 1024 * 1024);
     let mut times = Vec::with_capacity(schedule.len());
     let mut state = 0;
     let mut check = |q: usize, mask: usize, start: Instant| -> io::Result<u128> {
         let (request, answers) = &queries[q];
-        output.clear();
-        let n = session.search(request, &mut |chunk, _| {
-            output.extend_from_slice(chunk);
-            Ok(())
-        })?;
+        let n = session.lines_into(request, &mut output)?;
         let elapsed = start.elapsed().as_nanos();
         if n != answers[mask].1 || output != answers[mask].0 {
             return Err(io::Error::other(format!(

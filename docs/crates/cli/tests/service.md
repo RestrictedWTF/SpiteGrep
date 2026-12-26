@@ -7,3 +7,5 @@ Launch the server in a temporary tree and wait for readiness. Invoke distinct CL
 B9 also exercises the Rust client directly after writes. Preserve timestamps on an equal-length edit, replace a file by rename, change multiple files, add nested directories and remove all entries. A sharing violation must fail the automatic request, leave the last answer available and allow a retry after unlock. Compare repeated output below and above a 1 MiB cache budget byte for byte.
 
 B10 compares persistent framed and mapped channels with binary lines, no hits, malformed requests, multiple reconnects, exact arena capacity and overflow spanning multiple workers. Check that a locked second file leaves both prior answers intact and both updates appear after unlocking. Test query eviction, a mapped CLI request and a persistent client that queries after size changes, quits and releases the pipe.
+
+B13 runs the mapped boundary cases over the mailbox too. Exercise idle wakeup, a failed regex followed by success, a reserved handshake, request sizes around the 4 KiB limit and above the pipe buffer, alternating UTF-8 hit and miss requests, reconnects and conflicting CLI flags.

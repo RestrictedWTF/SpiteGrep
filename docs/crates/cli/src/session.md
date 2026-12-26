@@ -51,3 +51,5 @@ A metadata pass compares size, creation time and last-write time. Same-size rewr
 `--connect=NAME --shared --session` negotiates one [channel](../../ipc/src/lib.md) and prints `ready`. Send `lines<TAB>pattern` or `count<TAB>pattern`. The client prefixes each with `auto<TAB>` and converts replies into the same data and status frames used by tree sessions. Send `quit` or close stdin to release the channel. The service stays alive. Reconnect on transport failure.
 
 The session passes byte slices to a sink, together with a dirty interval when the tree has a cached result. File sessions, standard output and ordinary pipe clients use length frames. Tree sessions and servers can retain 1–64 compiled patterns. Evicting one allows its weakly keyed results to expire.
+
+The [library](lib.md) and the wire command handler reuse `Queries`. A hit promotes the compiled query to the front. On a miss, compile before evicting the least recently used entry. Result entries reference compiled queries weakly.

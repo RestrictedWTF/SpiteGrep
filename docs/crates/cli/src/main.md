@@ -1,29 +1,5 @@
-# Command
+# Command entry point
 
-[Source](../../../../crates/cli/src/main.rs)
+[Source](../../../../crates/cli/src/main.rs) · [Command and flags](command.md)
 
-Run `spitegrep [-c] [-n] [-jN] PATTERN [PATH|-]`. A missing path reads stdin. Use `--` before a pattern starting with a dash. Search is case sensitive by default. The command treats input as LF-delimited text, preserves CR and NUL bytes, and adds LF to a selected unterminated record. It buffers 128 KiB of output. Use `-n` or `--line-number` on one-shot searches to include one-based line numbers. `-c` takes precedence and prints only positive counts. Status is 0 for matches or a closed output pipe, 1 for no matches and 2 for errors.
-
-The default selects Archmage when available and uses automatic planning. Select `--backend=scalar|archmage|ispc|highway` and `--strategy=auto|trigram|first|sparse|fused|filtered|regex` to compare engines. Auto chooses adaptive SIMD positions for eligible Archmage literal alternatives. First retains the B3 first-byte scan. External backends require the native feature. The flags `-a`, `--text`, `--no-config`, `--color=never` and `--no-ignore` describe existing behavior.
-
-[Input](input.md) accepts one file or directory. An explicit `-jN` uses 1 through 64 workers. Omit it to select up to 24 for directories and up to eight for large streamed files, subject to CPU availability. Stdin always runs serially. Set `--buffer-kib=N` for a starting capacity of 1 through 4096 KiB per worker. The default is 256. Use `--mmap` only on a stable, single file with one worker. `--no-mmap` selects streaming.
-
-Directory searches with multiple workers default to `--schedule=queue`. Use `--schedule=static` to divide a sorted path list into contiguous groups. Both preserve per-file and path ordering. The scheduler option has no effect on stdin, serial searches or single-file partitioning.
-
-Use `--session [--no-mmap] FILE` for [persistent requests](session.md). Supply one regular file, one worker and no positional pattern or `-c`. Send the pattern and output mode in each request. Sessions map by default. The last explicit mapping flag wins.
-
-For a directory use `--session --tree [-jN] [--mmap] DIR`. The default copies regular files into an in-memory snapshot. `--no-mmap` also selects the snapshot for a tree. `--mmap` uses guarded views and requires stable files. `--schedule=bytes` balances input bytes by default. `--schedule=files` uses the B7 grouping. `--buffer-kib` has no effect on stored tree bytes. Use `--cache-counts` to reuse counts across unchanged documents. Use `--trigram-index` in a tree session or service to precompute per-file signatures for [cold queries](../../engine/src/index.md). See [tree search](tree.md).
-
-## Local service
-
-`--serve=NAME [-jN] [--no-watch] [--cache-counts] [--cache-lines] [--cache-mib=N] [--schedule=bytes|files] DIR` owns an editable tree snapshot. It prints `ready` when the named pipe is bound. Keep the process running. Use `--connect=NAME [-c] PATTERN` from another command. Output and match exit codes follow the directory CLI. Configure the backend, strategy and workers on the server. Use `--connect=NAME --stop` to shut it down.
-
-Ordinary requests drain [filesystem events](watch.md) before searching. Use `--no-watch` on the server to poll metadata instead. An owned standard-input tree can opt into notifications with `--watch` and the automatic commands. Use `--cache-lines` for incremental responses with full text. Both [cache modes](results.md) share a 16 MiB budget. Set `--cache-mib=N` with either mode to select 1–4096 MiB. `--changed=relative/path` forces one existing file update and skips all other checks. `--cached` skips all refresh work. These options are mutually exclusive. See [examples](../../../decisions/0008-refresh.md) and the [local transport](../../ipc/src/lib.md).
-
-## Shared client
-
-Add `--shared` to `--connect=NAME` for a mapped result, or combine it with `--session` for an interactive client. The persistent form reads tab-separated [queries](session.md) and automatically refreshes the service on each one. The client holds the only connection until quit or EOF. Close it before sending `--stop`. A single CLI invocation pays process and mapping setup each time.
-
-For a tree session or server, `--cache-queries=N` sets the number of compiled patterns retained, from 1 to 64. The default is eight. Retaining a pattern enables reuse of its line or count entry when that mode is enabled and the result still fits the byte budget.
-
-A build with `phases` adds a [service recorder](phase.md) around request handling. The normal CLI and service use the uninstrumented native release.
+Forward to the shared command runner. Return 0 for success or broken output pipes, 1 for no matches and 2 for errors. See the [library](lib.md) for embedded usage.
