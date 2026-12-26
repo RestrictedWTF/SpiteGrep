@@ -270,3 +270,18 @@ if ($LASTEXITCODE) { throw 'measurement' }
 ```
 
 Compare target/b9/fixtures.csv with the [reference](../../research/b9/fixtures.csv) before comparing performance. Keep these generated trees idle during the run. The [runner](b9stats.md) checks the restored trees after the last service exits. To analyze the archived samples without starting a service, run `python tools/lab/b9stats.py docs/research/b9`. To run one arm after fixture preparation, use `target/release/launch.exe 8,10,12,14 600 911 watch target/release/spitegrep.exe cpython watch`.
+
+## B10
+
+Use the B9 native environment and prepare the three B9 trees first. Preserve two native release builds of spitegrep.exe from separate checkouts. Place the B9 build from `3b99e44` at `target/b10/spitegrep.exe` and the page-rounded control from `132cdea` at `target/b10/page.exe`. See [binary identities](../../research/b10/programs.csv). Run from the final revision in an ordinary shell. Keep the generated trees idle. The script creates physical copies, edits only these copies and verifies restoration.
+
+```powershell
+cargo build --release --locked --features native -p spitegrep -p bench
+if ($LASTEXITCODE) { throw 'build' }
+python tools/lab/b10.py
+if ($LASTEXITCODE) { throw 'fixtures' }
+python tools/lab/b10stats.py run
+if ($LASTEXITCODE) { throw 'delivery' }
+```
+
+Compare target/b10/fixtures.csv with the [archived manifest](../../research/b10/fixtures.csv) before comparing timings. One current shared arm needs only the B10 build and prepared inputs. Run `target/release/launch.exe 8,10,12,14 360 1011 delivery target/release/spitegrep.exe cpython shared mixed` followed by `python tools/lab/b10.py verify`. To regenerate the analysis from the archived CSV files, run `python tools/lab/b10stats.py docs/research/b10`.

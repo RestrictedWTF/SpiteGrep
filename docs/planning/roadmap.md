@@ -12,6 +12,7 @@
 | [B7](../research/b7/README.md) | Measure first access, trace parent and child waits, and retain searchable source trees. |
 | [B8](../research/b8/README.md) | Refresh snapshots incrementally, balance byte ranges and query a local service across CLI invocations. |
 | [B9](../research/b9/README.md) | Watch Windows directories, update full-line replies and measure automatic queries on larger source trees. |
-| Next | Attribute tail latency in large replies and test mixed file edits, changing query sets and cache pressure. |
+| [B10](../research/b10/README.md) | Publish shared results, stage mixed-file edits and measure changing query sets. |
+| Next | Investigate the cost of rebalancing after file growth and independent updates to multiple files. Compare full scans on unseen queries with candidate filtering. |
 
 B2 adds scan for byte primitives and CPU selection, engine for query planning and verification, and cli for the command. Keep the measurement lab opt-in. Test changes against both B0 patterns and additional inputs with common prefixes, low and high match rates, and varying line lengths before changing the default verifier. Track file and resident results separately. Evaluate syntax and persistent indexing as separate comparisons.

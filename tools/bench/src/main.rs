@@ -1,3 +1,4 @@
+mod delivery;
 mod edit;
 mod search;
 mod tail;
@@ -119,7 +120,7 @@ fn main() -> io::Result<()> {
     let args: Vec<_> = env::args().skip(1).collect();
     let [cpu, rounds, seed, mode, rest @ ..] = &args[..] else {
         return Err(io::Error::other(
-            "launch CPU ROUNDS SEED startup LEFT RIGHT MODULE | search B5 B6 BGREP RG | series B6 | tail ENTRY | tree EXE NAME | edit B7 B8 | burst B8 | watch EXE TREE ARM",
+            "launch CPU ROUNDS SEED startup LEFT RIGHT MODULE | search B5 B6 BGREP RG | series B6 | tail ENTRY | tree EXE NAME | edit B7 B8 | burst B8 | watch EXE TREE ARM | delivery EXE TREE ARM CASE",
         ));
     };
     let mut freq = 0;
@@ -134,6 +135,7 @@ fn main() -> io::Result<()> {
     };
     assert!(lab.rounds > 0);
     match (mode.as_str(), rest) {
+        ("delivery", [exe, tree, arm, case]) => delivery::run(&mut lab, exe, tree, arm, case),
         ("watch", [exe, tree, arm]) => watch::run(&mut lab, exe, tree, arm),
         ("edit", [b7, b8]) => edit::run(&mut lab, Some(b7), b8),
         ("burst", [b8]) => edit::run(&mut lab, None, b8),
@@ -144,7 +146,7 @@ fn main() -> io::Result<()> {
         ("series", [b6]) => search::series(&mut lab, b6),
         ("search", [b5, b6, bg, rg]) => search::run(&mut lab, b5, b6, bg, rg),
         _ => Err(io::Error::other(
-            "expected startup LEFT RIGHT MODULE or search B5 B6 BGREP RG or series B6 or tail ENTRY or tree EXE NAME or edit B7 B8 or burst B8 or watch EXE TREE ARM",
+            "expected startup LEFT RIGHT MODULE or search B5 B6 BGREP RG or series B6 or tail ENTRY or tree EXE NAME or edit B7 B8 or burst B8 or watch EXE TREE ARM | delivery EXE TREE ARM CASE",
         )),
     }
 }

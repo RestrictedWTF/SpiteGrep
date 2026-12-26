@@ -1,0 +1,266 @@
+use super::{Lab, now, search::header};
+use std::{
+    fs,
+    io::{self, BufReader},
+    path::{Component, PathBuf},
+    process::{Command, Stdio},
+};
+
+struct Edit {
+    path: PathBuf,
+    contents: [Vec<u8>; 2],
+}
+
+struct Answer {
+    bytes: Vec<u8>,
+    total: u64,
+}
+
+struct Work {
+    commands: Vec<String>,
+    answers: Vec<Vec<Answer>>,
+    edits: Vec<Edit>,
+}
+
+fn require(valid: bool) -> io::Result<()> {
+    if valid {
+        Ok(())
+    } else {
+        Err(io::Error::other("delivery fixture or reply mismatch"))
+    }
+}
+
+impl Work {
+    fn load(tree: &str, width: usize) -> io::Result<Self> {
+        require(matches!(tree, "python" | "cpython" | "blood"))?;
+        let root = PathBuf::from("target/b10");
+        let oracle = root.join(format!("{tree}-oracle"));
+        let mut edits = vec![];
+        for (i, p) in fs::read_to_string(oracle.join("paths"))?
+            .lines()
+            .enumerate()
+        {
+            let relative = std::path::Path::new(p);
+            require(
+                relative
+                    .components()
+                    .all(|c| matches!(c, Component::Normal(_))),
+            )?;
+            let path = root.join(tree).join(relative);
+            let original = fs::read(&path)?;
+            let modified = fs::read(oracle.join(format!("file{i}")))?;
+            require(original != modified && original.len() == modified.len())?;
+            edits.push(Edit {
+                path,
+                contents: [original, modified],
+            });
+        }
+        let mut commands = vec![];
+        let mut answers = vec![];
+        for (i, pattern) in fs::read_to_string(oracle.join("patterns"))?
+            .lines()
+            .take(width)
+            .enumerate()
+        {
+            commands.push(format!("auto\tlines\t{pattern}"));
+            let mut states = vec![];
+            for mask in 0..16 {
+                let bytes = fs::read(oracle.join(format!("{i}-{mask}")))?;
+                let total = bytes.iter().filter(|&&b| b == 10).count() as u64;
+                states.push(Answer { bytes, total });
+            }
+            answers.push(states);
+        }
+        require(commands.len() == width && edits.len() == 4)?;
+        Ok(Self {
+            commands,
+            answers,
+            edits,
+        })
+    }
+
+    fn write(&self, bits: usize, state: usize) -> io::Result<usize> {
+        let mut size = 0;
+        for (i, edit) in self.edits.iter().enumerate() {
+            if bits & (1 << i) != 0 {
+                let bytes = &edit.contents[(state >> i) & 1];
+                fs::write(&edit.path, bytes)?;
+                size += bytes.len();
+            }
+        }
+        Ok(size)
+    }
+}
+
+struct Client<'a> {
+    name: &'a str,
+    channel: Option<ipc::Channel>,
+    mapped: bool,
+    output: Vec<u8>,
+}
+
+impl Client<'_> {
+    fn check(&mut self, query: &str, answer: &Answer, start: i64) -> io::Result<(i64, i64)> {
+        self.output.clear();
+        let (ready, owned) = if let Some(channel) = &mut self.channel {
+            let response = channel.request(query)?;
+            let ready = now();
+            if response.mapped {
+                self.output.extend_from_slice(response.bytes);
+            }
+            let owned = if response.mapped { now() } else { ready };
+            require(
+                response.mapped == self.mapped
+                    && response.matches == answer.total
+                    && response.bytes == answer.bytes,
+            )?;
+            (ready, owned)
+        } else {
+            let n = ipc::request(self.name, query, &mut self.output)?;
+            let ready = now();
+            require(n == answer.total)?;
+            (ready, ready)
+        };
+        if self.mapped || self.channel.is_none() {
+            require(self.output == answer.bytes)?;
+        }
+        Ok((ready - start, owned - start))
+    }
+}
+
+fn schedule(lab: &mut Lab, case: &str) -> Vec<(usize, usize)> {
+    let mut jobs = vec![];
+    match case {
+        "hot" => {
+            for q in 0..3 {
+                jobs.extend([(q, 1); 4]);
+            }
+        }
+        "mixed" | "resize" => {
+            for q in 0..3 {
+                for i in 0..4 {
+                    jobs.push((q, 1 << i));
+                }
+            }
+        }
+        "batch" => {
+            for q in 0..3 {
+                for bits in [3, 6, 12, 9] {
+                    jobs.push((q, bits));
+                }
+            }
+        }
+        _ => {
+            let mut queries = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11];
+            lab.shuffle(&mut queries);
+            for (i, q) in queries.into_iter().enumerate() {
+                jobs.push((q, 1 << (i % 4)));
+            }
+            return jobs;
+        }
+    }
+    lab.shuffle(&mut jobs);
+    jobs
+}
+
+pub(super) fn run(lab: &mut Lab, exe: &str, tree: &str, arm: &str, case: &str) -> io::Result<()> {
+    require(
+        matches!(arm, "b9" | "pipe" | "stream" | "shared" | "page")
+            && matches!(
+                case,
+                "hot" | "mixed" | "batch" | "churn" | "wide" | "resize"
+            ),
+    )?;
+    let rotating = matches!(case, "churn" | "wide");
+    let mut work = Work::load(tree, if rotating { 12 } else { 3 })?;
+    if case == "resize" {
+        for (i, edit) in work.edits.iter_mut().enumerate() {
+            edit.contents[1].extend_from_slice(&[b'\n'; 4][..=i]);
+        }
+    }
+    let name = format!("b10-{}", std::process::id());
+    let mut cmd = Command::new(exe);
+    cmd.arg(format!("--serve={name}"))
+        .arg(format!("-j{}", lab.cpu.count_ones()))
+        .arg("--cache-lines")
+        .stdin(Stdio::null());
+    if case == "wide" {
+        cmd.arg("--cache-queries=16");
+    }
+    cmd.arg(format!(r"target\b10\{tree}"));
+    let (_, mut child) = lab.spawn(&mut cmd)?;
+    let seed = lab.seed;
+    let result = (|| -> io::Result<()> {
+        require(header(&mut BufReader::new(child.stdout.take().unwrap()))? == "ready\n")?;
+        let start = now();
+        let mapped = matches!(arm, "shared" | "page");
+        let channel = if mapped || arm == "stream" {
+            Some(ipc::Channel::connect(&name, mapped)?)
+        } else {
+            None
+        };
+        let setup = if channel.is_some() {
+            lab.ns(now() - start)
+        } else {
+            0
+        };
+        let mut client = Client {
+            name: &name,
+            channel,
+            mapped,
+            output: Vec::with_capacity(4 * 1024 * 1024),
+        };
+        let mut jobs = schedule(lab, case);
+        let mut state = 0;
+        println!(
+            "tree,arm,case,seed,round,query,edit,mask,input_bytes,matches,bytes,setup_ns,write_ns,ready_ns,owned_ns,repeat_ns"
+        );
+        for round in -12..lab.rounds {
+            let pos = round.rem_euclid(12) as usize;
+            if round >= 0 && pos == 0 {
+                if rotating {
+                    for (_, bits) in &mut jobs {
+                        *bits = (*bits << 1) % 15;
+                    }
+                } else {
+                    lab.shuffle(&mut jobs);
+                }
+            }
+            let (q, bits) = jobs[pos];
+            state ^= bits;
+            let query = &work.commands[q];
+            let answer = &work.answers[q][state];
+            let before = now();
+            let size = work.write(bits, state)?;
+            let close = now();
+            let (ready, owned) = client.check(query, answer, close)?;
+            let (repeat, _) = client.check(query, answer, now())?;
+            println!(
+                "{tree},{arm},{case},{seed},{round},{q},{bits},{state},{size},{},{},{setup},{},{},{},{}",
+                answer.total,
+                answer.bytes.len(),
+                lab.ns(close - before),
+                lab.ns(ready),
+                lab.ns(owned),
+                lab.ns(repeat)
+            );
+        }
+        for (q, query) in work.commands.iter().enumerate() {
+            client.check(query, &work.answers[q][state], now())?;
+        }
+        drop(client);
+        ipc::request(&name, "stop", io::sink())?;
+        Ok(())
+    })();
+    if result.is_err() {
+        let _ = child.kill();
+    }
+    let output = child.wait_with_output();
+    work.write(15, 0)?;
+    let output = output?;
+    if !output.stderr.is_empty() {
+        eprintln!("{}", String::from_utf8_lossy(&output.stderr));
+    }
+    result?;
+    require(output.stderr.is_empty() && output.status.success())
+}

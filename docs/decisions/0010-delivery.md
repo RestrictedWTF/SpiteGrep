@@ -1,6 +1,6 @@
 # 0010 · Share full-line output with a resident client
 
-Accepted for B10. [B9](0009-watch.md)
+Accepted for B10. [Evidence](../research/b10/README.md) · [B9](0009-watch.md)
 
 ## Decision
 

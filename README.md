@@ -16,6 +16,8 @@ B6 adds [persistent file sessions](docs/crates/cli/src/session.md) and a native 
 
 [B9](docs/research/b9/README.md) watches Windows directories and updates cached full-line results after edits. Across 725-file and 3,196-file CPython trees and 6,228 Blood sources, a resident client received full results after an in-place save in **124.5 µs median, 260.3 µs p95**. Replacing a file by rename took **163.1 µs median, 315.6 µs p95**. Timings start after the save and include the full pipe reply for warm queries.
 
+[B10](docs/research/b10/README.md) adds shared-memory delivery. A resident client could read the complete full-line answer **79.75 µs** after an edit to one hot file and **92.55 µs** after rotating edits across four files, at the median. Copying those answers took the medians to 87.4 and 100.6 µs. The report covers tails, growing files, two-file batches and changing query sets.
+
 [B3 results](docs/research/b3/README.md) · [B2 comparison](docs/research/b2/README.md) · [Reproduce the runs](docs/tools/lab/README.md) · [B0 and B1](docs/research/i7-14650hx/README.md) · [B1 disassembly](docs/research/i7-14650hx/paired/asm/index.csv)
 
 ## Try it
@@ -63,6 +65,16 @@ $sg = '.\target\release\spitegrep.exe'
 ```
 
 Each ordinary request checks pending directory notifications. For metadata polling start the service with `--no-watch`. The optional count and full-line caches share 16 MiB by default. Set `--cache-mib=N` to adjust it. Use `--changed` only when you know the single tracked file that changed. Use `--cached` to read the existing snapshot without checking for edits. [Service details and limitations](docs/decisions/0009-watch.md).
+
+## Reuse a shared connection
+
+With the service running, use a persistent client for interactive queries. In PowerShell, this example sends two tab-separated commands and releases the channel.
+
+```powershell
+@("lines`tResult|Option", "lines`tpub fn", "quit") | .\target\release\spitegrep.exe --connect=project --shared --session
+```
+
+The client refreshes automatically and prints [length-prefixed replies](docs/crates/cli/src/session.md). It holds the service's only connection until quit or EOF. Add `--cache-queries=16` to the server command for a larger working set. The default is eight. Rust clients can [borrow the mapped answer](docs/crates/ipc/src/lib.md) until the next request. Replies over 4 MiB use the pipe.
 
 ## Project structure
 

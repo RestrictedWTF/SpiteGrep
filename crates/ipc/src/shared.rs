@@ -127,7 +127,7 @@ impl Region {
             }
             self.slots.swap_remove(index);
         }
-        let capacity = len.max(1).next_multiple_of(4096);
+        let capacity = (len + 256).min(CAP).next_multiple_of(256);
         if self.next + capacity > CAP {
             self.clear();
         }
@@ -164,5 +164,32 @@ impl Drop for Region {
         unsafe {
             UnmapViewOfFile(self.base);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::Patch;
+
+    #[test]
+    fn slots_survive_patches_and_reset_on_wrap() {
+        let (mut owner, name) = Region::create().unwrap();
+        let mut client = Region::open(&name).unwrap();
+        let mut send = |id, bytes: &[u8], range| {
+            let offset = owner.patch(bytes, Patch { id, range });
+            owner.publish();
+            assert!(client.receive(offset, bytes.len()).unwrap() == bytes);
+            offset
+        };
+        assert_eq!(send(1, b"abcdef", 0..0), 0);
+        assert_eq!(send(2, b"ghijkl", 0..0), 512);
+        assert_eq!(send(1, b"aBCdef", 1..3), 0);
+        assert_eq!(send(2, b"ghi", 3..3), 512);
+        assert_eq!(send(1, &[9; 700], 0..700), 1024);
+        assert_eq!(send(3, &vec![42; CAP], 0..0), 0);
+        assert_eq!(send(2, b"ghi", 0..0), 0);
+        assert!(client.receive(0, 3).is_err());
+        assert!(client.receive(usize::MAX, 1).is_err());
     }
 }

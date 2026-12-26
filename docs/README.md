@@ -80,3 +80,4 @@
 
 - [Shared output decision](decisions/0010-delivery.md), [transport](crates/ipc/src/lib.md), [mapped replies](crates/ipc/src/shared.md) and [dirty ranges](crates/cli/src/results.md)
 - [Batch updates](crates/cli/src/tree.md), [client commands](crates/cli/src/main.md), [sessions](crates/cli/src/session.md) and [service tests](crates/cli/tests/service.md)
+- [Edit fixtures](tools/lab/b10.md), [delivery benchmark](tools/bench/src/delivery.md), [statistics](tools/lab/b10stats.md) and [measurements](research/b10/README.md)
