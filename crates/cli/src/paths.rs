@@ -1,0 +1,130 @@
+use ignore::{
+    WalkBuilder,
+    overrides::{Override, OverrideBuilder},
+    types::{Types, TypesBuilder},
+};
+use std::{
+    env, io,
+    path::{Path, PathBuf},
+};
+
+#[derive(Default)]
+pub struct Filter {
+    pub implicit_root: bool,
+    pub no_ignore: bool,
+    pub hidden: bool,
+    pub unrestricted: u8,
+    pub no_dot: bool,
+    pub no_parent: bool,
+    pub no_global: bool,
+    pub no_exclude: bool,
+    pub no_vcs: bool,
+    pub no_repo: bool,
+    pub follow: bool,
+    pub fold: bool,
+    pub fold_globs: bool,
+    pub globs: Vec<(String, bool)>,
+    pub types: Vec<(String, bool)>,
+    pub definitions: Vec<(String, bool)>,
+    pub external: Vec<PathBuf>,
+    pub depth: Option<usize>,
+    pub max_bytes: Option<u64>,
+}
+
+pub struct Rules<'a> {
+    filter: &'a Filter,
+    globs: Override,
+    types: Types,
+}
+
+impl Filter {
+    pub fn compile(&self) -> io::Result<Rules<'_>> {
+        let mut types = TypesBuilder::new();
+        if !self.types.is_empty() || !self.definitions.is_empty() {
+            types.add_defaults();
+            for (value, add) in &self.definitions {
+                if *add {
+                    types.add_def(value).map_err(io::Error::other)?;
+                } else {
+                    types.clear(value);
+                }
+            }
+            for (name, positive) in &self.types {
+                if *positive {
+                    types.select(name);
+                } else {
+                    types.negate(name);
+                }
+            }
+        }
+        let globs = if self.globs.is_empty() {
+            Override::empty()
+        } else {
+            let mut builder = OverrideBuilder::new(env::current_dir()?);
+            for (g, fold) in &self.globs {
+                builder
+                    .case_insensitive(*fold || self.fold_globs)
+                    .map_err(io::Error::other)?;
+                builder.add(g).map_err(io::Error::other)?;
+            }
+            builder.build().map_err(io::Error::other)?
+        };
+        Ok(Rules {
+            filter: self,
+            globs,
+            types: types.build().map_err(io::Error::other)?,
+        })
+    }
+}
+
+impl Rules<'_> {
+    pub fn walk(
+        &self,
+        root: &Path,
+        mut visit: impl FnMut(PathBuf) -> io::Result<()>,
+    ) -> io::Result<()> {
+        let f = self.filter;
+        let mut walker = WalkBuilder::new(root);
+        let vcs = !f.no_ignore && !f.no_vcs;
+        let dot = !f.no_ignore && !f.no_dot;
+        walker
+            .hidden(!f.hidden)
+            .ignore(dot)
+            .parents(!f.no_ignore && !f.no_parent)
+            .git_ignore(vcs)
+            .git_global(vcs && !f.no_global)
+            .git_exclude(vcs && !f.no_exclude)
+            .require_git(!f.no_repo)
+            .ignore_case_insensitive(f.fold)
+            .follow_links(f.follow)
+            .max_depth(f.depth)
+            .max_filesize(f.max_bytes)
+            .overrides(self.globs.clone())
+            .types(self.types.clone())
+            .skip_stdout(true);
+        if dot {
+            walker.add_custom_ignore_filename(".rgignore");
+        }
+        for file in &f.external {
+            if let Some(e) = walker.add_ignore(file) {
+                return Err(io::Error::other(e));
+            }
+        }
+        for item in walker.build() {
+            let entry = item.map_err(io::Error::other)?;
+            if entry.file_type().is_some_and(|t| t.is_file()) {
+                let path = entry.into_path();
+                if f.implicit_root {
+                    visit(
+                        path.strip_prefix(".")
+                            .map(Path::to_path_buf)
+                            .unwrap_or(path),
+                    )?;
+                } else {
+                    visit(path)?;
+                }
+            }
+        }
+        Ok(())
+    }
+}

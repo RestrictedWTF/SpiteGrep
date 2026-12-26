@@ -1,6 +1,6 @@
 [package]
 name = "spitegrep"
-version = "0.21.0"
+version = "0.23.0"
 edition.workspace = true
 publish.workspace = true
 
@@ -9,6 +9,14 @@ phases = []
 native = ["engine/native"]
 
 [dependencies]
+ignore = "=0.4.35"
+grep-printer = "=0.3.2"
+grep-regex = "=0.1.15"
+grep-searcher = "=0.1.18"
+grep-matcher = "=0.1.10"
+termcolor = "=1.4.1"
+regex = "=1.13.2"
+serde_json = "1"
 memmap2 = "=0.9.12"
 memchr = "=2.8.4"
 engine = { path = "../engine" }

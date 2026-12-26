@@ -158,3 +158,9 @@
 - [Decision](decisions/0022-embed.md), [ABI](crates/native/include/spitegrep.md), [adapter](crates/native/src/lib.md), [Rust host](crates/native/examples/host.md) and [native usage](../crates/native/README.md)
 - [PowerShell](tools/pwsh/SpiteGrep.md), [binding](tools/pwsh/Session.md), [package](tools/pwsh/build.md), [smoke test](tools/pwsh/test.md) and [examples](../tools/pwsh/README.md)
 - [Build](tools/lab/b22build.md), [three host drivers](tools/lab/b22.md), [process controls](tools/lab/b22check.md), [archive](tools/archive/src/main.md), [reproduction](tools/lab/README.md#b22) and [results](research/b22/README.md)
+
+
+## B23
+
+- [Decision](decisions/0023-selection.md), [command](crates/cli/src/command.md), [options](crates/cli/src/flags.md), [filters](crates/cli/src/paths.md), [dispatch](crates/cli/src/input.md), [native output](crates/cli/src/plain.md) and [rich output](crates/cli/src/output.md)
+- [Rust API](crates/cli/src/lib.md), [integration checks](crates/cli/tests/everyday.md), [process controls](crates/cli/tests/process.md), [differential testing](tools/lab/b23diff.md), [timing](tools/lab/b23.md), [commands](tools/lab/README.md#b23) and [report](research/b23/README.md)

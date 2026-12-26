@@ -540,3 +540,20 @@ cargo run --locked --manifest-path tools/archive/Cargo.toml --release --target-d
 ```
 
 Stop on errors. The archive test requires target/b22/signatures.rkyv to be absent. Preserve any earlier archive under a different filename before rerunning. Absolute paths affect oracle bytes. The managed assembly is compiled by the local PowerShell runtime and its build digest may change. The pilot import results describe the earlier source-loading prototype. Reproduce the timing summary offline with `python tools/lab/b22.py docs/research/b22`. See [results](../../research/b22/README.md) and [native usage](../../../crates/native/README.md).
+
+## B23
+
+Prepare the B12 data, B10 CPython tree and B22 release binary. Use the native B22 build environment at the repository root. Set $rg16, $rg14 and $bg to the paths of the archived Windows packages. Run sequentially on an otherwise idle machine with Python assertions enabled.
+
+```powershell
+$env:RUSTFLAGS = '-C target-cpu=x86-64-v3'
+$env:PYTHONUTF8 = '1'
+$env:REF_RG = $rg16
+cargo build --release --locked -p spitegrep --features native --target-dir target/b23
+Copy-Item target/b23/release/spitegrep.exe target/b23/compat.exe
+python tools/lab/b23diff.py oracle 28000
+python tools/lab/b23diff.py check 28000 target/b23/compat.exe B23
+python tools/lab/b23.py target/b23/cost 20 all B22=target/b22/release/spitegrep.exe B23=target/b23/compat.exe "bgrep=$bg" "rg14=$rg14" "rg16=$rg16"
+```
+
+To inspect a generated case, use `python tools/lab/b23diff.py show 180 target/b23/compat.exe`. Rebuild the [performance summary](../../research/b23/summary.csv) with `python tools/lab/b23.py docs/research/b23`. The differential harness stores its local reference data in target/b23. Keep binaries, generated fixtures and local transcripts out of Git.

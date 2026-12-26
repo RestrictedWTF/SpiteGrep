@@ -1,4 +1,8 @@
-use engine::Query;
+use super::{
+    output::{Rich, Show, Style},
+    paths::Rules,
+    plain::{Answer, Plain},
+};
 use memmap2::Mmap;
 use std::os::windows::fs::{FileExt, MetadataExt, OpenOptionsExt};
 use std::{
@@ -15,17 +19,6 @@ pub fn parallelism(cpus: usize, directory: bool, len: u64) -> usize {
     } else {
         cpus.min((len / (4 * 1024 * 1024)) as usize).clamp(1, 8)
     }
-}
-
-pub struct Job {
-    pub query: Query,
-    pub count: bool,
-    pub numbered: bool,
-    pub size: usize,
-    pub workers: usize,
-    pub auto: bool,
-    pub dynamic: bool,
-    pub mapping: bool,
 }
 
 pub(crate) fn collect(
@@ -79,253 +72,360 @@ fn ranges(file: &File, len: u64, jobs: usize) -> io::Result<Vec<(u64, u64)>> {
     Ok(result)
 }
 
-fn ordered<T: Send>(
-    parts: Vec<T>,
-    out: &mut impl Write,
-    run: impl Fn(T, &mut Vec<u8>) -> io::Result<u64> + Sync,
-) -> io::Result<u64> {
-    thread::scope(|scope| {
-        let mut handles = vec![];
-        let run = &run;
-        for part in parts {
-            handles.push(thread::Builder::new().spawn_scoped(scope, move || {
-                let mut bytes = Vec::new();
-                let n = run(part, &mut bytes)?;
-                Ok::<_, io::Error>((n, bytes))
-            })?);
-        }
-        let mut total = 0;
-        for handle in handles {
-            let (n, bytes) = handle
-                .join()
-                .map_err(|_| io::Error::other("search worker failed"))??;
-            out.write_all(&bytes)?;
-            total += n;
-        }
-        Ok(total)
-    })
+pub enum Search {
+    Native(Box<Plain>),
+    Rich(Box<Rich>),
+    Files,
 }
 
-impl Job {
-    fn stream(
-        &self,
-        reader: impl Read,
-        scratch: &mut Vec<u8>,
-        prefix: &[u8],
-        out: &mut impl Write,
-    ) -> io::Result<u64> {
-        if self.count {
-            self.query.buffered::<true>(reader, scratch, |_| Ok(()))
-        } else if self.numbered {
-            let mut number = 1;
-            engine::chunks(reader, scratch, |slice| {
-                self.numbered(slice, &mut number, prefix, out)
-            })
-        } else {
-            self.query.buffered::<false>(reader, scratch, |line| {
-                out.write_all(prefix)?;
-                out.write_all(line)?;
-                out.write_all(b"\n")
-            })
+pub struct Job<'a> {
+    pub search: Search,
+    pub style: &'a Style,
+    pub rules: Rules<'a>,
+    pub size: usize,
+    pub workers: usize,
+    pub auto: bool,
+    pub dynamic: bool,
+    pub mapping: bool,
+}
+
+struct Scratch {
+    bytes: Vec<u8>,
+    rich: Option<grep_searcher::Searcher>,
+}
+
+struct ResultFile {
+    path: PathBuf,
+    hit: bool,
+    bytes: Vec<u8>,
+}
+
+impl Job<'_> {
+    fn scratch(&self) -> Scratch {
+        match &self.search {
+            Search::Native(_) => Scratch {
+                bytes: vec![0; self.size],
+                rich: None,
+            },
+            Search::Rich(rich) => Scratch {
+                bytes: vec![],
+                rich: Some(rich.worker()),
+            },
+            Search::Files => Scratch {
+                bytes: vec![],
+                rich: None,
+            },
         }
     }
 
-    fn numbered(
+    fn search_stream(
         &self,
-        src: &[u8],
-        number: &mut u64,
-        prefix: &[u8],
+        path: &Path,
+        explicit: bool,
+        reader: impl Read,
+        scratch: &mut Scratch,
         out: &mut impl Write,
-    ) -> io::Result<u64> {
-        let mut last = 0;
-        let count = self.query.search(src, |line| {
-            let at = line.as_ptr().addr() - src.as_ptr().addr();
-            *number += memchr::memchr_iter(10, &src[last..at]).count() as u64;
-            last = at + line.len();
-            out.write_all(prefix)?;
-            write!(out, "{number}:")?;
-            out.write_all(line)?;
-            out.write_all(b"\n")
-        })?;
-        *number += memchr::memchr_iter(10, &src[last..]).count() as u64;
-        Ok(count)
+    ) -> io::Result<bool> {
+        match &self.search {
+            Search::Native(plan) => {
+                let prefix = plan.prefix(path);
+                let reply = plan.stream(
+                    reader,
+                    &mut scratch.bytes,
+                    prefix.as_bytes(),
+                    explicit,
+                    0,
+                    out,
+                )?;
+                plan.finish(reply, path, out)
+            }
+            Search::Rich(rich) => {
+                rich.stream(scratch.rich.as_mut().unwrap(), path, explicit, reader, out)
+            }
+            Search::Files => unreachable!(),
+        }
     }
 
-    fn queued(&self, root: &Path, out: &mut impl Write) -> io::Result<u64> {
-        let (send, recv) = mpsc::channel::<PathBuf>();
-        let queue = Mutex::new(recv);
-        let consume = || -> io::Result<Vec<(PathBuf, u64, Vec<u8>)>> {
-            let mut results = Vec::new();
-            let mut buf = vec![0; self.size];
-            loop {
-                let next = queue
-                    .lock()
-                    .map_err(|_| io::Error::other("worker queue poisoned"))?
-                    .recv();
-                let Ok(path) = next else {
+    fn filtered(&self, path: PathBuf, scratch: &mut Scratch) -> io::Result<Option<ResultFile>> {
+        let mut bytes = Vec::new();
+        let hit = if matches!(self.search, Search::Files) {
+            self.style.file(&path, &mut bytes)?;
+            true
+        } else {
+            self.search_stream(&path, false, File::open(&path)?, scratch, &mut bytes)?
+        };
+        Ok(
+            (hit || (!bytes.is_empty() && matches!(self.search, Search::Rich(_))))
+                .then_some(ResultFile { path, hit, bytes }),
+        )
+    }
+
+    fn batch(&self, paths: impl Iterator<Item = PathBuf>) -> io::Result<Vec<ResultFile>> {
+        let mut results = vec![];
+        let mut scratch = self.scratch();
+        for path in paths {
+            if let Some(record) = self.filtered(path, &mut scratch)? {
+                let done = record.hit && self.style.show == Show::Quiet;
+                results.push(record);
+                if done {
                     break;
-                };
-                let mut bytes = Vec::new();
-                let prefix = if self.count {
-                    String::new()
-                } else {
-                    format!("{}:", path.display())
-                };
-                let n = self.stream(File::open(&path)?, &mut buf, prefix.as_bytes(), &mut bytes)?;
-                if n != 0 {
-                    results.push((path, n, bytes));
                 }
             }
-            Ok(results)
-        };
+        }
+        Ok(results)
+    }
+
+    fn queue(&self, root: &Path) -> io::Result<Vec<ResultFile>> {
+        let (tx, rx) = mpsc::channel::<PathBuf>();
+        let queue = Mutex::new(rx);
+        let consume = || self.batch(std::iter::from_fn(|| queue.lock().ok()?.recv().ok()));
         let mut results = thread::scope(move |scope| -> io::Result<_> {
             let mut workers = Vec::new();
             for _ in 1..self.workers {
                 workers.push(thread::Builder::new().spawn_scoped(scope, consume)?);
             }
-            collect(root, &mut |p, _| {
-                send.send(p)
+            self.rules.walk(root, |path| {
+                tx.send(path)
                     .map_err(|_| io::Error::other("worker queue closed"))
             })?;
-            drop(send);
+            drop(tx);
             let mut results = consume()?;
             for worker in workers {
                 results.extend(
                     worker
                         .join()
-                        .map_err(|_| io::Error::other("search worker failed"))??,
+                        .map_err(|_| io::Error::other("worker failed"))??,
                 );
             }
             Ok(results)
         })?;
-        results.sort_unstable_by(|a, b| a.0.cmp(&b.0));
-        let mut total = 0;
-        for (path, n, bytes) in results {
-            if self.count {
-                writeln!(out, "{}:{n}", path.display())?;
-            } else {
-                out.write_all(&bytes)?;
-            }
-            total += n;
-        }
-        Ok(total)
+        results.sort_unstable_by(|a, b| a.path.cmp(&b.path));
+        Ok(results)
     }
 
-    fn files(&self, files: &[PathBuf], out: &mut impl Write) -> io::Result<u64> {
-        let mut buf = vec![0; self.size];
-        let mut total = 0;
-        for path in files {
-            let prefix = format!("{}:", path.display());
-            let n = self.stream(File::open(path)?, &mut buf, prefix.as_bytes(), out)?;
-            if self.count && n != 0 {
-                writeln!(out, "{prefix}{n}")?;
+    fn directory(&self, root: &Path, out: &mut impl Write, printed: &mut bool) -> io::Result<bool> {
+        let mut hit = false;
+        let mut deliver = |result: ResultFile| -> io::Result<()> {
+            hit |= result.hit;
+            if !result.bytes.is_empty() {
+                if *printed {
+                    self.style.between(out)?;
+                }
+                out.write_all(&result.bytes)?;
+                *printed = true;
             }
-            total += n;
+            Ok(())
+        };
+        if self.dynamic && self.workers > 1 && !matches!(self.search, Search::Files) {
+            for result in self.queue(root)? {
+                deliver(result)?;
+            }
+            return Ok(hit);
         }
-        Ok(total)
-    }
-
-    pub fn run(&self, path: Option<&Path>, out: &mut impl Write) -> io::Result<u64> {
-        let n = if let Some(path) = path {
-            if path.is_dir() {
-                if self.mapping {
-                    return Err(io::Error::other("--mmap needs one file"));
-                }
-                if self.dynamic && self.workers > 1 {
-                    return self.queued(path, out);
-                }
-                let mut paths = vec![];
-                collect(path, &mut |p, _| {
-                    paths.push(p);
-                    Ok(())
-                })?;
-                paths.sort_unstable();
-                if self.workers == 1 || paths.len() < 2 {
-                    return self.files(&paths, out);
-                }
-                let chunks = paths.chunks(paths.len().div_ceil(self.workers)).collect();
-                return ordered(chunks, out, |chunk, bytes| self.files(chunk, bytes));
-            }
-            if self.mapping || (self.workers > 1 && !self.numbered) {
-                let file = match File::options().read(true).share_mode(1).open(path) {
-                    Err(e)
-                        if self.auto
-                            && !self.mapping
-                            && e.raw_os_error()
-                                == Some(
-                                    windows_sys::Win32::Foundation::ERROR_SHARING_VIOLATION as i32,
-                                ) =>
-                    {
-                        let n =
-                            self.stream(File::open(path)?, &mut vec![0; self.size], b"", out)?;
-                        if self.count && n > 0 {
-                            writeln!(out, "{n}")?;
-                        }
-                        return Ok(n);
+        let mut paths = vec![];
+        self.rules.walk(root, |p| {
+            paths.push(p);
+            Ok(())
+        })?;
+        paths.sort_unstable();
+        if self.workers == 1 || paths.len() < 2 || matches!(self.search, Search::Files) {
+            let mut scratch = self.scratch();
+            for path in paths {
+                if let Some(record) = self.filtered(path, &mut scratch)? {
+                    let done = record.hit && self.style.show == Show::Quiet;
+                    deliver(record)?;
+                    if done {
+                        break;
                     }
-                    result => result?,
-                };
-                let meta = file.metadata()?;
-                if !meta.is_file() {
-                    return Err(io::Error::other("expected regular file"));
                 }
-                if meta.len() == 0 {
-                    return Ok(0);
-                }
-                if self.mapping {
-                    if self.workers != 1 {
-                        return Err(io::Error::other("--mmap requires -j1"));
-                    }
-                    let map = unsafe { Mmap::map(&file) }?;
-                    if self.count {
-                        self.query.count(&map)?
-                    } else if self.numbered {
-                        self.numbered(&map, &mut 1, b"", out)?
-                    } else {
-                        self.query.search(&map, |line| {
-                            out.write_all(line)?;
-                            out.write_all(b"\n")
-                        })?
-                    }
-                } else {
-                    let chunks = ranges(&file, meta.len(), self.workers)?;
-                    ordered(chunks, out, |(start, end), bytes| {
-                        let mut reader = File::open(path)?;
-                        reader.seek(SeekFrom::Start(start))?;
-                        self.stream(
-                            reader.take(end - start),
-                            &mut vec![0; self.size],
-                            b"",
-                            bytes,
-                        )
-                    })?
-                }
-            } else {
-                self.stream(
-                    File::options()
-                        .read(true)
-                        .custom_flags(
-                            windows_sys::Win32::Storage::FileSystem::FILE_FLAG_SEQUENTIAL_SCAN,
-                        )
-                        .open(path)?,
-                    &mut vec![0; self.size],
-                    b"",
-                    out,
-                )?
             }
         } else {
+            thread::scope(|scope| -> io::Result<()> {
+                let mut workers = vec![];
+                for chunk in paths.chunks(paths.len().div_ceil(self.workers)) {
+                    workers.push(
+                        thread::Builder::new()
+                            .spawn_scoped(scope, move || self.batch(chunk.iter().cloned()))?,
+                    );
+                }
+                for worker in workers {
+                    for result in worker
+                        .join()
+                        .map_err(|_| io::Error::other("worker failed"))??
+                    {
+                        deliver(result)?;
+                    }
+                }
+                Ok(())
+            })?;
+        }
+        Ok(hit)
+    }
+
+    fn parallel(
+        &self,
+        plan: &Plain,
+        file: &File,
+        path: &Path,
+        out: &mut impl Write,
+    ) -> io::Result<bool> {
+        let len = file.metadata()?.len();
+        let parts = ranges(file, len, self.workers)?;
+        let prefix = plan.prefix(path);
+        let chunks = thread::scope(|scope| -> io::Result<Vec<_>> {
+            let mut handles = Vec::new();
+            for (start, end) in parts {
+                let prefix = prefix.as_bytes();
+                handles.push(thread::Builder::new().spawn_scoped(scope, move || {
+                    let mut reader = File::open(path)?;
+                    reader.seek(SeekFrom::Start(start))?;
+                    let mut bytes = Vec::new();
+                    let answer = plan.stream(
+                        reader.take(end - start),
+                        &mut vec![0; self.size],
+                        prefix,
+                        true,
+                        start,
+                        &mut bytes,
+                    )?;
+                    Ok::<_, io::Error>((answer, bytes))
+                })?);
+            }
+            handles
+                .into_iter()
+                .map(|h| h.join().map_err(|_| io::Error::other("worker failed"))?)
+                .collect()
+        })?;
+        let mut reply = Answer::default();
+        for (part, _) in &chunks {
+            reply.count += part.count;
+            reply.nul = reply.nul.or(part.nul);
+        }
+        if reply.nul.is_none() {
+            for (_, bytes) in chunks {
+                out.write_all(&bytes)?;
+            }
+        }
+        plan.finish(reply, path, out)
+    }
+
+    fn single(&self, path: &Path, out: &mut impl Write) -> io::Result<bool> {
+        if matches!(self.search, Search::Files) {
+            if path == Path::new("-") {
+                self.style.file(Path::new("<stdin>"), out)?;
+            } else {
+                path.metadata()?;
+                self.style.file(path, out)?;
+            }
+            return Ok(true);
+        }
+        if path == Path::new("-") {
             if self.mapping {
                 return Err(io::Error::other("--mmap needs one file"));
             }
-            self.stream(io::stdin().lock(), &mut vec![0; self.size], b"", out)?
-        };
-        if self.count && n > 0 {
-            writeln!(out, "{n}")?;
+            return self.search_stream(
+                Path::new("<stdin>"),
+                true,
+                io::stdin().lock(),
+                &mut self.scratch(),
+                out,
+            );
         }
-        Ok(n)
+        let split =
+            self.workers > 1 && !self.style.numbered && matches!(self.search, Search::Native(_));
+        if self.mapping || split {
+            let file = match File::options().read(true).share_mode(1).open(path) {
+                Err(e)
+                    if self.auto
+                        && !self.mapping
+                        && e.raw_os_error()
+                            == Some(
+                                windows_sys::Win32::Foundation::ERROR_SHARING_VIOLATION as i32,
+                            ) =>
+                {
+                    return self.search_stream(
+                        path,
+                        true,
+                        File::open(path)?,
+                        &mut self.scratch(),
+                        out,
+                    );
+                }
+                other => other?,
+            };
+            if !file.metadata()?.is_file() {
+                return Err(io::Error::other("expected regular file"));
+            }
+            if self.mapping {
+                if self.workers != 1 {
+                    return Err(io::Error::other("--mmap requires -j1"));
+                }
+                if file.metadata()?.len() == 0 {
+                    return self.search_stream(path, true, io::empty(), &mut self.scratch(), out);
+                }
+                let map = unsafe { Mmap::map(&file) }?;
+                if let Search::Native(plan) = &self.search {
+                    let reply = plan.slice(&map, plan.prefix(path).as_bytes(), out)?;
+                    return plan.finish(reply, path, out);
+                }
+                return self.search_stream(path, true, &map[..], &mut self.scratch(), out);
+            }
+            if let Search::Native(plan) = &self.search {
+                return self.parallel(plan, &file, path, out);
+            }
+        }
+        let file = File::options()
+            .read(true)
+            .custom_flags(windows_sys::Win32::Storage::FileSystem::FILE_FLAG_SEQUENTIAL_SCAN)
+            .open(path)?;
+        self.search_stream(path, true, file, &mut self.scratch(), out)
+    }
+
+    pub fn run(&self, paths: &[std::ffi::OsString], out: &mut impl Write) -> io::Result<bool> {
+        if self.mapping && (paths.len() != 1 || Path::new(&paths[0]).is_dir()) {
+            return Err(io::Error::other("--mmap needs one file"));
+        }
+        let mut hit = false;
+        let mut printed = false;
+        let mut error = None;
+        for name in paths {
+            let path = Path::new(name);
+            let result = if path.is_dir() {
+                self.directory(path, out, &mut printed)
+            } else if self.style.separate() && paths.len() > 1 {
+                let mut bytes = vec![];
+                let found = self.single(path, &mut bytes)?;
+                if !bytes.is_empty() {
+                    if printed {
+                        self.style.between(out)?;
+                    }
+                    out.write_all(&bytes)?;
+                    printed = true;
+                }
+                Ok(found)
+            } else {
+                self.single(path, out)
+            };
+            match result {
+                Ok(found) => hit |= found,
+                Err(e) if e.kind() == io::ErrorKind::BrokenPipe => return Err(e),
+                Err(e) => {
+                    error = Some(io::Error::new(e.kind(), format!("{}: {e}", path.display())))
+                }
+            }
+            if hit && self.style.show == Show::Quiet {
+                return Ok(true);
+            }
+        }
+        if let Search::Rich(rich) = &self.search {
+            rich.finish(out)?;
+        }
+        if let Some(err) = error {
+            return Err(err);
+        }
+        Ok(hit)
     }
 }
-
 #[test]
 fn worker_budget() {
     assert_eq!(parallelism(64, true, 0), 24);

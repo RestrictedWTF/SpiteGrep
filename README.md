@@ -2,6 +2,8 @@
 
 An experimental Rust search library and command for LF-delimited files, source trees and stdin on Windows x64. Archmage handles SIMD filtering by default. ISPC and Google Highway are optional comparison backends.
 
+[B23](docs/research/b23/README.md) adds one-shot ignore rules, globs, binary detection, Unicode case folding and structured output. On the i7 the compatibility baseline kept the original log regex lead and lost the generated tree count lead. The [18-workload campaign](docs/research/b23/summary.csv) includes results for the previous CLI, bgrep and ripgrep 14 and 16.
+
 [B22](docs/research/b22/README.md) adds [C and C++ static and DLL linkage](crates/native/README.md) and an [in-process PowerShell module](tools/pwsh/README.md) alongside the [Rust API](crates/cli/README.md). On 3,196 CPython files the DLL returned 5,062 matching lines in **2.21 ms median** with answer caching disabled and the tree resident. For unchanged cached queries PowerShell copied all 685,482 bytes to a reusable array in **61.75 µs median**. Opening a session is a separate one-time cost.
 
 [B21](docs/research/b21/README.md) overlaps an independent client copy with the search. After 250 ms idle, the full vector took **127.6–236.4 µs p99** across nine cases. None cleared 100 µs p99. Against B20, [full misses](docs/research/b21/misses.svg) fell from 408 to 249 in 2,160 saves, while pooled full p99 rose from 153.4 to 167.1 µs. The fixed policy wrote 26.7% more vector bytes than the final output size. The [adaptive option](docs/crates/ipc/src/lines.md#adaptive-staging) limits wasted work after shifts. Both programs ran with unrestricted scheduling and normal priority.
@@ -55,7 +57,16 @@ cargo build --locked --release
 .\target\release\spitegrep.exe 'svc-(0[0-9]|1[0-5]).*ms=[89][0-9]{2}' .\app.log
 ```
 
-The [command](docs/crates/cli/src/command.md) writes each matching line once. It uses the Rust bytes regex engine for patterns without a specialized search plan. Directory searches skip dot entries and reparse points. Ignore files and binary detection are unsupported. Directories and large files use automatic parallelism. Use `-j1` for streaming output or `-jN` to set the worker budget. Parallel workers buffer their results before merging. Tree sessions and services also accept `--trigram-index` to filter files on new queries.
+The [command](docs/crates/cli/src/command.md) respects ignore rules, skips hidden and binary files in recursive searches and accepts multiple paths. Override with `--no-ignore`, `--hidden` and `-a` as needed. The native engine handles ordinary searches. The [rich output path](docs/crates/cli/src/output.md) uses Rust libraries from ripgrep. Snapshot and service APIs retain their byte-oriented behavior.
+
+```powershell
+.\target\release\spitegrep.exe -in -g '*.rs' 'todo|fixme' .
+.\target\release\spitegrep.exe -t rust --column -C2 'Searcher' crates
+.\target\release\spitegrep.exe --json -e 'pub fn' -e 'struct' crates
+.\target\release\spitegrep.exe --files --hidden -g '!.git' .
+```
+
+See [matching options](docs/crates/cli/src/flags.md) and [file selection](docs/crates/cli/src/paths.md). Directories and large files use automatic parallelism. Use `-j1` for streaming output or `-jN` to set the worker budget. Parallel workers buffer their results before merging. Tree sessions and services also accept `--trigram-index` to filter files on new queries.
 
 For repeated searches on a stable file, send tab-separated commands to a session. PowerShell inserts a tab with `` `t `` inside double quotes.
 

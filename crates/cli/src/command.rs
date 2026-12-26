@@ -1,9 +1,8 @@
 #[cfg(feature = "phases")]
 use super::phase;
-use super::{input, session, tree};
+use super::{flags, input, output, plain, session, tree};
 use engine::{Backend, Query, Strategy};
 use std::{
-    env,
     ffi::OsString,
     io::{self, BufWriter, Write},
     path::Path,
@@ -11,7 +10,7 @@ use std::{
 
 pub fn run() -> Result<bool, Box<dyn std::error::Error>> {
     let mut count = false;
-    let mut numbered = false;
+    let mut options = flags::Options::default();
     let mut session = false;
     let mut server = None;
     let mut editor = false;
@@ -44,7 +43,7 @@ pub fn run() -> Result<bool, Box<dyn std::error::Error>> {
     let mut strategy = Strategy::Auto;
     let mut args: Vec<OsString> = vec![];
     let mut flags = true;
-    for value in env::args_os().skip(1) {
+    for value in flags::Options::arguments()? {
         let text = value.to_str().unwrap_or("");
         if flags && text.starts_with('-') && text != "-" {
             match text {
@@ -95,10 +94,10 @@ pub fn run() -> Result<bool, Box<dyn std::error::Error>> {
                     mapping = false;
                     stream = true;
                 }
-                "--no-config" | "--color=never" | "--no-ignore" | "-a" | "--text" => (),
-                flag if flag.starts_with("-j") => {
+                "--no-config" => (),
+                flag if flag.starts_with("-j=") || flag.starts_with("--threads=") => {
                     auto = false;
-                    workers = flag[2..].parse::<usize>()?;
+                    workers = flag.split_once('=').unwrap().1.parse::<usize>()?;
                     if !(1..=64).contains(&workers) {
                         return Err("expected -j1 through -j64".into());
                     }
@@ -111,14 +110,14 @@ pub fn run() -> Result<bool, Box<dyn std::error::Error>> {
                     size = kib * 1024;
                 }
                 "-c" | "--count" => count = true,
-                "-n" | "--line-number" => numbered = true,
+                "-n" | "--line-number" => options.numbered = Some(true),
                 "--version" => {
                     println!("spitegrep {}", env!("CARGO_PKG_VERSION"));
                     return Ok(true);
                 }
                 "-h" | "--help" => {
                     println!(
-                        "spitegrep [-c] [-n] [-jN] [--schedule=queue|static] [--buffer-kib=N] [--mmap] [--backend=archmage|scalar|ispc|highway] [--strategy=auto|trigram|first|sparse|fused|filtered|regex] PATTERN [PATH|-]\nspitegrep --session [--no-mmap] FILE\nspitegrep --session --tree [-jN] [--mmap] [--cache-counts] [--cache-lines] [--cache-mib=N] [--cache-queries=N] [--trigram-index] [--watch|--no-watch] DIR\nspitegrep --serve=NAME [--editor|--retain|--eager [--boost]] [-jN] [--cache-counts] [--cache-lines] [--cache-mib=N] [--cache-queries=N] [--trigram-index] [--watch|--no-watch] DIR\nspitegrep --connect=NAME [--shared|--mailbox|--park|--adaptive] [-c] [--changed=RELATIVE_FILE|--cached] PATTERN\nspitegrep --connect=NAME (--shared|--mailbox|--park|--adaptive) --session\nspitegrep --connect=NAME --stop\nTree snapshots accept refresh or refresh<TAB>FILE. Scheduling: --schedule=bytes (default) or --schedule=files. Services watch by default. --retain shares recent read handles. --eager also drains notifications while parked. --boost requests above-normal priority on this service thread. --editor accepts revisioned in-memory edits and disables filesystem refresh. Use --no-watch for metadata checks. Tree sessions use auto<TAB>count|lines<TAB>regex to refresh. Result caches share a 16 MiB default budget.\nTree mode snapshots regular files in memory. Use refresh to pick up edits. --mmap holds read handles on stable tree files.\nSingle-file mode maps a stable file and holds a read lock. Send count<TAB>regex, lines<TAB>regex, release, reload or quit. --no-mmap reopens the file per request.\nLF text search. Automatic workers for trees and large files. Use -j1 to force serial search. Directories skip dot entries and reparse points, with no ignore processing. Use --mmap only with stable files. Single-file mapping requires -j1. ISPC and Highway require a native build."
+                        "spitegrep [-c] [-n] [-jN] [--schedule=queue|static] [--buffer-kib=N] [--mmap] [--backend=archmage|scalar|ispc|highway] [--strategy=auto|trigram|first|sparse|fused|filtered|regex] PATTERN [PATH|- ...]\nspitegrep --files [-g GLOB] [PATH ...]\nSearch: -e PATTERN, -f FILE, -F, -i, -s, -S, -w, -x, -v, -m NUM, -U, --crlf, --null-data\nPaths: -g GLOB, --iglob GLOB, -t TYPE, -T TYPE, --hidden, --no-ignore, --ignore-file FILE, -u, -L\nBinary: -a/--text, --binary. Output: -n, -N, -H, -I, -l, --files-without-match, -c, --count-matches, -q, -0\nFormatting: -o, --column, -b, -A NUM, -B NUM, -C NUM, -r REPLACEMENT, --heading, --json, --vimgrep, --color=WHEN\nspitegrep --session [--no-mmap] FILE\nspitegrep --session --tree [-jN] [--mmap] [--cache-counts] [--cache-lines] [--cache-mib=N] [--cache-queries=N] [--trigram-index] [--watch|--no-watch] DIR\nspitegrep --serve=NAME [--editor|--retain|--eager [--boost]] [-jN] [--cache-counts] [--cache-lines] [--cache-mib=N] [--cache-queries=N] [--trigram-index] [--watch|--no-watch] DIR\nspitegrep --connect=NAME [--shared|--mailbox|--park|--adaptive] [-c] [--changed=RELATIVE_FILE|--cached] PATTERN\nspitegrep --connect=NAME (--shared|--mailbox|--park|--adaptive) --session\nspitegrep --connect=NAME --stop\nTree snapshots accept refresh or refresh<TAB>FILE. Scheduling: --schedule=bytes (default) or --schedule=files. Services watch by default. --retain shares recent read handles. --eager also drains notifications while parked. --boost requests above-normal priority on this service thread. --editor accepts revisioned in-memory edits and disables filesystem refresh. Use --no-watch for metadata checks. Tree sessions use auto<TAB>count|lines<TAB>regex to refresh. Result caches share a 16 MiB default budget.\nTree mode snapshots regular files in memory. Use refresh to pick up edits. --mmap holds read handles on stable tree files.\nSingle-file mode maps a stable file and holds a read lock. Send count<TAB>regex, lines<TAB>regex, release, reload or quit. --no-mmap reopens the file per request.\nLF text search. Automatic workers for trees and large files. Use -j1 to force serial search. One-shot directory searches respect ignore rules and skip hidden and binary files by default. Tree snapshots retain raw semantics. Use --mmap only with stable files. Single-file mapping requires -j1. ISPC and Highway require a native build."
                     );
                     return Ok(true);
                 }
@@ -137,7 +136,7 @@ pub fn run() -> Result<bool, Box<dyn std::error::Error>> {
                         _ => return Err("unknown strategy".into()),
                     }
                 }
-                _ => return Err(format!("unsupported flag {text}").into()),
+                _ => options.parse(text)?,
             }
         } else {
             args.push(value);
@@ -154,8 +153,10 @@ pub fn run() -> Result<bool, Box<dyn std::error::Error>> {
     if editor && (server.is_none() || watch.is_some()) {
         return Err("--editor requires --serve without watch flags".into());
     }
-    if numbered && (session || server.is_some() || client.is_some()) {
-        return Err("line numbers require a one-shot search".into());
+    if (options.one_shot || options.numbered.is_some())
+        && (session || server.is_some() || client.is_some())
+    {
+        return Err("requested options require a one-shot search".into());
     }
     if (index || capacity.is_some()) && (client.is_some() || !(tree || server.is_some())) {
         return Err("trigram index and query capacity require a tree session or service".into());
@@ -336,40 +337,47 @@ pub fn run() -> Result<bool, Box<dyn std::error::Error>> {
         }
         return Ok(true);
     }
-    if !(1..=2).contains(&args.len()) {
-        return Err("expected PATTERN and optional PATH".into());
+    options.count = count;
+    options.finish(&mut args)?;
+    if options.ordered {
+        auto = false;
+        workers = 1;
     }
-    let query = Query::new(
-        args[0].to_str().ok_or("pattern must be UTF-8")?,
-        backend,
-        strategy,
-    )?;
-    let path = args.get(1).filter(|p| *p != "-").map(Path::new);
-    if auto
-        && !mapping
-        && let Some(p) = path
-        && let Ok(meta) = p.metadata()
-    {
-        workers = input::parallelism(
-            std::thread::available_parallelism().map_or(1, usize::from),
-            meta.is_dir(),
-            meta.len(),
-        );
+    if auto && !mapping {
+        let cpus = std::thread::available_parallelism().map_or(1, usize::from);
+        if args.len() > 1 {
+            workers = input::parallelism(cpus, true, 0);
+        } else if args[0] != "-"
+            && let Ok(meta) = Path::new(&args[0]).metadata()
+        {
+            workers = input::parallelism(cpus, meta.is_dir(), meta.len());
+        }
     }
+    let search = if options.files {
+        input::Search::Files
+    } else if let Some(pattern) = options.pattern() {
+        input::Search::Native(Box::new(plain::Plain {
+            query: Query::new(&pattern, backend, strategy)?,
+            binary: options.binary,
+            style: options.style.clone(),
+        }))
+    } else {
+        input::Search::Rich(Box::new(output::Rich::new(&options)?))
+    };
     let job = input::Job {
-        numbered: numbered && !count,
-        auto,
-        query,
-        count,
+        search,
+        style: &options.style,
+        rules: options.filter.compile()?,
         size,
         workers,
+        auto,
         dynamic,
         mapping,
     };
     let mut output = BufWriter::with_capacity(128 * 1024, io::stdout().lock());
-    let n = job.run(path, &mut output)?;
+    let hit = job.run(&args, &mut output)?;
     output.flush()?;
-    Ok(n > 0)
+    Ok(hit)
 }
 
 fn listen(

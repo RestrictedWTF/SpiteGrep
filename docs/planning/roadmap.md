@@ -25,6 +25,7 @@
 | [B20](../research/b20/README.md) | Correlate Windows scheduling, directory notifications and cached file reads with service requests. Test interruptible prefetch. |
 | [B21](../research/b21/README.md) | Sample kernel stacks, overlap vector copies with automatic searches and account for discarded writes. |
 | [B22](../research/b22/README.md) | Embed through Rust, static C, DLL and PowerShell. Compare setup, uncached scans, answer reuse and fresh CLI timings. Prototype persistent signatures. |
+| [B23](../research/b23/README.md) | Add one-shot ignore rules, globs, case folding, binary handling and result formatting. Compare outputs and measure the cost. |
 | Next | Test signature generation invalidation, immutable publication and full first-query cost across restarts. Preserve exact matches after missed filesystem events. |
 | Later | Compare adaptive staging across all nine workloads and measure cache residency and placement across repeated runs. Test longer idle periods and exclusive-writer compatibility. Test dense literals on other machines and measure index break-even on interactive traces. |
 

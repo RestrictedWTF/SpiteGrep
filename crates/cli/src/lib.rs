@@ -9,7 +9,11 @@ macro_rules! phase {
 }
 mod blocks;
 pub mod editor;
+mod flags;
 mod input;
+mod output;
+mod paths;
+mod plain;
 mod results;
 mod session;
 mod tree;

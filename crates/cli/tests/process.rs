@@ -18,7 +18,7 @@ fn invoke(args: &[&str], input: &[u8]) -> Output {
 #[test]
 fn matching_lines() {
     let bytes = b"WARN ERROR\r\nER\nWARN\0";
-    let lines = invoke(&["--strategy=fused", "ERROR|WARN", "-"], bytes);
+    let lines = invoke(&["-a", "--strategy=fused", "ERROR|WARN", "-"], bytes);
     assert!(lines.status.success());
     assert!(lines.stderr.is_empty());
     assert_eq!(lines.stdout, b"WARN ERROR\r\nWARN\0\n");
