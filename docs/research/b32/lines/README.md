@@ -59,4 +59,21 @@ Each row covers 648 checked replies. Early counts saves where the host collected
 
 The line change lowered observed update p99 from 13.4 to 8.5 µs. End-to-end p99 after idle regressed in the same run. The combined prototype had the lowest post-close p99 and the highest save-start p99. All nine cases still missed the post-close target. Of its 29 misses, 22 occurred among 103 entries on efficiency cores. Placement is observational. The read, comparison and delivery stages individually reached 69.6, 30.6 and 47.8 µs at p99. Those percentiles come from different requests and cannot be summed.
 
-Both signal variants reported 308 breaks per tree including setup and warmup with no failed arms. Keep the read signal experimental pending tests of save latency, cancellation, file replacement and burst behavior. The release build takes only the exact line change. See [CPU groups](groups.csv), [stage distributions](segments.csv), [individual cases](latency.csv) and [joined requests](stages.csv).
+Both signal variants reported 308 breaks per tree including setup and warmup with no failed arms. Keep the read signal experimental pending tests of save latency, cancellation, file replacement and burst behavior. The release build takes only the exact line change. See [CPU groups](groups.csv), [stage distributions](segments.csv), [individual cases](latency.csv) and [stage timings by workload](stages.csv).
+
+## Phase sensitivity
+
+The [offline replay](../../../tools/lab/b32cores.md#phase-sensitivity) asks how many deadlines each trial would still miss if specific stages took half as long on every request. Only the first row is measured. The other rows are arithmetic scenarios. Each cell gives pooled p99 in µs, misses out of 648 and passing workloads out of nine. See [all reductions](sensitivity.csv).
+
+| Stage halved | Line changes | Read signal | Both |
+|---|---:|---:|---:|
+| None | 185.3 / 82 / 0 | 146.2 / 29 / 0 | 131.2 / 29 / 0 |
+| Dispatch | 158.95 / 54 / 0 | 140.15 / 21 / 0 | 121.5 / 22 / 1 |
+| File read including checks | 168.4 / 41 / 0 | 110.75 / 9 / 3 | 99.95 / 6 / 5 |
+| Transfer only | 175.7 / 57 / 0 | 133.45 / 19 / 1 | 109.75 / 13 / 2 |
+| Comparison | 176.1 / 66 / 0 | 134.95 / 21 / 1 | 121.15 / 18 / 1 |
+| Query update | 184.25 / 78 / 0 | 144.65 / 24 / 0 | 129.55 / 27 / 0 |
+| Delivery | 172.3 / 70 / 0 | 142.5 / 24 / 0 | 122.15 / 21 / 1 |
+| Dispatch, read and comparison | 115.35 / 10 / 4 | 87.45 / 4 / 5 | 82.85 / 3 / 7 |
+
+Even subtracting all dispatch time leaves 14 misses in the combined trial. Halving read time would leave six across four workloads. Its hypothetical 99.95 µs pooled p99 lies within the observed 0.3 µs discrepancy between the two timer calculations. Chasing a pooled threshold alone would conceal the per-workload misses. The next test should target the read path, preserve complete byte verification and measure from both sides of the file close.

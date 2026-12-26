@@ -11,3 +11,9 @@ Run the same command without the capture switch for offline analysis. Each idle 
 * stages.csv and latency.csv retain the original trace breakdown by tree and save type. Each case has 72 samples. Nearest-rank p99 is the maximum in those small groups.
 
 The early group requires that the watcher recorded a newly collected path during the save, by the file-close timestamp. Other includes callbacks after close, earlier callbacks outside the save window and requests without a recorded callback. A collection is a timing marker. It does not establish when Windows issued a notification or prove the cause of a scheduler delay.
+
+## Phase sensitivity
+
+Run `python tools/lab/b32cores.py docs/research/b32/lines --sensitivity` from the repository root. The [offline replay](../../research/b32/lines/README.md#phase-sensitivity) joins the original events, subtracts a fraction of selected elapsed times from each post-close sample, then recomputes the nearest-rank percentiles and miss counts. The zero-reduction rows retain measured full_ns. max_clock_delta_ns compares that duration with the difference between finished and closed. The cuts round down to integer nanoseconds.
+
+Read includes the transfer and file checks. Compare includes the remaining refresh bookkeeping after drain and read. Delivery spans publication through the complete private copy. Within each combination the intervals are disjoint. The replay holds scheduling, cache state, overlap, the save duration and all other phases fixed. It cannot predict the side effects of a code change.

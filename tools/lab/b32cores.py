@@ -5,7 +5,7 @@ from pathlib import Path
 
 from b23 import write
 from b29 import read
-from b32 import TREES, timing
+from b32 import CASES, TREES, timing
 from b32trace import join, summarize
 
 
@@ -32,6 +32,63 @@ def capture(path):
         pos += size
     assert records and all(r[0] == 0 for r in records)
     write(path, "group cpu core efficiency", records)
+
+
+def sensitivity(base):
+    out = []
+    trials = sorted(base.glob("idle*trace"))
+    assert trials
+    for trial in trials:
+        groups = []
+        for tree in TREES:
+            records = list(join(trial, tree))
+            assert len(records) == 216
+            for case in CASES:
+                rows = [r for k, r in records if k == case]
+                assert len(rows) == 72
+                for r in rows:
+                    r["delivery"] = r["finished"] - r["published"]
+                    r["residual"] = r["full"] - (r["finished"] - r["closed"])
+                groups.append((tree, case, rows))
+        groups.append(("all", "all", [r for _, _, rows in groups for r in rows]))
+        for tree, case, rows in groups:
+            for phases in (
+                "none",
+                "dispatch",
+                "read",
+                "transfer",
+                "compare",
+                "update",
+                "delivery",
+                "read+compare",
+                "dispatch+read+compare",
+                "dispatch+delivery",
+            ):
+                fields = phases.split("+") if phases != "none" else []
+                for percent in [25, 50, 75, 100] if fields else [0]:
+                    samples = []
+                    for r in rows:
+                        cut = sum(r[f] for f in fields) * percent // 100
+                        assert 0 <= cut <= r["full"]
+                        samples.append(r["full"] - cut)
+                    out.append(
+                        (
+                            trial.name,
+                            tree,
+                            case,
+                            phases,
+                            percent,
+                            len(rows),
+                            max(abs(r["residual"]) for r in rows),
+                            sum(v >= 100000 for v in samples),
+                            *timing(samples),
+                        )
+                    )
+    write(
+        base / "sensitivity.csv",
+        "trial tree case phases reduction_pct n max_clock_delta_ns misses median_us p95_us p99_us",
+        out,
+    )
 
 
 def analyze(base):
@@ -114,6 +171,8 @@ if __name__ == "__main__":
     root = Path(sys.argv[1])
     if sys.argv[2:] == ["--capture"]:
         capture(root / "cpus.csv")
+    elif sys.argv[2:] == ["--sensitivity"]:
+        sensitivity(root)
     else:
         assert len(sys.argv) == 2
         analyze(root)
