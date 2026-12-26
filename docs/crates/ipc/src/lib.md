@@ -60,3 +60,7 @@ The private `exchange_with` callback runs after request publication and any long
 ## B20 · Interruptible listener
 
 `Listener::run_interruptible` accepts a callback with the optional query, a borrowed `Fn() -> bool` predicate and the sink. When processing a directory wake in burst mode, true means that optional preparation can end. Preserve any collected events. Actual queries and other transports receive a false predicate. The two-argument `run_events` interface delegates to this listener and ignores the predicate. No handshake or shared memory layout changed.
+
+## B21 · Independent copy assembly
+
+The public IPC crate re-exports [PendingCopy and CompletedCopy](lines.md#b21--overlap-the-independent-copy-with-the-service). Ordinary output and `Lines::copy_into` retain the original 16 KiB streaming threshold. The staged path selects 2 KiB because it handles one page or part of a page at a time. On AVX2, the existing kernel aligns the destination, streams complete 256-byte groups and fences before the scalar tail. Other copies use the slice extension path. The caller reserves capacity for the entire result or limits staging to the vector's current capacity before the pointer copy. The wire format stays at `blocks-v1`.

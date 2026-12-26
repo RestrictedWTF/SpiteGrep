@@ -14,6 +14,7 @@ pub struct Lines {
 
 #[derive(Default)]
 struct Page {
+    staged_at: Option<usize>,
     data: Vec<u8>,
     head: usize,
     blocks: Vec<Block>,
@@ -34,11 +35,16 @@ impl Page {
         let len = end - start;
         if len == bytes.len() {
             if len != 0 {
-                self.data[self.head + start..self.head + end].copy_from_slice(bytes);
+                let block = &mut self.data[self.head + start..self.head + end];
+                if self.staged_at.is_none() || block != bytes {
+                    self.staged_at = None;
+                    block.copy_from_slice(bytes);
+                }
                 self.blocks[i].matches = matches;
             }
             return (prior, len);
         }
+        self.staged_at = None;
         if old.is_some() {
             self.blocks.remove(i);
         }
@@ -202,6 +208,7 @@ impl Lines {
             let page = self.pages.entry(bucket).or_insert_with(|| {
                 let head = if self.flat { 4096 } else { 0 };
                 Page {
+                    staged_at: None,
                     head,
                     data: vec![0; head],
                     blocks: Vec::new(),
@@ -220,9 +227,100 @@ impl Lines {
     }
 }
 
+pub struct PendingCopy<'a> {
+    lines: &'a Lines,
+    output: Vec<u8>,
+    through: Option<u64>,
+}
+
+pub struct CompletedCopy {
+    pub bytes: Vec<u8>,
+    pub staged: usize,
+    pub retained: usize,
+}
+
+impl PendingCopy<'_> {
+    pub fn matches(&self) -> u64 {
+        self.lines.matches()
+    }
+    pub fn finish(self) -> CompletedCopy {
+        let mut bytes = self.output;
+        let staged = bytes.len();
+        let mut retained = 0;
+        let mut at = 0;
+        bytes.truncate(self.lines.len);
+        bytes.reserve(self.lines.len - bytes.len());
+        for (&key, page) in &self.lines.pages {
+            let data = &page.data[page.head..];
+            let end = at + data.len();
+            if self.through.is_some_and(|last| key <= last) && page.staged_at == Some(at) {
+                let kept = staged.saturating_sub(at).min(data.len());
+                retained += kept;
+                if kept < data.len() {
+                    super::append_chunk::<2048>(&data[kept..], &mut bytes);
+                }
+            } else if end <= bytes.len() {
+                bytes[at..end].copy_from_slice(data);
+            } else {
+                bytes.truncate(at);
+                super::append_chunk::<2048>(data, &mut bytes);
+            }
+            at = end;
+        }
+        debug_assert_eq!(bytes.len(), self.lines.len);
+        CompletedCopy {
+            bytes,
+            staged,
+            retained,
+        }
+    }
+}
+
+impl Lines {
+    fn stage(&mut self, out: &mut Vec<u8>, waiting: &dyn Fn() -> bool) -> Option<u64> {
+        if self.len < 4096 {
+            return None;
+        }
+        let limit = out.capacity().min(512 * 1024);
+        let mut through = None;
+        for (&key, page) in &mut self.pages {
+            let n = (limit - out.len()).min(page.data.len() - page.head);
+            if n == 0 {
+                break;
+            }
+            page.staged_at = Some(out.len());
+            through = Some(key);
+            for bytes in page.data[page.head..page.head + n].chunks(8192) {
+                if !waiting() {
+                    return through;
+                }
+                super::append_chunk::<2048>(bytes, out);
+            }
+        }
+        through
+    }
+}
+
 impl Channel {
+    pub fn stage_copy<'a>(
+        &mut self,
+        pattern: &str,
+        lines: &'a mut Lines,
+        mut output: Vec<u8>,
+    ) -> io::Result<PendingCopy<'a>> {
+        output.clear();
+        let mut through = None;
+        self.update(pattern, lines, |lines, waiting| {
+            through = lines.stage(&mut output, waiting);
+        })?;
+        Ok(PendingCopy {
+            lines,
+            output,
+            through,
+        })
+    }
     pub fn update_lines(&mut self, pattern: &str, lines: &mut Lines) -> io::Result<u64> {
-        self.update(pattern, lines, None)
+        self.update(pattern, lines, |_, _| {})
     }
     pub fn update_for_copy(
         &mut self,
@@ -230,13 +328,15 @@ impl Channel {
         lines: &mut Lines,
         output: &mut Vec<u8>,
     ) -> io::Result<u64> {
-        self.update(pattern, lines, Some(output))
+        self.update(pattern, lines, |lines, waiting| {
+            lines.prepare_copy(output, waiting)
+        })
     }
     fn update(
         &mut self,
         pattern: &str,
         lines: &mut Lines,
-        output: Option<&mut Vec<u8>>,
+        prepare: impl FnOnce(&mut Lines, &dyn Fn() -> bool),
     ) -> io::Result<u64> {
         let owner = Arc::clone(&self.identity);
         let base = if lines
@@ -251,11 +351,7 @@ impl Channel {
         let response = self.exchange_with(
             &format!("auto\tblocks-v1\t{base}\t{pattern}"),
             true,
-            |waiting| {
-                if let Some(output) = output {
-                    lines.prepare_copy(output, waiting);
-                }
-            },
+            |waiting| prepare(lines, waiting),
         )?;
         lines.apply(base, response.slices[0], response.matches)?;
         lines.owner = Some(owner);
@@ -267,10 +363,137 @@ impl Channel {
 mod tests {
     use super::*;
 
+    fn update_packet(version: u64, reset: bool, records: &[(u64, Vec<u8>)]) -> (Vec<u8>, u64) {
+        let mut packet = version.to_le_bytes().to_vec();
+        packet.extend_from_slice(&u64::from(reset).to_le_bytes());
+        let mut matches = 0;
+        for (key, bytes) in records {
+            let count = u64::from(!bytes.is_empty());
+            packet.extend_from_slice(&key.to_le_bytes());
+            packet.extend_from_slice(&(bytes.len() as u64).to_le_bytes());
+            packet.extend_from_slice(&count.to_le_bytes());
+            packet.extend_from_slice(bytes);
+            matches += count;
+        }
+        (packet, matches)
+    }
+
+    #[test]
+    fn shifted_pages_never_reuse_stale_positions() {
+        let mut lines = Lines::default();
+        let (p, m) = update_packet(
+            1,
+            true,
+            &[
+                (1, vec![1; 5000]),
+                (2048, vec![2; 9000]),
+                (4096, vec![3; 4096]),
+            ],
+        );
+        lines.apply(0, &p, m).unwrap();
+        let mut output = Vec::with_capacity(20000);
+        let through = lines.stage(&mut output, &|| true);
+        let (p, m) = update_packet(
+            2,
+            false,
+            &[
+                (1, vec![1; 5001]),
+                (2048, vec![2; 8999]),
+                (4096, vec![3; 4096]),
+            ],
+        );
+        lines.apply(1, &p, m).unwrap();
+        let answer = PendingCopy {
+            lines: &lines,
+            through,
+            output,
+        }
+        .finish();
+        assert_eq!(answer.staged, 18096);
+        assert_eq!(answer.retained, 4096);
+        assert!(answer.bytes == [vec![1; 5001], vec![2; 8999], vec![3; 4096]].concat());
+        let mut output = answer.bytes;
+        output.fill(99);
+        output.clear();
+        let through = lines.stage(&mut output, &|| false);
+        let (p, m) = update_packet(3, false, &[(1, vec![])]);
+        lines.apply(2, &p, m).unwrap();
+        let answer = PendingCopy {
+            lines: &lines,
+            through,
+            output,
+        }
+        .finish();
+        assert_eq!((answer.staged, answer.retained), (0, 0));
+        assert!(answer.bytes == [vec![2; 8999], vec![3; 4096]].concat());
+    }
+
+    #[test]
+    fn staged_output_matches_a_fresh_materialization() {
+        use std::cell::Cell;
+        for mut lines in [Lines::default(), Lines::contiguous()] {
+            let mut expected = BTreeMap::new();
+            let mut scratch = Vec::with_capacity(1);
+            for i in 1u64..=256 {
+                let reset = i % 61 == 1;
+                if reset {
+                    expected.clear();
+                }
+                let slot = (i * 17) % 23;
+                let size =
+                    [0, 1, 63, 2047, 2048, 8193, 0, 16384, 5001, 570000, 5001][i as usize % 11];
+                let mut records = vec![
+                    (slot * 1024, vec![i as u8; size]),
+                    (slot * 1024 + 1, vec![7; 140]),
+                ];
+                if i % 4 == 0 {
+                    records.push((29000, vec![i as u8; 97]));
+                }
+                for (k, v) in &records {
+                    if v.is_empty() {
+                        expected.remove(k);
+                    } else {
+                        expected.insert(*k, v.clone());
+                    }
+                }
+                if i % 8 == 0 {
+                    scratch = Vec::with_capacity(4097);
+                }
+                scratch.fill(0xab);
+                scratch.clear();
+                let left = Cell::new((i as usize * 11) % 107);
+                let through = lines.stage(&mut scratch, &|| {
+                    let n = left.get();
+                    left.set(n.saturating_sub(1));
+                    n != 0
+                });
+                let (packet, m) = update_packet(i, reset, &records);
+                lines.apply(i - 1, &packet, m).unwrap();
+                let result = PendingCopy {
+                    lines: &lines,
+                    through,
+                    output: scratch,
+                }
+                .finish();
+                assert!(result.retained <= result.staged && result.staged <= 512 * 1024);
+                if reset {
+                    assert_eq!(result.retained, 0);
+                }
+                assert_eq!(lines.matches(), expected.len() as u64);
+                assert!(
+                    result.bytes.iter().eq(expected.values().flatten()),
+                    "version {i}"
+                );
+                scratch = result.bytes;
+            }
+        }
+    }
+
     #[test]
     fn replacements_keep_sorted_output() {
         let mut reference = BTreeMap::new();
         let mut page = Page {
+            staged_at: None,
             head: 4096,
             data: vec![0; 4096],
             blocks: vec![],

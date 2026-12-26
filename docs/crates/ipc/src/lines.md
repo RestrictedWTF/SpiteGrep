@@ -47,3 +47,28 @@ lines.copy_into(&mut output);
 Keep both allocations across calls, with a separate `Lines` value for each active pattern. `update_for_copy` returns the updated private pages and match count. Only `copy_into` writes the second answer. With a burst channel on x86-64, the client issues cache hints for up to 512 KiB of the previous answer and up to that much already allocated destination capacity. Hints use in-bounds addresses, including spare storage whose bytes are never read as Rust values. The client checks for reply publication between groups of at most 8 KiB. A cache miss or a larger result simply leaves more work for the copy.
 
 Use `update_lines` when the caller only needs the private answer. Other transports skip these hints. A rejected request leaves both the prior lines and output vector intact.
+
+## B21 · Overlap the independent copy with the service
+
+```rust
+let mut client = ipc::Channel::burst(name)?;
+let mut lines = ipc::Lines::default();
+let mut buffer = Vec::with_capacity(512 * 1024);
+for pattern in patterns {
+    let pending = client.stage_copy(pattern, &mut lines, buffer)?;
+    let count = pending.matches();
+    let result = pending.finish();
+    consume(count, &result.bytes);
+    buffer = result.bytes;
+}
+```
+
+Give each recurring pattern its own `Lines` for delta reuse. The example shows one scratch vector. Giving a different pattern the same `Lines` is valid and can force a full update. The vector is passed by value. On error the old pages remain available and the scratch allocation is dropped. Use `update_for_copy` plus `copy_into` when preserving the old vector on error matters.
+
+`stage_copy` clears the vector and publishes a normal automatic line request. While waiting on a burst channel it copies at most 512 KiB of the previous answer into the existing capacity. Answers below 4 KiB skip this step. Between chunks of at most 8 KiB it checks whether the reply arrived. No staging starts before the request. A zero-capacity vector, a non-burst transport or an immediately ready reply leaves the entire copy for completion.
+
+The reply passes the existing validation before any result mutation. A byte-changing replacement clears the page's recorded starting offset. A byte-identical replacement can update the count without writing the block again. A reset or a newly created page has no eligible position. The returned `PendingCopy` borrows the current private pages and owns the scratch vector, so the caller cannot mutate either between validation and final assembly.
+
+`finish` visits pages in key order. A staged byte survives only if its page was reached on this request, still has the same position, contains identical bytes and lies inside the copied prefix. A moved page is rewritten even if the page contents survived. A partial final page keeps just its valid prefix. Earlier offsets from a failed or interrupted request are ineligible past the current key bound. Truncation handles shrinkage and empty answers. Once finished, the returned vector and pages are independently usable.
+
+`CompletedCopy.staged` counts bytes written before applying the reply and `retained` counts the subset used directly. `bytes.len() - retained` is the number of bytes explicitly written to the vector during completion. Total explicit vector writes are `staged + bytes.len() - retained`. The counters exclude allocator moves, page updates, processor cache fills and memory-controller traffic.

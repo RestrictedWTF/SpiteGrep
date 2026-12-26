@@ -47,3 +47,9 @@ The segmented modes record readiness once both slices are available and ownershi
 The `free` placement accepts `idle-split-pages`, `idle-split-flat` and `idle-split-burst`. The new mode negotiates `Channel::burst` on a separate eager service. The paged benchmark calls `update_for_copy`, whose cache preparation runs only on burst connections. Both arms still call `copy_into` after recording readiness. The strict timer includes the entire copy. Both answers and counts are checked before recording each sample.
 
 The unrestricted CSV adds the inherited process mask, the launcher's CPU just before the write and its CPU after verification. Different identifiers show at least one placement change during that wider interval. The samples cannot locate it within the transaction, identify the service CPU or prove that equal identifiers mean uninterrupted execution.
+
+## B21 · Overlapping vector writes
+
+`SPITE_OVERLAP=1` selects `stage_copy` on the burst arm. Pass an empty reusable vector by value to each request. Record readiness after applying the packet, sample the CPU, finish the independent vector, record ownership and sample the CPU again. CPU sampling before completion is charged to the full timer. These endpoints cannot reveal migrations within the overlap interval. The earlier ordered path remains selectable without the variable.
+
+The additional columns are `staged`, `retained`, `cpu_ready` and `cpu_owned`. The two byte counters describe only work after this edit. The vector always gets every byte afresh. A byte that moves can be written twice. The two timers both start at the same close tick. Their difference measures remaining completion work. For the overlapped path it excludes vector writes made while waiting. Verify the count, length, every private slice and all vector bytes before accepting the row.

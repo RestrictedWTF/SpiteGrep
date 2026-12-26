@@ -836,3 +836,35 @@ fn burst_rereads_every_edit_during_preparation() {
         body[offset..offset + 10].copy_from_slice(b"unmatched\n");
     }
 }
+
+#[test]
+fn staged_copy_survives_disconnect_errors_and_revisions() {
+    let server = Server::with_options("stage", &["--eager", "--cache-lines"]);
+    let path = server.path.join("a");
+    let mut lines = ipc::Lines::default();
+    let mut scratch = Vec::with_capacity(550000);
+    for connection in 0..3 {
+        let mut channel = ipc::Channel::burst(&server.name).unwrap();
+        for n in [7000, 7001, 7000, 7000, 1, 0, 5000] {
+            let body = format!("hit {connection} {n}\n");
+            fs::write(&path, body.repeat(n)).unwrap();
+            let row = format!("{}:{body}", path.display());
+            let answer = channel.stage_copy("hit", &mut lines, scratch).unwrap();
+            assert_eq!(answer.matches(), n as u64);
+            let result = answer.finish();
+            assert!(result.bytes == row.repeat(n).as_bytes());
+            if n == 7000 {
+                assert!(
+                    channel
+                        .stage_copy("[", &mut lines, Vec::with_capacity(512 * 1024))
+                        .is_err()
+                );
+            }
+            scratch = result.bytes;
+            scratch.fill(255);
+            let mut independent = Vec::new();
+            lines.copy_into(&mut independent);
+            assert!(independent == row.repeat(n).as_bytes());
+        }
+    }
+}

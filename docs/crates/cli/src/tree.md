@@ -69,3 +69,7 @@ The eager automatic path collects all pending completions before committing chan
 The eager idle path finishes directory collection before testing for an arriving request. It checks between 16 KiB groups of cache hints, up to 512 KiB each for the previous document and the spare buffer. It can end preparation early with the same pending paths. The normal query path collects any additional changes and still checks the file stamp before and after a complete read.
 
 The tree test interrupts the second group for a 512 KiB document and checks the pending path and every refreshed byte. Directory refill stays separate.
+
+## B21 · Avoid repeated warming
+
+After collecting a directory notification, compare the number of distinct pending paths with the previous count. A repeat that adds no path skips cache hints. Structural changes and lost notifications also skip hints because the retained handles may no longer apply. The pending set only grows until a refresh consumes it. A collection that adds another path can still warm the earlier entries. The change never skips the actual read, pre-read and post-read stamp checks, exact block comparison or recovery scan.

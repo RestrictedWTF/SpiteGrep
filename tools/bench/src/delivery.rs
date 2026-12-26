@@ -101,6 +101,8 @@ struct Client<'a> {
     updates: Option<std::collections::HashMap<String, ipc::Lines>>,
     contiguous: bool,
     transferred: usize,
+    overlap: bool,
+    work: (usize, usize, u32, u32),
     mapped: bool,
     split: bool,
     output: Vec<u8>,
@@ -119,14 +121,28 @@ impl Client<'_> {
                 }
             });
             let channel = self.channel.as_mut().unwrap();
-            let n = if self.contiguous {
-                channel.update_lines(pattern, dest)?
+            let (n, ready, owned) = if self.overlap {
+                let copy = channel.stage_copy(pattern, dest, std::mem::take(&mut self.output))?;
+                let ready = now();
+                let cpu = unsafe { super::GetCurrentProcessorNumber() };
+                let n = copy.matches();
+                let result = copy.finish();
+                self.output = result.bytes;
+                let owned = now();
+                self.work = (result.staged, result.retained, cpu, unsafe {
+                    super::GetCurrentProcessorNumber()
+                });
+                (n, ready, owned)
             } else {
-                channel.update_for_copy(pattern, dest, &mut self.output)?
+                let n = if self.contiguous {
+                    channel.update_lines(pattern, dest)?
+                } else {
+                    channel.update_for_copy(pattern, dest, &mut self.output)?
+                };
+                let ready = now();
+                dest.copy_into(&mut self.output);
+                (n, ready, now())
             };
-            let ready = now();
-            dest.copy_into(&mut self.output);
-            let owned = now();
             self.transferred = dest.transferred();
             require(n == answer.total && dest.len() == answer.bytes.len())?;
             if self.contiguous {
@@ -313,6 +329,8 @@ pub(super) fn run(lab: &mut Lab, exe: &str, tree: &str, arm: &str, case: &str) -
             updates: None,
             contiguous: false,
             transferred: 0,
+            overlap: false,
+            work: Default::default(),
             mapped: false,
             split: false,
             output: Vec::with_capacity(4 * 1024 * 1024),
@@ -406,6 +424,8 @@ pub(super) fn run(lab: &mut Lab, exe: &str, tree: &str, arm: &str, case: &str) -
             .then(Default::default),
             contiguous: !matches!(arm, "idle-split-burst" | "idle-split-pages"),
             transferred: 0,
+            overlap: arm == "idle-split-burst" && std::env::var_os("SPITE_OVERLAP").is_some(),
+            work: Default::default(),
             split,
             name: &name,
             channel,
@@ -483,9 +503,14 @@ fn exercise(
     };
     let maintenance = if rearm { ",rearm_ns" } else { "" };
     let fields = if observe { ",pause_ns,sleeping" } else { "" };
+    let staging = if client.overlap {
+        ",staged,retained,cpu_ready,cpu_owned"
+    } else {
+        ""
+    };
     let suffix = if profile { ",close_qpc,frequency" } else { "" };
     println!(
-        "tree,arm,case,seed,round,query,edit,mask,input_bytes,matches,bytes,setup_ns,write_ns,ready_ns,owned_ns,repeat_ns{suffix}{fields}{maintenance}{traffic}{placement}"
+        "tree,arm,case,seed,round,query,edit,mask,input_bytes,matches,bytes,setup_ns,write_ns,ready_ns,owned_ns,repeat_ns{suffix}{fields}{maintenance}{traffic}{placement}{staging}"
     );
     for round in -12..lab.rounds {
         let pos = round.rem_euclid(12) as usize;
@@ -562,6 +587,12 @@ fn exercise(
         } else {
             String::new()
         };
+        let accounting = if client.overlap {
+            let (staged, retained, c1, c2) = client.work;
+            format!(",{staged},{retained},{c1},{c2}")
+        } else {
+            String::new()
+        };
         let transfer = if client.updates.is_some() {
             format!(",{}", client.transferred)
         } else {
@@ -590,7 +621,7 @@ fn exercise(
             String::new()
         };
         println!(
-            "{tree},{arm},{case},{seed},{round},{q},{bits},{state},{size},{},{},{setup},{},{},{},{}{extra}{parking}{refill}{transfer}{location}",
+            "{tree},{arm},{case},{seed},{round},{q},{bits},{state},{size},{},{},{setup},{},{},{},{}{extra}{parking}{refill}{transfer}{location}{accounting}",
             answer.total,
             answer.bytes.len(),
             lab.ns(close - before),

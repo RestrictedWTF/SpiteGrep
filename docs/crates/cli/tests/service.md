@@ -33,3 +33,7 @@ A second case runs without an eager event set. It crosses the mapped payload lim
 ## B20 · Immediate reads during a save burst
 
 The burst regression moves a single matching line through a 480,000-byte file over 96 saves. Two thirds of queries follow immediately and the remainder allow a short park. The test compares the current full line including its path and revision, then checks a count request on the same connection. Reusing the previous result would return the right count and the wrong bytes.
+
+## B21 · Staged vector integrity
+
+The service test reconnects three times and reuses a private answer with growing, shrinking, repeated and empty files. It deliberately submits invalid patterns. After a successful call it checks the complete vector and count, overwrites the vector and verifies a separate materialization from the private pages. The [IPC tests](../../ipc/src/lines.md) also vary page positions, prefix cutoffs, partial copies, full resets and scratch capacity.

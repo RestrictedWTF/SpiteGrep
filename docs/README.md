@@ -146,3 +146,7 @@
 - [Decision](decisions/0020-wake.md), [command](crates/cli/src/command.md), [session](crates/cli/src/session.md), [tree](crates/cli/src/tree.md) and [tests](crates/cli/tests/service.md)
 - [Listener](crates/ipc/src/lib.md), [mailbox](crates/ipc/src/mailbox.md), [shared runner](tools/lab/b19.md) and [matched campaign](tools/lab/b20.md)
 - [ETW capture](tools/lab/b20capture.md), [trace join](tools/lab/b20trace.md), [plot](tools/lab/b20plot.md), [reproduction](tools/lab/README.md#b20) and [measurements](research/b20/README.md)
+
+## B21
+
+- [Tree](crates/cli/src/tree.md), [staged copies](crates/ipc/src/lines.md), [IPC](crates/ipc/src/lib.md), [launcher](tools/bench/src/delivery.md) and [service tests](crates/cli/tests/service.md)

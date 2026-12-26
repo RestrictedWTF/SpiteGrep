@@ -517,7 +517,14 @@ impl Tree {
             watch.fill()?;
             return Ok(0);
         }
+        let known = self.pending.paths.len();
         watch.collect(&mut self.pending)?;
+        if known == self.pending.paths.len()
+            || self.pending.lost
+            || !self.pending.structural.is_empty()
+        {
+            return Ok(1);
+        }
         for (i, path, _) in &self.handles {
             if self.pending.paths.contains(path) {
                 let old = self.docs[*i].document.bytes();
