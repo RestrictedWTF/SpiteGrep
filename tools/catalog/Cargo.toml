@@ -7,7 +7,7 @@ edition = "2024"
 publish = false
 
 [features]
-phases = ["ipc/timing"]
+phases = ["ipc/timing", "spitegrep-watch/phases"]
 
 [dependencies]
 spitegrep-watch = { path = "../../crates/watch" }

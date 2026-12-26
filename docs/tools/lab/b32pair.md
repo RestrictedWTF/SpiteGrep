@@ -15,3 +15,7 @@ The [archive experiment](../../research/b32/reader/README.md#regular-release) us
 The client selection reverses the roles of the paths. Supply the fixed host first and the two clients second and third. Require identical host hashes, different client hashes and the prime policy. Warm uses all six tree orders. Idle uses 36 measured rounds per seed and edit type. The separate [phase runner](b32frame.md) starts the opposite arm first for each tree on its one diagnostic pass.
 
 The reverse selection uses the same inputs as client. It reverses the two clients in each pair without changing the before and after labels.
+
+## Prime hosts
+
+For [the repeated name comparison](../../research/b32/duplicate/README.md), supply prime, one client and two different hosts. Unlike the short client pairing, the idle schedule uses 120 measured rounds per seed and workload, the same length as a warm pass. The report recognizes the longer parked schedule by the fixed client and prime captures. Each workload has 240 parked observations.

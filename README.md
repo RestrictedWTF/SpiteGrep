@@ -34,6 +34,8 @@ The [wake-only archive probe](docs/research/b32/gate/README.md) is available as 
 
 With [client request storage reuse](docs/research/b32/frame/README.md#rebuilt-release), the rebuilt prime configuration measured **81.6 µs pooled p99 warm** and **114.1 µs after 250 ms idle**. All nine warm workloads and two parked workloads cleared 100 µs at p99. Including the write, the parked p99 was 439.0 µs. Both the [shorter paired tests](docs/research/b32/frame/README.md#same-service-with-different-clients) and the longer run include full private copies.
 
+[Skipping repeated watcher names](docs/research/b32/duplicate/README.md) cut the median after idle from 42.95 to 40.15 µs in a paired release run. Pooled p99 rose from 102.9 to 115.3 µs. The new host passed **9/9 warm and 3/9 parked p99s**. Including the save, parked p99 reached 443.7 µs. These results use the optional prime service with compatible in-place writes.
+
 The [B31 experiment](docs/research/b31/README.md) returned full lines for 1,024 changing queries per tree at **55.1 µs p99 on CPython** and **70.6 µs p99 on Blood** in Rust. Most results were small. One quarter of patterns were misses. The larger 5,062-line CPython pair took 114.3 µs median and 280.9 µs p99. The B31 [optional catalog](tools/catalog/README.md) built an index in memory over a saved copy of the source. It paid 0.52–1.63 s for construction on these trees and cached no answers. The regular CLI and SDK operate independently. The B31 CLI recheck had slower p95 on five of seven workloads against the B28 control.
 
 ## In-process search

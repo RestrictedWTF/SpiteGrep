@@ -9,18 +9,19 @@ from tempfile import TemporaryDirectory
 from b23 import write
 from b29 import read
 from b32 import TREES, edits, timing
-from b32handoff import intervals
+from b32handoff import STAGES, intervals
 from b32pair import ARMS, FIELDS
 from b32prepare import programs
 from b32trace import join
 from b32window import run
 
 
-def collect(root, parked, host, before, after):
+def collect(root, parked, common, before, after, *, hosts=False):
     root.mkdir(parents=True)
     trace = "idle" if parked else "warm"
     with TemporaryDirectory() as tmp:
-        for arm, client in zip(ARMS, (before, after), strict=True):
+        for arm, variant in zip(ARMS, (before, after), strict=True):
+            host, client = (variant, common) if hosts else (common, variant)
             folder = Path(tmp) / arm
             (folder / "examples").mkdir(parents=True)
             shutil.copyfile(host, folder / "catalog.exe")
@@ -56,6 +57,8 @@ def report(root):
     samples = defaultdict(list)
     reference = {}
     identities = []
+    coverage = []
+    late = []
     for arm in ARMS:
         trial = root / f"{trace}{arm}trace"
         identities.append(read(trial / "programs.csv"))
@@ -65,29 +68,65 @@ def report(root):
                 key = tree, case, r["seed"], r["round"]
                 dims = tuple(r[k] for k in FIELDS if k != "case")
                 assert reference.setdefault(key, dims) == dims
-                intervals(r)
+                largest = intervals(r)
+                if r["full"] >= 100000:
+                    late.append(
+                        (
+                            arm,
+                            tree,
+                            case,
+                            r["serial"],
+                            r["query"],
+                            r["host_start"],
+                            r["client_end"],
+                            largest,
+                            r["full"],
+                            *(r[k] for k in STAGES),
+                        )
+                    )
+                if "duplicate_writes" in r:
+                    coverage.append((arm, tree, r["duplicate_writes"]))
                 for name in (tree, "all"):
                     samples[arm, name].append(r)
     left, right = identities
-    assert (
-        len(left) == len(right) == 2
-        and left[0] == right[0]
-        and left[1]["sha256"] != right[1]["sha256"]
-    )
+    assert len(left) == len(right) == 2
+    for entries in (left, right):
+        assert [r["name"] for r in entries] == ["catalog.exe", "examples/edits.exe"]
+    hosts = left[0]["sha256"] != right[0]["sha256"]
+    assert hosts == (left[1]["sha256"] == right[1]["sha256"])
+    if hosts:
+        write(
+            root / "late.csv",
+            "arm tree case serial query host_start client_end largest full "
+            + " ".join(STAGES),
+            late,
+        )
+    if coverage:
+        records = []
+        for arm in {a for a, _, _ in coverage}:
+            for tree in (*TREES, "all"):
+                duplicates = [
+                    n for a, t, n in coverage if a == arm and tree in (t, "all")
+                ]
+                assert len(duplicates) == len(samples[arm, tree])
+                records.append(
+                    (
+                        arm,
+                        tree,
+                        len(duplicates),
+                        sum(v > 0 for v in duplicates),
+                        sum(duplicates),
+                        max(duplicates),
+                    )
+                )
+        write(
+            root / "coverage.csv", "arm tree n requests duplicates max", sorted(records)
+        )
     out = []
     for (arm, tree), rows in sorted(samples.items()):
         assert len(rows) == (216 if parked else 720) * (3 if tree == "all" else 1)
-        for k in (
-            "before",
-            "handoff",
-            "decode",
-            "dispatch",
-            "read",
-            "apply",
-            "finish",
-            "full",
-            "transaction",
-        ):
+        keys = STAGES if hosts else ("before", "handoff", "decode", "apply", "finish")
+        for k in (*keys[:3], "dispatch", "read", *keys[3:], "full", "transaction"):
             vals = [r[k] for r in rows]
             out.append(
                 (
@@ -162,8 +201,13 @@ if __name__ == "__main__":
     elif len(sys.argv) == 2 and (dest / "warm").is_dir():
         verify(dest)
     elif len(sys.argv) == 6:
-        assert sys.argv[2] in ("warm", "idle")
-        collect(dest, sys.argv[2] == "idle", *(Path(p).resolve() for p in sys.argv[3:]))
+        assert sys.argv[2] in ("warm", "idle", "warm-hosts", "idle-hosts")
+        collect(
+            dest,
+            sys.argv[2].startswith("idle"),
+            *(Path(p).resolve() for p in sys.argv[3:]),
+            hosts=sys.argv[2].endswith("-hosts"),
+        )
         report(dest)
     else:
         assert len(sys.argv) == 2

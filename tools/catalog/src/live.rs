@@ -20,6 +20,8 @@ pub struct Refresh {
     #[cfg(feature = "phases")]
     pub drain_ns: u128,
     #[cfg(feature = "phases")]
+    pub duplicate_writes: usize,
+    #[cfg(feature = "phases")]
     pub read_ns: u128,
     #[cfg(feature = "phases")]
     pub transfer_ns: u128,
@@ -331,6 +333,8 @@ impl<'a> Watched<'a> {
         let mut refresh = Refresh {
             #[cfg(feature = "phases")]
             drain_ns: start.elapsed().as_nanos(),
+            #[cfg(feature = "phases")]
+            duplicate_writes: changes.duplicate_writes,
             notifications: changes.paths.len(),
             ..Default::default()
         };

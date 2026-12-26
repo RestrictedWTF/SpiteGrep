@@ -792,7 +792,7 @@ fn shared_protocol(policy: &str) {
                 .split(',')
                 .map(|v| v.parse::<u64>().unwrap())
                 .collect::<Vec<_>>();
-            assert_eq!(nums.len(), 33);
+            assert_eq!(nums.len(), 34);
             assert!(0 < nums[30] && nums[30] <= nums[4]);
             assert!(nums[24] <= nums[25] && nums[25] <= nums[30]);
             assert_eq!(nums[27] == 0, nums[28] == 0 && nums[29] == 0);

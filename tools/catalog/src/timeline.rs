@@ -65,14 +65,14 @@ impl Trace {
         let mut out = io::BufWriter::new(self.file);
         writeln!(
             out,
-            "serial,wake,collected,callbacks,enter,refreshed,updated,published,host_start,host_end,paths,changed,rescan,drain_ns,read_ns,transfer_ns,armed,signals,wakes,parked_breaks,probe,probed,success,prepared,wait,returned,slot,timeouts,peek,checked,ready,first_ns,last_ns"
+            "serial,wake,collected,callbacks,enter,refreshed,updated,published,host_start,host_end,paths,changed,rescan,drain_ns,read_ns,transfer_ns,armed,signals,wakes,parked_breaks,probe,probed,success,prepared,wait,returned,slot,timeouts,peek,checked,ready,first_ns,last_ns,duplicate_writes"
         )?;
         for s in self.samples {
             let r = s.refresh;
             let h = s.receipt;
             writeln!(
                 out,
-                "{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{}",
+                "{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{}",
                 s.serial,
                 s.wake,
                 s.collected,
@@ -105,7 +105,8 @@ impl Trace {
                 h.checked,
                 h.ready,
                 r.first_ns,
-                r.last_ns
+                r.last_ns,
+                r.duplicate_writes
             )?;
         }
         out.flush()

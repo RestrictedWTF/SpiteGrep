@@ -7,7 +7,7 @@ use std::{
     fs::{File, Metadata},
     io,
     os::windows::{
-        ffi::OsStringExt,
+        ffi::{OsStrExt, OsStringExt},
         fs::{MetadataExt, OpenOptionsExt},
         io::{AsRawHandle, FromRawHandle, OwnedHandle},
     },
@@ -92,6 +92,8 @@ pub struct Changes {
     pub paths: BTreeSet<PathBuf>,
     pub structural: BTreeSet<PathBuf>,
     pub lost: bool,
+    #[cfg(feature = "phases")]
+    pub duplicate_writes: usize,
 }
 
 impl Changes {
@@ -109,17 +111,32 @@ impl Changes {
                 .as_chunks::<2>()
                 .0
                 .iter()
-                .map(|s| u16::from_le_bytes([s[0], s[1]]))
-                .collect::<Vec<_>>();
-            let path = PathBuf::from(OsString::from_wide(&name));
-            if !path
-                .components()
-                .any(|c| c.as_os_str().as_encoded_bytes().starts_with(b"."))
+                .map(|s| u16::from_le_bytes(*s));
+            if action == 3
+                && self.paths.len() == 1
+                && self
+                    .paths
+                    .first()
+                    .unwrap()
+                    .as_os_str()
+                    .encode_wide()
+                    .eq(name.clone())
             {
-                if action != 3 {
-                    self.structural.insert(path.clone());
+                #[cfg(feature = "phases")]
+                {
+                    self.duplicate_writes += 1;
                 }
-                self.paths.insert(path);
+            } else {
+                let path = PathBuf::from(OsString::from_wide(&name.collect::<Vec<_>>()));
+                if !path
+                    .components()
+                    .any(|c| c.as_os_str().as_encoded_bytes().starts_with(b"."))
+                {
+                    if action != 3 {
+                        self.structural.insert(path.clone());
+                    }
+                    self.paths.insert(path);
+                }
             }
             if next == 0 {
                 return Some(());
@@ -380,6 +397,58 @@ impl Drop for Watch {
 mod tests {
     use super::*;
     use std::fs;
+    fn record(action: u32, name: &[u16]) -> Vec<u8> {
+        [0, action, name.len() as u32 * 2]
+            .into_iter()
+            .flat_map(u32::to_le_bytes)
+            .chain(name.iter().copied().flat_map(u16::to_le_bytes))
+            .collect()
+    }
+
+    #[test]
+    fn duplicate_writes_preserve_structural_events() {
+        for name in [
+            r"src\file.txt".encode_utf16().collect::<Vec<_>>(),
+            r"lib\résumé-🦀".encode_utf16().collect(),
+            vec![0x61, 0xd800, 0x62],
+        ] {
+            let path = PathBuf::from(OsString::from_wide(&name));
+            for action in [1, 2, 4, 5] {
+                let mut changes = Changes::default();
+                changes.paths.insert(path.clone());
+                let mut bytes = record(3, &name);
+                let next = bytes.len().next_multiple_of(4);
+                bytes.resize(next, 0);
+                bytes[..4].copy_from_slice(&(next as u32).to_le_bytes());
+                bytes.extend(record(action, &name));
+                changes.parse(&bytes).unwrap();
+                changes.parse(&record(3, &name)).unwrap();
+                assert_eq!(changes.paths.len(), 1);
+                assert!(changes.structural.contains(&path));
+                #[cfg(feature = "phases")]
+                assert_eq!(changes.duplicate_writes, 2);
+            }
+        }
+    }
+
+    #[test]
+    fn exact_duplicates_still_validate_the_chain() {
+        let mut changes = Changes::default();
+        let name = [65, 66];
+        changes.parse(&record(3, &name)).unwrap();
+        for next in [4_u32, 16, 19, 32] {
+            let mut bad = record(3, &name);
+            bad[..4].copy_from_slice(&next.to_le_bytes());
+            assert!(changes.parse(&bad).is_none());
+        }
+        assert!(changes.parse(&record(6, &name)).is_none());
+        changes.parse(&record(3, &[65])).unwrap();
+        changes.parse(&record(3, &[65, 66, 67])).unwrap();
+        changes.parse(&record(3, &[65, 0x142])).unwrap();
+        assert_eq!(changes.paths.len(), 4);
+        assert!(changes.structural.is_empty());
+    }
+
     #[test]
     fn relative_reads_are_guarded() {
         let root = std::env::temp_dir().join(format!("b12-read-{}", std::process::id()));

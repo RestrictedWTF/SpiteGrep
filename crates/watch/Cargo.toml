@@ -4,6 +4,9 @@ edition.workspace = true
 version = "0.1.0"
 publish.workspace = true
 
+[features]
+phases = []
+
 [dependencies]
 windows-sys = {version="=0.61.2",features=[
     "Wdk_Foundation",

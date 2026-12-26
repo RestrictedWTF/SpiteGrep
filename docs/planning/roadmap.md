@@ -99,3 +99,5 @@ The [parked probe comparison](../research/b32/gate/README.md) passed 1/9 post-id
 The [handoff study](../research/b32/handoff/README.md) found no disconnect checks extending past close. Next, align per-request intervals with same-run scheduling and interrupt activity. Validate any client-side savings with a fixed host. Avoid duplicate watchers, which raised p99 even at first delivery. All processors must remain eligible.
 
 The [request reuse study](../research/b32/frame/README.md) cut pre-submission time with a fixed host and left 38 misses in 2,160 parked edits with rebuilt programs. The parked p99 target remains open. Test against the longer rebuilt release baseline and retain the strict threshold, including equality as a miss.
+
+[Recognizing duplicate writes](../research/b32/duplicate/README.md) reduced watcher drain time. The full parked release still missed on 28 of 2,160 requests across all three query sizes. Prioritize measuring time off the CPU during live reads and publication through client application. Keep the full answer, first-reply validation and both clocks in the next paired run.

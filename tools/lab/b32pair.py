@@ -27,7 +27,7 @@ FIELDS = (
 
 
 def collect(dest, common, before, after, parked, arm):
-    assert arm in ("window", "signal", "stamp", "client", "reverse")
+    assert arm in ("window", "signal", "stamp", "client", "reverse", "prime")
     labels = ARMS[::-1] if arm == "reverse" else ARMS
     swap = arm in ("client", "reverse")
     if swap:
@@ -36,6 +36,7 @@ def collect(dest, common, before, after, parked, arm):
     if stamp:
         assert before == after
         arm = "signal"
+    long_idle = stamp or (arm == "prime" and not swap)
     dest.mkdir(parents=True)
     identities = []
     with TemporaryDirectory() as tmp:
@@ -77,7 +78,7 @@ def collect(dest, common, before, after, parked, arm):
                                 tree,
                                 arm,
                                 "250" if parked else "0",
-                                "36" if parked and not stamp else "120",
+                                "36" if parked and not long_idle else "120",
                             ],
                             stdout=f,
                             check=True,
@@ -106,7 +107,8 @@ def report(root):
     data = {k: [] for k in ARMS}
     dirs = {p.name for p in root.iterdir() if p.is_dir()}
     parked = "idlebefore1" in dirs
-    short = parked and not stamp
+    prime = not swap and (root / "idlebefore1/python-prime.csv").is_file()
+    short = parked and not stamp and not prime
     prefix = "idle" if parked else "warm"
     runs = 1 if parked else 6
     assert dirs == {f"{prefix}{mode}{i + 1}" for i in range(runs) for mode in ARMS}
@@ -120,6 +122,7 @@ def report(root):
             left, right = (read(p / name) for p in paths)
             assert len(left) == len(right) == (288 if short else 792)
             for a, b in zip(left, right, strict=True):
+                assert a["arm"] == b["arm"]
                 assert all(a[k] == b[k] for k in FIELDS)
                 if int(a["round"]) >= 0:
                     data["before"].append(a)

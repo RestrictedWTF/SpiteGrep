@@ -1106,3 +1106,25 @@ foreach ($trial in 'warmstages','idlestages','verify') {
     if ($LASTEXITCODE) { throw $trial }
 }
 ```
+
+## B32 duplicate notifications
+
+Build the catalog with the lab release flags from 2b0aa8a and the [watcher change](../../research/b32/duplicate/README.md). Use distinct target directories. OLD and NEW point to their release directories built with --bins --examples. OLDTRACE and NEWTRACE point to equivalent builds with --features phases. Use the old edits client for both services within each experiment. Run these sequentially on the disposable trees.
+
+```powershell
+python tools/lab/b32frame.py target/b32/duplicate/warmstages warm-hosts "$OLDTRACE/examples/edits.exe" "$OLDTRACE/catalog.exe" "$NEWTRACE/catalog.exe"
+python tools/lab/b32frame.py target/b32/duplicate/idlestages idle-hosts "$OLDTRACE/examples/edits.exe" "$OLDTRACE/catalog.exe" "$NEWTRACE/catalog.exe"
+python tools/lab/b32pair.py target/b32/duplicate/warm warm prime "$OLD/examples/edits.exe" "$OLD/catalog.exe" "$NEW/catalog.exe"
+python tools/lab/b32pair.py target/b32/duplicate/idle idle prime "$OLD/examples/edits.exe" "$OLD/catalog.exe" "$NEW/catalog.exe"
+```
+
+Recompute the archived distributions without running new searches.
+
+```powershell
+foreach ($trial in 'warm','idle') {
+    python tools/lab/b32pair.py "docs/research/b32/duplicate/$trial"
+    if ($LASTEXITCODE) { throw $trial }
+    python tools/lab/b32frame.py "docs/research/b32/duplicate/${trial}stages"
+    if ($LASTEXITCODE) { throw $trial }
+}
+```

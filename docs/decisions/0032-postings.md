@@ -67,3 +67,9 @@ Retain the existing disconnect timeout. In [the timed IPC study](../research/b32
 ## Reusing client request storage
 
 Keep a bounded allocation with the incremental line state and reuse connection ownership on successful same-channel updates. The ordinary wire format, live refresh and result copy remain unchanged. The [fixed-host trials](../research/b32/frame/README.md) show a shorter pre-submission interval across all three trees. The observed end-to-end p99 moved in both directions, so this change is justified by avoiding repeated work in the client. It cannot establish the service deadline.
+
+## Repeated directory writes
+
+A modification already represented by the sole pending path needs no new allocation. Use exact UTF-16 equality before constructing another Windows string. Preserve the pending entry, all changes of structure and the parser's validation of the rest of the chain. Keep the comparison bounded to one candidate. The ordinary set still handles multiple filenames and path normalization.
+
+The [paired host trial](../research/b32/duplicate/README.md) separates final drain time from the count of duplicate records across the entire batch. Only diagnostic builds count the records. Neither mode skips the post-close read or changes the index, result protocol or wait budget.

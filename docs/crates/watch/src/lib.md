@@ -42,3 +42,9 @@ A completed slot with `pending == false` is still signaled until reissued. `need
 The CLI tree and [watched catalog](../../../tools/catalog/src/live.md) share this implementation. Stamp::query reads the length and creation and modification times from a regular file handle. For rooted opens it uses a single native query when possible and falls back to metadata. Stamps check stability during a retained read. They never justify accepting a previously saved file as current.
 
 The [optional signal set](signal.md) shares the path validation and relative file open with retained readers. Only signal files select the asynchronous open flag. Ordinary reads continue to open synchronous handles and use the same sharing policy as before.
+
+### Repeated writes
+
+With one pending path, compare a modified record's UTF-16 units directly with the stored name. Equal sequences need no temporary name buffer, path conversion or set insertion. The existing pending path still triggers refresh. Every other action takes the ordinary route, including renames, removals and additions of that exact name. A second distinct path also disables the shortcut. Continue checking the next record offset even when the name matched.
+
+The phases feature counts skipped records per Changes batch. Tests exercise valid pairs and unpaired surrogates, names with matching low bytes, prefixes, structural records and invalid chains. See the [paired measurements](../../../research/b32/duplicate/README.md).

@@ -67,3 +67,5 @@ Require a Dispatch::Wake callback, one ordinary successful file signal completio
 Continue with the same page-bounded cache hints. The eventual refresh drains the queue and performs the full live read with the ordinary stamp checks. See [the measurements](../../../research/b32/gate/README.md).
 
 In a phases build, save the current mailbox receipt at handler entry. The reader also times each file stamp lookup separately while preserving the enclosing file timer and the original pre-read and post-read checks.
+
+The watcher can [recognize an already pending modification](../../../crates/watch/src/lib.md#repeated-writes). The phases build copies the batch count into Refresh after draining the directory. A shortcut in parsing still leaves the path in the set for the usual live read. Structural events still clear readers.

@@ -17,3 +17,5 @@ With the [position cache](../../research/b32/rank/README.md) present, the report
 The [parked preparation runs](../../research/b32/gate/README.md) add regular release trials for 250 ms idle, warm and warm with each pair reversed. The default view shows Wake only at p99 after idle. For all two-clock studies the table includes the other arm and a signed difference in µs for each workload. Negative values favor the selected arm. The workload pass count always uses the selected arm alone.
 
 The [request storage comparison](../../research/b32/frame/README.md) adds paired warm, reverse and short idle trials. The two Request reuse release entries report a separate full-length run after rebuilding both programs. The viewer opens on the longer parked trial. Its three clocks remain selectable. Its table omits the comparator because that trial measured only one build.
+
+Load the [repeated notification trials](../../research/b32/duplicate/README.md) alongside the other dual-clock pairs. Both hosts use prime. Map before to the control and after to the watcher shortcut. Prefer the idle comparison when available. The three clock choices use the same matched inputs.
