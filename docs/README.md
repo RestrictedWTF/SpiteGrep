@@ -191,3 +191,7 @@
 ## B29
 
 - [Decision](decisions/0029-catalog.md), [required literals](crates/engine/src/index.md#b29), [archive](tools/catalog/src/lib.md), [commands](tools/catalog/src/main.md), [tests](tools/catalog/tests/answers.md), [measurements](tools/catalog/examples/measure.md), [summaries](tools/lab/b29.md), [reproduction](tools/lab/README.md#b29) and [results](research/b29/README.md)
+
+## B30
+
+- [Decision](decisions/0030-words.md), [exact literals](crates/engine/src/index.md#b30), [identifier index](tools/catalog/src/words.md), [tests](tools/catalog/tests/answers.md), [trials](tools/catalog/examples/terms.md), [analysis](tools/lab/b30.md), [commands](tools/lab/README.md#b30) and [results](research/b30/README.md)

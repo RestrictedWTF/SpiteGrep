@@ -658,3 +658,18 @@ python tools/lab/b29.py target/b29
 ```
 
 For another directory, use `catalog build ROOT ARCHIVE [BITS]` once. The two count commands also support snapshot-lines and live-lines. To reproduce the archived tables offline, use `python tools/lab/b29.py docs/research/b29`.
+
+## B30
+
+Use the B29 environment, inputs, 16-bit archives and release settings with the B30 revision. The two numeric arguments are the sample count per changing class and rounds per fixed query.
+
+```powershell
+cargo build --locked --release --manifest-path tools/catalog/Cargo.toml --example terms
+foreach ($tree in 'cpython','blood') {
+    ./target/catalog/release/examples/terms.exe target/b10/$tree target/b29/$tree-16/index.sgx target/b30/$tree 256 256
+    if ($LASTEXITCODE) { throw 'term verification failed' }
+}
+python tools/lab/b30.py target/b30
+```
+
+Reproduce the summary from tracked samples with `python tools/lab/b30.py docs/research/b30`.

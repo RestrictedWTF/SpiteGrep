@@ -24,7 +24,7 @@ fn doc(id: usize, data: &[u8]) -> Document {
     }
 }
 
-fn check(view: &catalog::View, docs: &[Document]) {
+fn check(words: &mut catalog::Words, view: &catalog::View, docs: &[Document]) {
     for pattern in [
         "",
         "a",
@@ -44,6 +44,17 @@ fn check(view: &catalog::View, docs: &[Document]) {
         "archiveNEW",
         "changedABC",
         "step_273",
+        "abcde",
+        "aaa",
+        "aaaa",
+        "aaaaaa|aaab",
+        "abcdeZ|abcdeY",
+        "abcdeZ|abcdeZ",
+        "abcdeY",
+        "deY_1",
+        "absent",
+        "abcdeZ",
+        "abcdeY|aaa",
     ] {
         let q = Query::new(pattern, Backend::default(), Strategy::Auto).unwrap();
         let verifier = Query::new(pattern, Backend::Scalar, Strategy::Reference).unwrap();
@@ -71,6 +82,9 @@ fn check(view: &catalog::View, docs: &[Document]) {
         assert!(selected.iter().all(|i| ids.binary_search(i).is_ok()));
         let mut actual = vec![];
         assert_eq!(view.lines(&q, &mut ids, &mut actual).unwrap(), n);
+        assert_eq!(actual, bytes, "{pattern}");
+        assert_eq!(words.count(view, &q).unwrap(), n, "{pattern}");
+        assert_eq!(words.lines_into(view, &q, &mut actual).unwrap(), n);
         assert_eq!(actual, bytes, "{pattern}");
     }
 }
@@ -105,10 +119,11 @@ fn snapshot_and_changed_ordinals() {
         let map = Mapping::open(&path).unwrap();
         let index = map.validate().unwrap();
         let mut live = make(&mut again);
-        check(&index.snapshot(), &live);
+        let mut words = index.words().unwrap();
+        check(&mut words, &index.snapshot(), &live);
         let same = index.reconcile(&live).unwrap();
         assert_eq!(same.unindexed(), 0);
-        check(&same, &live);
+        check(&mut words, &same, &live);
         live.retain(|d| !d.name.ends_with("2.rs"));
         for d in live.iter_mut().step_by(5) {
             d.data = b"changedABC\nFoo".to_vec();
@@ -117,8 +132,8 @@ fn snapshot_and_changed_ordinals() {
         live.sort_unstable_by(|a, b| a.name.cmp(&b.name));
         let changed = index.reconcile(&live).unwrap();
         assert!(changed.unindexed() > 0);
-        check(&changed, &live);
-        check(&index.reconcile(&[]).unwrap(), &[]);
+        check(&mut words, &changed, &live);
+        check(&mut words, &index.reconcile(&[]).unwrap(), &[]);
     }
 }
 
@@ -207,4 +222,41 @@ fn cli_live_and_saved_are_distinct() {
         assert!(out.status.success(), "{:?}", out.stderr);
         assert_eq!(out.stdout, expected);
     }
+}
+
+#[test]
+fn dense_union_boundaries_and_foreign_view() {
+    let f = Fixture::new("dense");
+    let make = || {
+        let mut data = Vec::new();
+        for i in 0..8200 {
+            data.extend_from_slice(b"ab\n\n\xff\0");
+            if i % 2 == 0 {
+                data.extend_from_slice(b"aaaaaaab abcdeZ abcdeZ\r\n");
+            } else {
+                data.extend_from_slice(b"abcdeY_1xabcdeZ aaaaaaaaaaa\n");
+            }
+        }
+        vec![doc(1, b"abcdeY"), doc(3, &data), doc(5, b"abcdeZ\nFoo")]
+    };
+    let path = f.0.join("dense");
+    create(&path, make(), 10).unwrap();
+    let map = Mapping::open(&path).unwrap();
+    let index = map.validate().unwrap();
+    let mut words = index.words().unwrap();
+    let mut docs = make();
+    check(&mut words, &index.snapshot(), &docs);
+    docs.remove(0);
+    docs.insert(0, doc(2, b"abcdeZ"));
+    docs.insert(2, doc(4, b"aaaaaa\nabcdeY"));
+    docs[3] = doc(5, b"aaa");
+    check(&mut words, &index.reconcile(&docs).unwrap(), &docs);
+    let other = f.0.join("other");
+    create(&other, vec![doc(0, b"aaa")], 10).unwrap();
+    let second = Mapping::open(&other).unwrap();
+    check(
+        &mut words,
+        &second.validate().unwrap().snapshot(),
+        &[doc(0, b"aaa")],
+    );
 }

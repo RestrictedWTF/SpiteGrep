@@ -73,6 +73,7 @@ name = "catalog"
 version = "0.1.0"
 dependencies = [
  "engine",
+ "memchr",
  "memmap2",
  "rkyv",
  "scan",

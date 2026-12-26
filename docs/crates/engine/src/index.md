@@ -9,3 +9,7 @@ An exact or mandatory string needs all tested bits. Either alternative may quali
 ## B29
 
 Query::requirement exposes a conservative filter independent of storage layout. Literal requires one byte string. Either permits either of two strings. Both requires both without promising their positions. All means no admissible rejection proof. Use it for the in-memory Signature and mapped [catalog](../../../tools/catalog/src/lib.md). A positive filter decision still requires exact matching.
+
+## B30
+
+`Query::exact_literals` returns a sufficient match condition for an exact anchor or a pair of literal alternatives. A mandatory substring of a richer expression does not qualify. The [line index](../../../tools/catalog/src/words.md) applies additional restrictions before using these bytes.

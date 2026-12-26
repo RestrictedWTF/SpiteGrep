@@ -9,3 +9,7 @@ Create a new file with no sharing and sync it before reporting success. A failed
 A snapshot view borrows the validated memory. A reconciled view borrows a separately supplied, sorted set of documents. Compare names and contents exactly. Old ranks translate to new positions only for identical files. A missing rank skips that file. A changed or added live file bypasses the negative filter. This gives a consistent view of the supplied bytes. The optional filesystem reader visits files sequentially and cannot make a multi-file read atomic.
 
 Intersect at most the final 24 trigram rows of each required literal. Combine operands using the query's [requirements](../../../crates/engine/src/index.md). Accept every file when a proof is unavailable. Verify each candidate through the search engine. The row layout changes the work to select candidates while leaving the final matching semantics intact.
+
+## B30
+
+Use [Catalog::words](words.md) on a validated mapping to build a reusable in-memory line index. The mapping format stays at version 1. Neither the file nor ordinary snapshot queries pay for postings.

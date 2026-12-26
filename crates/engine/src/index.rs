@@ -9,6 +9,18 @@ pub enum Requirement<'a> {
 }
 
 impl Query {
+    pub fn exact_literals(&self) -> Option<(&[u8], Option<&[u8]>)> {
+        if let Some(anchor) = &self.required
+            && anchor.exact
+        {
+            return Some((anchor.finder.needle(), None));
+        }
+        if let Some(Check::Literals(a, b)) = self.plan.as_ref().map(|p| &p.check) {
+            return Some((a, Some(b)));
+        }
+        None
+    }
+
     pub fn requirement(&self) -> Requirement<'_> {
         if let Some(anchor) = &self.required {
             return Requirement::Literal(anchor.finder.needle());

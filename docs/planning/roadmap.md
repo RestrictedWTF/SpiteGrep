@@ -54,3 +54,7 @@ Train an instrumented binary on an independent corpus, confirm full output behav
 ## B29 · Persistent archives
 
 Validate a mapped generation, benchmark transposed trigram rows and compare exact source reconciliation with snapshot queries. Keep archive creation opt-in. See the [report](../research/b29/README.md).
+
+## B30 · Changing patterns
+
+Index the lines containing each ASCII identifier. Verify substring semantics and ordered full output against a separate byte search. Measure both fixed expressions and 1,024 distinct new patterns per tree. See the [report](../research/b30/README.md).

@@ -1,3 +1,4 @@
+mod words;
 use engine::{Query, Requirement};
 use memmap2::Mmap;
 use rkyv::{Archive, Serialize, rancor::Error};
@@ -7,6 +8,7 @@ use std::{
     os::windows::fs::OpenOptionsExt,
     path::Path,
 };
+pub use words::Words;
 use xxhash_rust::xxh3::xxh3_128;
 
 const FORMAT: u32 = 1;
