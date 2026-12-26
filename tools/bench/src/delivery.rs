@@ -174,6 +174,8 @@ pub(super) fn run(lab: &mut Lab, exe: &str, tree: &str, arm: &str, case: &str) -
                 | "idle"
                 | "idle-shared"
                 | "park"
+                | "adaptive"
+                | "idle-adaptive"
                 | "idle-park"
                 | "page"
                 | "indexed"
@@ -217,6 +219,8 @@ pub(super) fn run(lab: &mut Lab, exe: &str, tree: &str, arm: &str, case: &str) -
         let mapped = matches!(
             arm,
             "park"
+                | "adaptive"
+                | "idle-adaptive"
                 | "idle-park"
                 | "idle-shared"
                 | "idle"
@@ -226,7 +230,9 @@ pub(super) fn run(lab: &mut Lab, exe: &str, tree: &str, arm: &str, case: &str) -
                 | "indexed"
                 | "trigram"
         );
-        let channel = if matches!(arm, "park" | "idle-park") {
+        let channel = if matches!(arm, "adaptive" | "idle-adaptive") {
+            Some(ipc::Channel::adaptive(&name)?)
+        } else if matches!(arm, "park" | "idle-park") {
             Some(ipc::Channel::parked(&name)?)
         } else if matches!(arm, "idle" | "mailbox") {
             Some(ipc::Channel::mailbox(&name)?)

@@ -1,0 +1,7 @@
+program,mode,process,elapsed_ns,kernel_ns,user_ns,cycles,percent_core
+B13,--mailbox,server,5000269900,0,0,0,0.0
+B13,--mailbox,client,5000269900,0,0,0,0.0
+B14,--mailbox,server,5000172800,0,0,0,0.0
+B14,--mailbox,client,5000172800,0,0,0,0.0
+B14,--park,server,5000730800,0,0,767685,0.0
+B14,--park,client,5000730800,0,0,0,0.0

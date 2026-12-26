@@ -15,3 +15,7 @@ Use only between trusted peers. The control mapping carries lengths, offsets and
 The `park-v1` variant uses the same shared record layout with an additional [event pair](event.md). The client posts the request and signals the event before sending any long inline-overflow request through the pipe. The server waits for this signal even when the request is already visible. This consumes exactly one signal per request and avoids leaving a stale event for the next one.
 
 Publish the mapped result generation and metadata before signaling the response. Before writing a framed error or overflowing the arena, publish a frames marker and signal once. This lets the reader drain the pipe while the server writes a large response. The closed state is reserved for teardown. The original polling protocol remains compatible with B13.
+
+## Adaptive event waits
+
+`adaptive-v1` lets the server poll for 600 µs. The client polls for up to 160 µs when it finds the server active. If the request exchange observed a sleeping server the client instead tries to park immediately. After posting, signal the corresponding auto-reset event only when the previous state was sleeping. If publication wins the race, the peer observes the ready state without waiting. The same ordering covers the frames marker. Long requests wake the server before the client can block on a pipe write. The server may also observe a closed state during polling.

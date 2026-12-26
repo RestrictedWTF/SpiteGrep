@@ -23,3 +23,5 @@ A cooperative client sends exactly one request and consumes its complete reply b
 ## Immediate event waits
 
 `Channel::parked` requests `park-v1`. Use this for blocking on both sides without a polling interval. `server_sleeping` samples the control record at one instant. A true value indicates the server has committed to the wait path. It may still be entering the kernel. An event connection retains the existing data limits and borrowing contract. See the [event pair](event.md).
+
+`Channel::adaptive` combines the mailbox polling limits with paired events and skips client polling when waking a sleeping server. The server may run continuously between closely spaced requests. It parks after a quiet interval. Use `Channel::parked` to avoid polling entirely.

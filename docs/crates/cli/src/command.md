@@ -31,3 +31,5 @@ A build with `phases` adds a [service recorder](phase.md) around request handlin
 Use `--connect=NAME --mailbox --session` to keep the client open with [mailbox delivery](../../ipc/src/mailbox.md). `--shared` selects pipe control with mapped results. The switches are mutually exclusive. Either can also run a single request. Use the plain client for shutdown. The parser and command runner are exposed only for the executable and entry timing harness.
 
 Use `--connect=NAME --park --session` for an immediate event wait on both sides. `--park`, `--mailbox` and `--shared` are mutually exclusive client transport flags. Omit the flag for `--stop`. A parked client works with the usual `--serve` command.
+
+`--adaptive` is a fourth, mutually exclusive client transport. It negotiates event-based waits with bounded polling. Use the same flag throughout the session. The server does not need separate configuration.

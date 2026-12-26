@@ -38,7 +38,11 @@ struct Control {
     answer: Answer,
 }
 
-pub(super) struct Mailbox(Mapping, Option<Pair>);
+pub(super) struct Mailbox {
+    mapping: Mapping,
+    events: Option<Pair>,
+    adaptive: bool,
+}
 
 fn parked(state: &AtomicU64, micros: u64) -> io::Result<bool> {
     let start = Instant::now();
@@ -47,30 +51,37 @@ fn parked(state: &AtomicU64, micros: u64) -> io::Result<bool> {
     }
     match state.compare_exchange(IDLE, SLEEP, AcqRel, Acquire) {
         Ok(_) => Ok(true),
-        Err(READY) => Ok(false),
+        Err(READY | FRAMES | CLOSED) => Ok(false),
         _ => Err(io::Error::other("invalid mailbox state")),
     }
 }
 
 impl Mailbox {
-    pub(super) fn create(id: &str, events: bool) -> io::Result<Self> {
-        Ok(Self(
-            Mapping::create(&format!("{id}-control"), size_of::<Control>())?,
-            events.then(|| Pair::new(id, false)).transpose()?,
-        ))
+    pub(super) fn create(id: &str, transport: &str) -> io::Result<Self> {
+        Self::attach(id, transport, false)
     }
-    pub(super) fn open(id: &str, events: bool) -> io::Result<Self> {
-        Ok(Self(
-            Mapping::open(
-                &format!("{id}-control"),
-                FILE_MAP_WRITE,
-                size_of::<Control>(),
-            )?,
-            events.then(|| Pair::new(id, true)).transpose()?,
-        ))
+    pub(super) fn open(id: &str, transport: &str) -> io::Result<Self> {
+        Self::attach(id, transport, true)
+    }
+    fn attach(id: &str, transport: &str, client: bool) -> io::Result<Self> {
+        let name = format!("{id}-control");
+        let size = size_of::<Control>();
+        let mapping = if client {
+            Mapping::open(&name, FILE_MAP_WRITE, size)?
+        } else {
+            Mapping::create(&name, size)?
+        };
+        let events = (transport != "mailbox-v1")
+            .then(|| Pair::new(id, client))
+            .transpose()?;
+        Ok(Self {
+            mapping,
+            events,
+            adaptive: transport == "adaptive-v1",
+        })
     }
     fn control(&self) -> &Control {
-        unsafe { &*self.0.base.Value.cast::<Control>() }
+        unsafe { &*self.mapping.base.Value.cast::<Control>() }
     }
 
     pub(super) fn submit(&self, query: &str, pipe: &mut File) -> io::Result<Option<Response>> {
@@ -83,16 +94,21 @@ impl Mailbox {
         }
         request.len.store(query.len() as u64, Relaxed);
         let prior = request.state.swap(READY, AcqRel);
-        if let Some(pair) = &self.1 {
+        if let Some(pair) = &self.events
+            && (!self.adaptive || prior == SLEEP)
+        {
             pair.signal()?;
         }
         if query.len() > INLINE {
             pipe.write_all(format!("{query}\n").as_bytes())?;
-        } else if self.1.is_none() && prior == SLEEP {
+        } else if self.events.is_none() && prior == SLEEP {
             pipe.write_all(b"\n")?;
         }
-        if let Some(pair) = &self.1 {
-            pair.wait(pipe)?;
+        if let Some(pair) = &self.events {
+            let budget = if prior == SLEEP { 0 } else { 160 };
+            if !self.adaptive || parked(&answer.state, budget)? {
+                pair.wait(pipe)?;
+            }
             match answer.state.load(Acquire) {
                 READY => (),
                 FRAMES => return Ok(None),
@@ -110,9 +126,10 @@ impl Mailbox {
 
     pub(super) fn next(&self, pipe: &mut BufReader<&File>, line: &mut String) -> io::Result<bool> {
         let request = &self.control().request;
-        let asleep = if let Some(pair) = &self.1 {
-            let _ = request.state.compare_exchange(IDLE, SLEEP, AcqRel, Acquire);
-            pair.wait(pipe.get_ref())?;
+        let asleep = if let Some(pair) = &self.events {
+            if parked(&request.state, if self.adaptive { 600 } else { 0 })? || !self.adaptive {
+                pair.wait(pipe.get_ref())?;
+            }
             if request.state.load(Acquire) == CLOSED {
                 return Ok(false);
             }
@@ -154,10 +171,16 @@ impl Mailbox {
     pub(super) fn sleeping(&self) -> bool {
         self.control().request.state.load(Acquire) == SLEEP
     }
-    pub(super) fn frames(&self) -> io::Result<()> {
-        if let Some(pair) = &self.1 {
-            self.control().answer.state.store(FRAMES, Release);
+    fn notify(&self, pair: &Pair, state: u64) -> io::Result<()> {
+        let prior = self.control().answer.state.swap(state, AcqRel);
+        if !self.adaptive || prior == SLEEP {
             pair.signal()?;
+        }
+        Ok(())
+    }
+    pub(super) fn frames(&self) -> io::Result<()> {
+        if let Some(pair) = &self.events {
+            self.notify(pair, FRAMES)?;
         }
         Ok(())
     }
@@ -166,9 +189,8 @@ impl Mailbox {
         answer.matches.store(matches, Relaxed);
         answer.offset.store(offset as u64, Relaxed);
         answer.len.store(len as u64, Relaxed);
-        if let Some(pair) = &self.1 {
-            answer.state.store(READY, Release);
-            pair.signal()?;
+        if let Some(pair) = &self.events {
+            self.notify(pair, READY)?;
             return Ok(true);
         }
         Ok(answer.state.swap(READY, AcqRel) == IDLE)
@@ -177,7 +199,7 @@ impl Mailbox {
 
 impl Drop for Mailbox {
     fn drop(&mut self) {
-        if let Some(pair) = &self.1
+        if let Some(pair) = &self.events
             && pair.client
         {
             self.control().request.state.store(CLOSED, Release);

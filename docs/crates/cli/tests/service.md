@@ -11,3 +11,5 @@ B10 compares persistent framed and mapped channels with binary lines, no hits, m
 B13 runs the mapped boundary cases over the mailbox too. Exercise idle wakeup, a failed regex followed by success, a reserved handshake, request sizes around the 4 KiB limit and above the pipe buffer, alternating UTF-8 hit and miss requests, reconnects and conflicting CLI flags.
 
 B14 extends boundary, error and reconnect coverage to the blocking event transport. Kill a disposable session client after its handshake. Confirm the server releases the wait, accepts another client, advertises sleep, answers a query and then permits an ordinary pipe-controlled client.
+
+For adaptive delivery, mix bursts and explicitly observed sleeps, rotate through edits and interleave invalid queries, count requests and full-line responses. Repeat the arena overflow and large request cases over this transport too.

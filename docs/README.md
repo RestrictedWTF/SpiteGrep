@@ -108,3 +108,4 @@
 - [Decision](decisions/0014-parking.md), [command](crates/cli/src/command.md), [watch](crates/cli/src/watch.md), [tree](crates/cli/src/tree.md) and [service tests](crates/cli/tests/service.md)
 - [Events](crates/ipc/src/event.md), [mailbox](crates/ipc/src/mailbox.md), [channels](crates/ipc/src/lib.md) and [launcher](tools/bench/src/delivery.md)
 - [Experiments](tools/lab/b14.md), [CPU sampling](tools/lab/b14cpu.md), [analysis](tools/lab/b12stats.md) and [results](research/b14/README.md)
+- [Adaptive event comparison](research/b14/adaptive/README.md) and [raw measurements](research/b14/adaptive/edits.csv)

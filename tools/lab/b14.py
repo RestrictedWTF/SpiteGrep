@@ -31,14 +31,24 @@ ARMS = {
     "profile": ("profile", "idle-park", None),
     "same_profile": ("profile", "idle-park", 14),
 }
-PROFILES = {k for k, v in ARMS.items() if v[0].endswith("profile")}
+ADAPTIVE = {
+    "adaptive": ("B14", "adaptive", None),
+    "pinned": ("B14", "adaptive", 6),
+    "idle": ("B14", "idle-adaptive", None),
+    "profile": ("profile", "idle-adaptive", None),
+}
 
 
-def plan():
-    yield from b13.plan(ARMS, (1401, 1402))
+def profiles(arms):
+    return {k for k, v in arms.items() if v[0].endswith("profile")}
 
 
-def measure():
+def plan(arms):
+    yield from b13.plan(arms, (1401, 1402) if arms is ARMS else (1403, 1404))
+
+
+def measure(root, arms):
+    root.mkdir(parents=True, exist_ok=True)
     b10.verify()
     if (b10.ROOT / "fixtures.csv").read_text() != Path(
         "docs/research/b10/fixtures.csv"
@@ -51,6 +61,8 @@ def measure():
         "profile": ROOT / "profile.exe",
         "launcher": RELEASE / "launch.exe",
     }
+    if arms is ADAPTIVE:
+        programs = {k: v for k, v in programs.items() if not k.startswith("B13")}
     for role, path in programs.items():
         if role == "launcher":
             continue
@@ -61,7 +73,7 @@ def measure():
         ):
             raise ValueError(path)
     write(
-        ROOT,
+        root,
         "programs",
         "arm bytes sha256",
         [
@@ -70,22 +82,22 @@ def measure():
         ],
     )
     with (
-        (ROOT / "edits.csv").open("w", newline="") as f,
-        tempfile.TemporaryDirectory(dir=ROOT) as tmp,
+        (root / "edits.csv").open("w", newline="") as f,
+        tempfile.TemporaryDirectory(dir=root) as tmp,
     ):
         writer = csv.DictWriter(
             f, [*KEYS, "pause_ns", "sleeping", *PHASES], lineterminator="\n"
         )
         writer.writeheader()
-        for tree, case, arm, seed in plan():
+        for tree, case, arm, seed in plan(arms):
             env = os.environ.copy()
             env.pop("SPITE_PHASES", None)
             env.pop("SPITE_REPORT_LOAD", None)
             profile = Path(tmp) / f"{tree}-{case}-{arm}-{seed}.csv"
-            if arm in PROFILES:
+            if arm in profiles(arms):
                 env["SPITE_PHASES"] = str(profile.resolve())
             env["SPITE_OBSERVE_PARK"] = "1"
-            binary, transport, client = ARMS[arm]
+            binary, transport, client = arms[arm]
             cmd = [
                 programs["launcher"],
                 "14" if client == 14 else "8,10,12,14",
@@ -102,7 +114,7 @@ def measure():
             rows = list(csv.DictReader(io.StringIO(output.decode("ascii"))))
             if len(rows) != ROUNDS + 12:
                 raise ValueError(cmd)
-            if arm in PROFILES:
+            if arm in profiles(arms):
                 with profile.open() as src:
                     trace = list(csv.DictReader(src))
                 if len(trace) != 2 * len(rows) + 3:
@@ -111,7 +123,7 @@ def measure():
                 if r["arm"] != transport:
                     raise ValueError(r)
                 r["arm"] = arm
-                if arm in PROFILES:
+                if arm in profiles(arms):
                     r.update(instrument(r, trace[2 * i]))
                 writer.writerow(r)
             f.flush()
@@ -120,7 +132,8 @@ def measure():
 
 
 def summarize(root):
-    service(root, plan, PROFILES)
+    arms = ADAPTIVE if next(rows(root, "edits"))["seed"] == "1403" else ARMS
+    service(root, lambda: plan(arms), profiles(arms))
     groups = defaultdict(list)
     for r in rows(root, "edits"):
         if int(r["pause_ns"]) < 0 or r["sleeping"] not in ("0", "1"):
@@ -161,8 +174,11 @@ def summarize(root):
 
 
 if __name__ == "__main__":
-    if sys.argv[1] == "run":
-        measure()
-        summarize(ROOT)
+    if sys.argv[1] in ("run", "adaptive"):
+        folder, selection = (
+            (ROOT, ARMS) if sys.argv[1] == "run" else (ROOT / "adaptive", ADAPTIVE)
+        )
+        measure(folder, selection)
+        summarize(folder)
     else:
         summarize(Path(sys.argv[1]))

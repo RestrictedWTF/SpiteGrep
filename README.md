@@ -2,6 +2,8 @@
 
 An experimental Rust search library and command for LF-delimited files, source trees and stdin on Windows x64. Archmage handles SIMD filtering by default. ISPC and Google Highway are optional comparison backends.
 
+[B14](docs/research/b14/README.md) adds Windows event waits and an adaptive transport. On the i7-14650HX, [adaptive mode](docs/research/b14/adaptive/README.md) reached **48–73 µs p95** from file close to handler entry after a pause and **68–93 µs p95** through a complete client copy during bursts. The entire first search and copy after a pause took **233–275 µs p95**.
+
 [B13](docs/research/b13/README.md) exposes a [Rust library](crates/cli/README.md) and adds opt-in mailbox IPC. The independent four-worker service reached **68.0 / 82.3 / 90.1 µs p95** after same-file, mixed and resizing edits during bursts on an i7-14650HX. With an idle pause, p95 rose to **277–295 µs**. Timings start after the file closes and end when the client can read the mapped answer.
 
 [B12](docs/research/b12/README.md) adds numbered lines and profiles automatic edits. On an i7-14650HX, the piped 50 MB regex took **25.58 ms** against **77.54 ms** for bgrep, **91.21 ms** for ripgrep 14 and **67.54 ms** for ripgrep 16. The source command uses a public compiler proxy. The four-worker in-process example reached **60–89 µs p95** across three pooled warm edit workloads, while the separate service took **152–176 µs p95**.
@@ -82,7 +84,15 @@ With the service running, use a persistent client for interactive queries. In Po
 
 The client refreshes automatically and prints [length-prefixed replies](docs/crates/cli/src/session.md). It holds the service's only connection until quit or EOF. Add `--cache-queries=16` to the server command for a larger working set. The default is eight. Rust clients can [borrow the mapped answer](docs/crates/ipc/src/lib.md) until the next request. Replies over 4 MiB use the pipe.
 
-For active bursts, replace `--shared` with `--mailbox`. The [mailbox](docs/crates/ipc/src/mailbox.md) polls briefly on both sides before sleeping. The default transport avoids this CPU cost.
+Replace `--shared` with one of these [client flags](docs/crates/ipc/src/lib.md) to change how the processes wait.
+
+| Flag | Behavior |
+|---|---|
+| `--park` | Block immediately on paired Windows events. |
+| `--adaptive` | Poll briefly during bursts. When waking a parked server, block immediately for its answer. |
+| `--mailbox` | Use the original bounded polling and pipe wakeups. |
+
+The polling modes can keep a core busy during continuous queries. Both park when the connection is quiet.
 
 ## Embed in Rust
 

@@ -1,0 +1,3 @@
+program,mode,process,elapsed_ns,kernel_ns,user_ns,cycles,percent_core
+B14,--adaptive,server,5000254300,0,0,899438,0.0
+B14,--adaptive,client,5000254300,0,0,0,0.0

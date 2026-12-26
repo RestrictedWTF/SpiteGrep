@@ -1,6 +1,7 @@
 import ctypes as c
 import os
 import subprocess as sp
+import sys
 import time
 
 from b12 import RELEASE, digest
@@ -84,21 +85,28 @@ def trial(exe, flag, expected):
 
 
 def main():
-    hashes = {r["arm"]: r["sha256"] for r in rows(ROOT, "programs")}
+    adaptive = sys.argv[1:] == ["adaptive"]
+    root = ROOT / "adaptive" if adaptive else ROOT
+    hashes = {r["arm"]: r["sha256"] for r in rows(root, "programs")}
     expected = (ROOT.parent / "b10/cpython-oracle/0-0").read_bytes()
     records = []
-    for program, flag in [
-        ("B13", "--mailbox"),
-        ("B14", "--mailbox"),
-        ("B14", "--park"),
-    ]:
+    trials = (
+        [("B14", "--adaptive")]
+        if adaptive
+        else [
+            ("B13", "--mailbox"),
+            ("B14", "--mailbox"),
+            ("B14", "--park"),
+        ]
+    )
+    for program, flag in trials:
         exe = (ROOT if program == "B13" else RELEASE) / "spitegrep.exe"
         if digest(exe.read_bytes()) != hashes[program]:
             raise ValueError(exe)
         for row in trial(exe, flag, expected):
             records.append([program, flag, *row])
     write(
-        ROOT,
+        root,
         "idle",
         "program mode process elapsed_ns kernel_ns user_ns cycles percent_core",
         records,

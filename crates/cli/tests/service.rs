@@ -226,9 +226,11 @@ fn channels_publish_complete_replies_and_recover() {
     let a = server.path.join("a");
     let b = server.path.join("b");
     let prefix = format!("{}:", a.display());
-    for mode in ["shared", "stream", "mailbox", "park", "shared"] {
+    for mode in ["shared", "stream", "mailbox", "park", "adaptive", "shared"] {
         let shared = mode != "stream";
-        let mut channel = if mode == "park" {
+        let mut channel = if mode == "adaptive" {
+            ipc::Channel::adaptive(&server.name)
+        } else if mode == "park" {
             ipc::Channel::parked(&server.name)
         } else if mode == "mailbox" {
             ipc::Channel::mailbox(&server.name)
@@ -359,8 +361,10 @@ fn mailbox_sleeps_recovers_and_reconnects() {
     let server = Server::with_options("mailbox", &["--cache-lines"]);
     let file = server.path.join("a");
     let expected = format!("{}:a\n", file.display());
-    for park in [true, false, true] {
-        let mut channel = if park {
+    for mode in ["park", "mailbox", "adaptive"] {
+        let mut channel = if mode == "adaptive" {
+            ipc::Channel::adaptive(&server.name)
+        } else if mode == "park" {
             ipc::Channel::parked(&server.name)
         } else {
             ipc::Channel::mailbox(&server.name)
@@ -370,6 +374,7 @@ fn mailbox_sleeps_recovers_and_reconnects() {
         assert!(channel.request("auto\tlines\t[").is_err());
         assert!(channel.request("mailbox-v1").is_err());
         assert!(channel.request("park-v1").is_err());
+        assert!(channel.request("adaptive-v1").is_err());
         for length in [4085, 4086, 8192, 32768] {
             let q = format!("auto\tlines\t{}", "x".repeat(length));
             assert_eq!(channel.request(&q).unwrap().matches, 0);
@@ -383,6 +388,8 @@ fn mailbox_sleeps_recovers_and_reconnects() {
             );
         }
     }
+    server.check(&["--adaptive", "a"], 0, expected.as_bytes());
+    server.check(&["--adaptive", "--park", "a"], 2, b"");
     server.check(&["--park", "a"], 0, expected.as_bytes());
     server.check(&["--mailbox", "--park", "a"], 2, b"");
     server.check(&["--park", "--stop"], 2, b"");
@@ -422,4 +429,30 @@ fn parked_client_exit_releases_idle_server() {
         0,
         format!("{}:a\n", server.path.join("a").display()).as_bytes(),
     );
+}
+
+#[test]
+fn adaptive_wakes_across_poll_boundary() {
+    use std::time::{Duration, Instant};
+    let server = Server::with_options("adaptive-timing", &["--cache-lines"]);
+    let a = server.path.join("a");
+    let mut channel = ipc::Channel::adaptive(&server.name).unwrap();
+    for i in 0..120 {
+        if i % 4 == 0 {
+            let limit = Instant::now() + Duration::from_secs(2);
+            while !channel.server_sleeping() {
+                assert!(Instant::now() < limit);
+                std::thread::sleep(Duration::from_millis(1));
+            }
+        }
+        let value = format!("row{i}");
+        fs::write(&a, &value).unwrap();
+        let reply = channel.request("auto\tlines\trow").unwrap();
+        assert!(reply.mapped);
+        assert_eq!(reply.bytes, format!("{}:{value}\n", a.display()).as_bytes());
+        if i % 9 == 0 {
+            assert!(channel.request("auto\tlines\t[").is_err());
+        }
+        assert_eq!(channel.request("auto\tcount\trow").unwrap().matches, 1);
+    }
 }

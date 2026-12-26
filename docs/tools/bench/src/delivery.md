@@ -15,3 +15,5 @@ With `SPITE_PHASES` set, append close-time QPC ticks and frequency to each obser
 B13 adds `mailbox` and `idle`. Both use an independent service and a persistent mailbox connection. The idle variant sleeps for a requested 2 ms before each write so the server can park. The timer still begins after the file close. Check the mapped reply and a complete owned copy against the oracle, then repeat the request immediately.
 
 B14 adds `park`, `idle-park` and `idle-shared`. Idle runs request a 2 ms pause before each edit. Set `SPITE_OBSERVE_PARK` to record the elapsed pause interval and the server's protocol sleep indication just before the write. The write and pause are excluded from both latency endpoints. No client delay, retry or manual refresh occurs after close.
+
+`adaptive` and `idle-adaptive` select the same adaptive channel. The latter adds the pause before the write. Neither option changes the query, output ownership or validation.

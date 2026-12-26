@@ -376,3 +376,5 @@ if ($LASTEXITCODE) { throw 'quiet CPU samples' }
 ```
 
 Run sequentially from the root on a quiet host. The [service driver](b14.md) and [idle check](b14cpu.md) write to `target/b14`. Run `python tools/lab/b14.py docs/research/b14` to audit the archived samples and regenerate latency summaries.
+
+The original event comparison used commit `23e9ace`. To reproduce the adaptive follow-up on the final B14 sources, repeat the build steps above, then run `python tools/lab/b14.py adaptive` and `python tools/lab/b14cpu.py adaptive`. The latter checks the executable against the adaptive manifest. Use `python tools/lab/b14.py docs/research/b14/adaptive` for offline reanalysis.
