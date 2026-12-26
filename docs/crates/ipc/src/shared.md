@@ -9,3 +9,9 @@ The first aligned word holds a generation. A release store follows the server's 
 On a cache hit, associate a stable answer ID with a disjoint slot rounded to 256 bytes. Allow another 256 bytes of growth within arena capacity. Copy the complete answer on first use. Later hits copy only the dirty interval. Grow by allocating a fresh slot, clearing the table on arena wrap. Uncached worker output resets the table and fills from offset zero. If a reply crosses capacity, frame the already staged prefix, the crossing chunk and every subsequent chunk through the pipe. The full-order and overflow tests are in [service](../../cli/tests/service.md).
 
 The internal `Mapping` owns the handle and view for both result and control regions. It rejects collisions and unmaps on drop. The control mapping is independently sized and writable on both sides. Only the result writer mutates the patch slots. See [mailbox](mailbox.md).
+
+## B16 layouts
+
+A segmented connection keeps the gap in its physical slot. A second aligned atomic word in the 64-byte header packs two 32-bit offsets relative to the slot. Publish the bounds before the normal generation and mailbox completion. Check ordering and range against the response length on receipt, then validate slot bounds and generation before exposing logical slices. A zero-width gap means a single slice.
+
+Flat connections store logical bytes contiguously. Translate the changed physical interval into logical offsets, extending through the suffix when logical length changes. Keep the previous slot length for this check. New slots receive a full copy, and oversized replies fall back to ordinary logical framing.

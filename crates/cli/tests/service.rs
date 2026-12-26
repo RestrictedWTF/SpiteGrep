@@ -123,6 +123,10 @@ fn invalid_service_flags() {
         vec!["--cached", "x"],
         vec!["--cache-lines", "x"],
         vec!["--watch", "x"],
+        vec!["--retain", "x"],
+        vec!["--serve=test", "--boost", "."],
+        vec!["--serve=test", "--no-watch", "--eager", "."],
+        vec!["--serve=test", "--editor", "--retain", "."],
         vec!["--session", "--tree", "--mmap", "--watch", "."],
         vec!["--serve=test", "--cache-lines", "--cache-mib=0", "."],
         vec!["--serve=test", "--cache-mib=12", "."],
@@ -494,4 +498,151 @@ fn editor_transactions_validate_before_commit() {
     assert_eq!(channel.request("count\tb").unwrap().matches, 2);
     assert_eq!(channel.request("lines\ta").unwrap().matches, 0);
     assert_eq!(fs::read(server.path.join("a")).unwrap(), b"a\n");
+}
+
+#[test]
+fn watched_replacements_drop_retained_handles() {
+    use std::os::windows::fs::OpenOptionsExt;
+    for flag in ["--retain", "--eager"] {
+        let server = Server::with_options(flag, &[flag, "--cache-lines"]);
+        let mut client = ipc::Channel::segmented(&server.name).unwrap();
+        let path = server.path.join("a");
+        let temp = server.path.join("b");
+        let mut output = vec![];
+        let mut check = |client: &mut ipc::Channel, value: &str| {
+            let reply = client.request_parts("auto\tlines\t.").unwrap();
+            reply.copy_into(&mut output);
+            assert_eq!(reply.matches, 1);
+            assert_eq!(output, format!("{}:{value}\n", path.display()).as_bytes());
+        };
+        check(&mut client, "a");
+        fs::write(&path, b"b\n").unwrap();
+        check(&mut client, "b");
+        assert_eq!(
+            fs::File::options()
+                .read(true)
+                .share_mode(0)
+                .open(&path)
+                .unwrap_err()
+                .raw_os_error(),
+            Some(32)
+        );
+        fs::write(&temp, b"c\n").unwrap();
+        fs::rename(&temp, &path).unwrap();
+        check(&mut client, "c");
+        fs::write(&path, b"d\n").unwrap();
+        check(&mut client, "d");
+        fs::remove_file(&path).unwrap();
+        assert_eq!(client.request("auto\tlines\t.").unwrap().matches, 0);
+        fs::write(&path, b"e\n").unwrap();
+        check(&mut client, "e");
+    }
+}
+
+#[test]
+fn moving_gap_matches_reference_on_both_transports() {
+    let server = Server::with_options("gap", &["--editor", "--cache-lines"]);
+    let path = server.path.join("a");
+    let mut data = b"x\n".repeat(32000);
+    let mut output = vec![];
+    let mut revision = 0;
+    let mut seed = 1601u32;
+    let mut both = false;
+    for segmented in [true, false, true] {
+        let mut client = if segmented {
+            ipc::Channel::segmented(&server.name)
+        } else {
+            ipc::Channel::parked(&server.name)
+        }
+        .unwrap();
+        for _ in 0..50 {
+            seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
+            let mut changes = vec![];
+            if revision == 0 {
+                changes.push(ipc::Edit {
+                    offset: 0,
+                    remove: 2,
+                    insert: data.clone(),
+                });
+            } else {
+                for (slot, anchor) in [8000, 24000, 48000].iter().enumerate() {
+                    let value = (seed >> (slot * 8)) as usize;
+                    let offset = anchor + value % 256;
+                    let remove = value % 7;
+                    let insert = [b"x\n" as &[u8], b"", b"xx\nx\n", b"\n\nx"][value % 4].to_vec();
+                    changes.push(ipc::Edit {
+                        offset,
+                        remove,
+                        insert,
+                    });
+                }
+                for edit in changes.iter().rev() {
+                    data.splice(
+                        edit.offset..edit.offset + edit.remove,
+                        edit.insert.iter().copied(),
+                    );
+                }
+            }
+            let cmd = ipc::edit_lines(revision, "a", &changes, "x").unwrap();
+            revision += 1;
+            let mut expected = vec![];
+            let prefix = format!("{}:", path.display());
+            for line in data.split(|&c| c == 10).filter(|row| row.contains(&b'x')) {
+                expected.extend_from_slice(prefix.as_bytes());
+                expected.extend_from_slice(line);
+                expected.push(10);
+            }
+            let answer = client.request_parts(&cmd).unwrap();
+            assert!(answer.mapped);
+            both |= !answer.slices[0].is_empty() && !answer.slices[1].is_empty();
+            answer.copy_into(&mut output);
+            assert!(output == expected, "revision {revision}");
+            assert!(client.request("lines\tx").unwrap().bytes == expected);
+        }
+    }
+    assert!(both);
+    let mut channel = ipc::Channel::segmented(&server.name).unwrap();
+    let expected = output.clone();
+    let mut large = vec![b'x'; 4 * 1024 * 1024];
+    large.push(10);
+    for chunk in large.rchunks(256 * 1024) {
+        let cmd = ipc::edit_lines(
+            revision,
+            "a",
+            &[ipc::Edit {
+                offset: 0,
+                remove: 0,
+                insert: chunk.to_vec(),
+            }],
+            "x",
+        )
+        .unwrap();
+        let _ = channel.request_parts(&cmd).unwrap();
+        revision += 1;
+    }
+    let answer = channel.request_parts("lines\tx").unwrap();
+    assert!(!answer.mapped);
+    answer.copy_into(&mut output);
+    let mut full = format!("{}:", path.display()).into_bytes();
+    full.extend_from_slice(&large);
+    full.extend_from_slice(&expected);
+    assert!(output == full);
+    assert_eq!(channel.request("lines\tnot-present").unwrap().matches, 0);
+}
+
+#[test]
+fn copying_segments_covers_streaming_edges() {
+    let bytes: Vec<u8> = (0..250000).map(|i| (i % 251) as u8).collect();
+    let mut output = Vec::new();
+    for i in 0..=64 {
+        for n in [0, 1, 16383, 16384, 16385, 17001, 103111] {
+            let answer = ipc::Parts {
+                matches: 0,
+                slices: [&bytes[..i], &bytes[i..i + n]],
+                mapped: true,
+            };
+            answer.copy_into(&mut output);
+            assert!(output == bytes[..i + n]);
+        }
+    }
 }

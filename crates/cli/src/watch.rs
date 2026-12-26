@@ -22,7 +22,7 @@ use windows_sys::Win32::{
     },
     System::{
         IO::{CancelIoEx, GetOverlappedResult, OVERLAPPED},
-        Threading::{CreateEventW, ResetEvent},
+        Threading::CreateEventW,
     },
 };
 
@@ -103,7 +103,15 @@ impl Watch {
         Ok(watch)
     }
 
+    pub fn event(&self) -> io::Result<OwnedHandle> {
+        self.event.try_clone()
+    }
+
     pub fn open_relative(&self, relative: &Path) -> io::Result<File> {
+        self.open_file(relative, false)
+    }
+
+    pub fn open_file(&self, relative: &Path, shared: bool) -> io::Result<File> {
         use std::os::windows::ffi::OsStrExt;
         use windows_sys::{
             Wdk::{
@@ -114,7 +122,9 @@ impl Watch {
             },
             Win32::{
                 Foundation::{OBJ_DONT_REPARSE, RtlNtStatusToDosError, UNICODE_STRING},
-                Storage::FileSystem::{FILE_GENERIC_READ, FILE_SHARE_READ},
+                Storage::FileSystem::{
+                    FILE_GENERIC_READ, FILE_SHARE_DELETE, FILE_SHARE_READ, FILE_SHARE_WRITE,
+                },
             },
         };
         let mut path = Vec::new();
@@ -152,7 +162,11 @@ impl Watch {
                 &mut Default::default(),
                 null(),
                 0,
-                FILE_SHARE_READ,
+                if shared {
+                    FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE
+                } else {
+                    FILE_SHARE_READ
+                },
                 FILE_OPEN,
                 FILE_NON_DIRECTORY_FILE | FILE_SYNCHRONOUS_IO_NONALERT,
                 null(),
@@ -169,9 +183,6 @@ impl Watch {
 
     fn arm(&mut self) -> io::Result<()> {
         let event = self.event.as_raw_handle();
-        if unsafe { ResetEvent(event) } == 0 {
-            return Err(io::Error::last_os_error());
-        }
         *self.op.get_mut() = OVERLAPPED {
             hEvent: event,
             ..Default::default()

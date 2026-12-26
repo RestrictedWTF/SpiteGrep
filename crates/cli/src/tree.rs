@@ -8,7 +8,7 @@ use super::{
 use engine::Query;
 use std::{
     fs::{self, File, Metadata},
-    io::{self, Read, Write},
+    io::{self, Write},
     ops::Range,
     os::windows::fs::{MetadataExt, OpenOptionsExt},
     path::{Path, PathBuf},
@@ -38,27 +38,34 @@ impl Document {
             .share_mode(1)
             .custom_flags(FILE_FLAG_OPEN_REPARSE_POINT)
             .open(path)?;
-        Self::read_handle(path, bytes, file, false)
+        Self::read_handle(path, bytes, &file, false)
     }
 
     fn read_handle(
         path: &Path,
         mut bytes: Vec<u8>,
-        mut file: File,
+        file: &File,
         rooted: bool,
     ) -> io::Result<(Self, Stamp)> {
         phase!(Open);
-        let stamp = Stamp::query(&file, rooted)?;
+        let stamp = Stamp::query(file, rooted)?;
         phase!(Stat);
         bytes.resize(stamp.len.try_into().map_err(io::Error::other)?, 0);
-        file.read_exact(&mut bytes)?;
+        use std::os::windows::fs::FileExt;
+        let mut done = 0;
+        while done < bytes.len() {
+            let n = file.seek_read(&mut bytes[done..], done as u64)?;
+            if n == 0 {
+                return Err(io::ErrorKind::UnexpectedEof.into());
+            }
+            done += n;
+        }
         phase!(Read);
-        if Stamp::query(&file, rooted)? != stamp {
+        if Stamp::query(file, rooted)? != stamp {
             return Err(io::Error::other(
                 "file changed while loading, retry refresh",
             ));
         }
-        drop(file);
         phase!(Verify);
         Ok((
             Self {
@@ -395,6 +402,7 @@ pub struct Options {
     pub lines: bool,
     pub limit: usize,
     pub watch: bool,
+    pub retain: bool,
 }
 
 pub struct Tree {
@@ -402,6 +410,7 @@ pub struct Tree {
     options: Options,
     watch: Option<Watch>,
     pending: Changes,
+    handles: Vec<(usize, PathBuf, File)>,
     results: Results,
     scratch: Vec<u8>,
     spare: Vec<(usize, Vec<u8>)>,
@@ -457,6 +466,7 @@ impl Tree {
             options,
             watch,
             pending: Changes::default(),
+            handles: vec![],
             results: Results::default(),
             scratch: vec![],
             spare: vec![],
@@ -473,6 +483,24 @@ impl Tree {
             self.options.workers,
             self.options.balanced,
         )
+    }
+
+    pub fn event(&self) -> io::Result<Option<std::os::windows::io::OwnedHandle>> {
+        self.watch.as_ref().map(Watch::event).transpose()
+    }
+
+    pub fn idle(&mut self) -> io::Result<u64> {
+        self.watch
+            .as_mut()
+            .ok_or_else(|| io::Error::other("watch unavailable"))?
+            .drain(&mut self.pending)?;
+        for (i, path, _) in &self.handles {
+            if self.pending.paths.contains(path) {
+                let bytes = self.docs[*i].document.bytes();
+                blocks::prefetch(&bytes[..bytes.len().min(512 * 1024)]);
+            }
+        }
+        Ok(0)
     }
 
     pub fn automatic(&mut self) -> io::Result<()> {
@@ -497,12 +525,19 @@ impl Tree {
     }
 
     fn apply(&mut self, changes: &Changes) -> io::Result<()> {
+        if !changes.structural.is_empty() {
+            self.handles.clear();
+        }
         if changes.lost {
             return self.reconcile(changes).map(drop);
         }
         let mut known = vec![];
         let mut parents = vec![];
         for path in &changes.paths {
+            if let Some((i, _, _)) = self.handles.iter().find(|(_, p, _)| p == path) {
+                known.push((*i, path.as_path()));
+                continue;
+            }
             let full = self.root.join(path);
             match self.docs.binary_search_by(|e| e.path.cmp(&full)) {
                 Ok(i) => known.push((i, path.as_path())),
@@ -546,6 +581,7 @@ impl Tree {
     }
 
     pub fn refresh(&mut self, known: Option<&Path>) -> io::Result<(usize, usize, u64)> {
+        self.handles.clear();
         if self.options.mapping {
             return Err(io::Error::other("refresh needs an owned tree snapshot"));
         }
@@ -647,9 +683,25 @@ impl Tree {
                 .or_else(|| (self.spare.len() == 4).then_some(0))
                 .map(|slot| self.spare.remove(slot).1)
                 .unwrap_or_default();
+
             let (doc, stamp) = if let Some(watch) = &self.watch {
                 phase!(Parent);
-                let file = watch.open_relative(relative)?;
+                let temp;
+                let file = if self.options.retain {
+                    if let Some(pos) = self.handles.iter().position(|(idx, _, _)| *idx == i) {
+                        &self.handles[pos].2
+                    } else {
+                        let handle = watch.open_file(relative, true)?;
+                        if self.handles.len() == 8 {
+                            self.handles.remove(0);
+                        }
+                        self.handles.push((i, relative.to_owned(), handle));
+                        &self.handles.last().unwrap().2
+                    }
+                } else {
+                    temp = watch.open_relative(relative)?;
+                    &temp
+                };
                 Document::read_handle(&self.docs[i].path, reusable, file, true)?
             } else {
                 let mut current = self.root.clone();
@@ -714,6 +766,7 @@ impl Tree {
     }
 
     fn reconcile(&mut self, changes: &Changes) -> io::Result<(usize, usize, u64)> {
+        self.handles.clear();
         let files = inventory(&self.root)?;
         let mut dirty = vec![];
         let mut next = Vec::with_capacity(files.len());
@@ -941,6 +994,7 @@ mod tests {
                 lines: true,
                 limit: 1024,
                 watch: false,
+                retain: false,
             },
         )
         .unwrap();
@@ -948,8 +1002,10 @@ mod tests {
         let read = |tree: &mut Tree| {
             let mut out = vec![];
             assert_eq!(
-                tree.search(&query, false, |b, _| {
-                    out.extend_from_slice(b);
+                tree.search(&query, false, |b, patch| {
+                    for part in ipc::slices(b, patch.as_ref()) {
+                        out.extend_from_slice(part);
+                    }
                     Ok(())
                 })
                 .unwrap(),

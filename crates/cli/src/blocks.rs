@@ -59,6 +59,47 @@ pub fn affected(bytes: &[u8], edit: &ipc::Edit) -> u64 {
     (u64::MAX << from) & (u64::MAX >> (LAST - to))
 }
 
+pub fn prefetch(bytes: &[u8]) {
+    #[cfg(target_arch = "x86_64")]
+    for part in bytes.chunks(64) {
+        use std::arch::x86_64::*;
+        unsafe {
+            _mm_prefetch::<_MM_HINT_T0>(part.as_ptr().cast());
+        }
+    }
+}
+
+fn equal(a: &[u8], b: &[u8]) -> bool {
+    if a.len() != b.len() {
+        return false;
+    }
+    #[cfg(target_feature = "avx2")]
+    {
+        use std::arch::x86_64::*;
+        let (x, r) = a.as_chunks::<256>();
+        let (y, s) = b.as_chunks::<256>();
+        let mut v = unsafe { _mm256_setzero_si256() };
+        for (m, n) in x.iter().zip(y) {
+            for i in 0..8 {
+                unsafe {
+                    v = _mm256_or_si256(
+                        v,
+                        _mm256_xor_si256(
+                            _mm256_loadu_si256(m.as_ptr().add(32 * i).cast()),
+                            _mm256_loadu_si256(n.as_ptr().add(32 * i).cast()),
+                        ),
+                    );
+                }
+            }
+        }
+        (unsafe { _mm256_testz_si256(v, v) != 0 }) && r == s
+    }
+    #[cfg(not(target_feature = "avx2"))]
+    {
+        a == b
+    }
+}
+
 pub fn changed(old: &[u8], new: &[u8]) -> u64 {
     let mut a = 0;
     let mut b = 0;
@@ -67,7 +108,7 @@ pub fn changed(old: &[u8], new: &[u8]) -> u64 {
     while a < old.len() || b < new.len() {
         let end_a = cut(old, block, a);
         let end_b = cut(new, block, b);
-        if old[a..end_a] != new[b..end_b] {
+        if !equal(&old[a..end_a], &new[b..end_b]) {
             mask |= 1 << block;
         }
         a = end_a;

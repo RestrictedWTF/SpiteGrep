@@ -153,6 +153,18 @@ impl<'a> Session<'a> {
         })
     }
 
+    pub fn event(&self) -> io::Result<Option<std::os::windows::io::OwnedHandle>> {
+        match &self.source {
+            Some(Source::Tree(tree)) => tree.event(),
+            _ => Ok(None),
+        }
+    }
+    pub fn idle(&mut self) -> io::Result<u64> {
+        match &mut self.source {
+            Some(Source::Tree(tree)) => tree.idle(),
+            _ => Err(io::Error::other("tree unavailable")),
+        }
+    }
     fn refresh(&mut self, path: Option<&str>) -> io::Result<(usize, usize, u64)> {
         match &mut self.source {
             Some(Source::Tree(tree)) => tree.refresh(path.map(Path::new)),
@@ -201,7 +213,11 @@ impl<'a> Session<'a> {
     }
 
     pub fn respond(&mut self, request: &str, out: &mut impl Write) -> io::Result<()> {
-        let result = self.search(request, &mut |bytes, _| ipc::frames(out, bytes));
+        let result = self.search(request, &mut |bytes, patch| {
+            ipc::slices(bytes, patch.as_ref())
+                .into_iter()
+                .try_for_each(|part| ipc::frames(out, part))
+        });
         answer(result, out)
     }
 

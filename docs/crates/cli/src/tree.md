@@ -33,3 +33,11 @@ B14 requests FileNetworkOpenInformation on synchronous handles opened through th
 Cached line searches preserve document order and collect a part per nonempty [block](blocks.md). A hit visits only dirty slots, including previously populated slots beyond a new EOF. Uncached output and counts use whole documents. On a successful disk refresh, compare each staged document against the previous snapshot before recycling old storage. Structural changes still discard answers.
 
 For [editor](editor.md) snapshots, build a fixed relative path table at open. Validate the entire batch and reserve growth before touching bytes. Compute dirty regions in old coordinates, apply edits from back to front, discard stale trigram signatures and recalculate range weights on length changes. Exclusive access requires the worker references to have been released. Only the editor uses these mutation methods.
+
+## Retained reads
+
+The default watcher keeps its deny-write opens. In retained mode, remember up to eight recently opened read handles with exact relative names and document indices, evicting the oldest on insertion. Clear them before applying structural events, explicit refreshes and reconciliation, including lost notifications. Unrecognized paths follow the normal lookup and inventory rules.
+
+A hit still reads the entire changed file from offset zero, loops on partial reads and checks its metadata before and after. Shared handles allow writers and deletion. They can conflict with programs demanding exclusive access. Query after close. Concurrent writes can be observed in progress and timestamps cannot guarantee a consistent snapshot. Prefer default opens when writers require exclusion.
+
+An idle callback can drain into the pending changes and prefetch up to 512 KiB of the previous bytes for each known pending file. This callback never changes the snapshot. Automatic requests drain again and perform the normal checked refresh, comparison and search.

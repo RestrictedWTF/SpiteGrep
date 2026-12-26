@@ -115,3 +115,10 @@
 - [Decision](decisions/0015-editor.md), [Rust API](crates/cli/src/lib.md), [editor](crates/cli/src/editor.md), [tree](crates/cli/src/tree.md), [blocks](crates/cli/src/blocks.md) and [results](crates/cli/src/results.md)
 - [Service command](crates/cli/src/command.md), [IPC](crates/ipc/src/lib.md), [wire format](crates/ipc/src/edit.md), [editor tests](crates/cli/tests/editor.md) and [process tests](crates/cli/tests/service.md)
 - [Launcher](tools/bench/src/delivery.md), [runner](tools/lab/b14.md), [matrix](tools/lab/b15.md), [reproduction](tools/lab/README.md#b15) and [measurements](research/b15/README.md)
+
+## B16
+
+- [Decision](decisions/0016-segments.md), [command](crates/cli/src/command.md), [library](crates/cli/src/lib.md), [editor](crates/cli/src/editor.md), [session](crates/cli/src/session.md) and [tests](crates/cli/tests/service.md)
+- [Notification handling](crates/cli/src/watch.md), [retained reads](crates/cli/src/tree.md), [block comparisons](crates/cli/src/blocks.md) and [result gaps](crates/cli/src/results.md)
+- [IPC](crates/ipc/src/lib.md), [wait sets](crates/ipc/src/event.md), [mailbox](crates/ipc/src/mailbox.md) and [shared layouts](crates/ipc/src/shared.md)
+- [Launcher](tools/bench/src/delivery.md), [analysis](tools/lab/b15.md), [experiment](tools/lab/b16.md), [reproduction](tools/lab/README.md#b16) and [results](research/b16/README.md)

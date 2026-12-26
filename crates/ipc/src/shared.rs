@@ -21,6 +21,7 @@ struct Slot {
     id: u64,
     offset: usize,
     capacity: usize,
+    len: usize,
 }
 
 pub(super) struct Region {
@@ -141,14 +142,40 @@ impl Region {
         self.next = 0;
     }
 
-    pub(super) fn patch(&mut self, bytes: &[u8], patch: super::Patch) -> usize {
-        let len = bytes.len();
+    pub(super) fn patch(
+        &mut self,
+        bytes: &[u8],
+        patch: &super::Patch,
+        split: bool,
+    ) -> (usize, usize) {
+        let gap = if split { 0..0 } else { patch.gap.clone() };
+        let len = bytes.len() - gap.len();
         if let Some(index) = self.slots.iter().position(|s| s.id == patch.id) {
-            let slot = &self.slots[index];
+            let slot = &mut self.slots[index];
             if len <= slot.capacity {
                 let offset = slot.offset;
-                self.write(offset + patch.range.start, &bytes[patch.range]);
-                return offset;
+                let old = std::mem::replace(&mut slot.len, len);
+                let logical = |i: usize| {
+                    if i >= gap.end {
+                        i - gap.len()
+                    } else {
+                        i.min(gap.start)
+                    }
+                };
+                let start = logical(patch.range.start);
+                let end = if old == len || split {
+                    logical(patch.range.end)
+                } else {
+                    len
+                };
+                if start < gap.start {
+                    self.write(offset + start, &bytes[start..end.min(gap.start)]);
+                }
+                if end > gap.start {
+                    let at = start.max(gap.start);
+                    self.write(offset + at, &bytes[at + gap.len()..end + gap.len()]);
+                }
+                return (offset, len);
             }
             self.slots.swap_remove(index);
         }
@@ -162,9 +189,29 @@ impl Region {
             id: patch.id,
             offset,
             capacity,
+            len,
         });
-        self.write(offset, bytes);
-        offset
+        self.write(offset, &bytes[..gap.start]);
+        self.write(offset + gap.start, &bytes[gap.end..]);
+        (offset, len)
+    }
+
+    fn split(&self) -> &AtomicU64 {
+        unsafe { &*self.mapping.base.Value.cast::<AtomicU64>().add(1) }
+    }
+    pub(super) fn set_gap(&mut self, gap: std::ops::Range<usize>) {
+        self.split().store(
+            ((gap.start as u64) << 32) | gap.end as u64,
+            Ordering::Release,
+        );
+    }
+    pub(super) fn gap(&self, len: usize) -> io::Result<std::ops::Range<usize>> {
+        let word = self.split().load(Ordering::Acquire);
+        let gap = (word >> 32) as usize..word as u32 as usize;
+        if gap.start > gap.end || gap.end > len {
+            return Err(io::Error::other("invalid result gap"));
+        }
+        Ok(gap)
     }
 
     pub(super) fn publish(&mut self) {
@@ -202,7 +249,17 @@ mod tests {
         let (mut owner, name) = Region::create().unwrap();
         let mut client = Region::open(&name).unwrap();
         let mut send = |id, bytes: &[u8], range| {
-            let offset = owner.patch(bytes, Patch { id, range });
+            let offset = owner
+                .patch(
+                    bytes,
+                    &Patch {
+                        id,
+                        range,
+                        gap: 0..0,
+                    },
+                    false,
+                )
+                .0;
             owner.publish();
             assert!(client.receive(offset, bytes.len()).unwrap() == bytes);
             offset

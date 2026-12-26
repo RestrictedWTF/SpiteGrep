@@ -15,3 +15,7 @@ B14 extends boundary, error and reconnect coverage to the blocking event transpo
 For adaptive delivery, mix bursts and explicitly observed sleeps, rotate through edits and interleave invalid queries, count requests and full-line responses. Repeat the arena overflow and large request cases over this transport too.
 
 The editor test opens an independent event-based connection. It checks that invalid operations, unknown paths, bad patterns, a late invalid range and a repeated revision preserve the expected state. A compound request inserts a second line, returns both complete lines, advances once and leaves the on-disk file untouched.
+
+B16 exercises replacement by rename, truncation, deletion and recreation with retained handles and eager notification draining. It checks the expected Windows sharing violation when a retained reader conflicts with an exclusive open. A separate editor test replays 150 multi-position changes, switches between segmented and flat connections and compares complete output with independent line construction. Copy tests cover alignments 0 through 64 and lengths around the streaming threshold.
+
+A reply that grows past the 4 MiB mapping must return the complete byte stream over framed IPC. The test then issues a no-match query on the same connection. Invalid combinations of eager processing, priority, editor mode and disabled watching are rejected.

@@ -1,6 +1,6 @@
 [package]
 name = "spitegrep"
-version = "0.15.0"
+version = "0.16.0"
 edition.workspace = true
 publish.workspace = true
 
@@ -20,5 +20,6 @@ windows-sys = { version = "=0.61.2", features = [
     "Win32_Security",
     "Win32_Storage_FileSystem",
     "Win32_System_IO",
+    "Win32_System_Threading",
     "Win32_System_Threading",
 ] }

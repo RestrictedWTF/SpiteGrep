@@ -9,3 +9,5 @@ The CLI runner is hidden from the public API documentation. The crate guide is a
 ## Host-controlled edits
 
 The [Editor](editor.md) reuses the Searcher option checks, owned documents, worker scheduling and query plans. Choose it when the caller supplies a complete ordered edit stream. Searcher remains the watcher-backed interface. [Usage and limits](../../../../crates/cli/README.md).
+
+B16 keeps both embedded interfaces on ordinary owned snapshots. The additional retained-handle and event-wake policies are specific to the command service. Searcher concatenates logical slices from the cached answer, excluding the unused gap.

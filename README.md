@@ -2,6 +2,8 @@
 
 An experimental Rust search library and command for LF-delimited files, source trees and stdin on Windows x64. Archmage handles SIMD filtering by default. ISPC and Google Highway are optional comparison backends.
 
+[B16](docs/research/b16/README.md) cleared both post-idle targets in all nine workloads on an i7-14650HX. Without editor hints, the automatic watcher took **66.1–95.6 µs p95** from file close through a complete client copy. The editor service took **52.4–78.5 µs p99**. Both processes shared logical CPU 14. The watcher used [opt-in shared handles, eager notifications and above-normal listener priority](docs/crates/cli/src/command.md#b16-watcher-options). The default watcher took **103.1–133.8 µs p95**. Including the save, shared handles alone were fastest.
+
 [B15](docs/research/b15/README.md) adds [editor-owned snapshots](crates/cli/README.md#editor-owned-buffers) and incremental line blocks. On an i7-14650HX, a parked service with editor-supplied changes reached **66.1–87.3 µs p95** from file close through the full client copy after a short pause. All nine combinations passed in both orders with one worker and both processes on logical CPU 14. Automatic filesystem refresh took **121.8–154.2 µs p95** on the same CPU.
 
 [B14](docs/research/b14/README.md) adds Windows event waits and an adaptive transport. On the i7-14650HX, [adaptive mode](docs/research/b14/adaptive/README.md) reached **48–73 µs p95** from file close to handler entry after a pause and **68–93 µs p95** through a complete client copy during bursts. The entire first search and copy after a pause took **233–275 µs p95**.

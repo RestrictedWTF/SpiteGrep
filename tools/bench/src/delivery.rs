@@ -98,6 +98,7 @@ struct Client<'a> {
     name: &'a str,
     channel: Option<ipc::Channel>,
     mapped: bool,
+    split: bool,
     output: Vec<u8>,
 }
 
@@ -105,16 +106,21 @@ impl Client<'_> {
     fn check(&mut self, query: &str, answer: &Answer, start: i64) -> io::Result<(i64, i64)> {
         self.output.clear();
         let (ready, owned) = if let Some(channel) = &mut self.channel {
-            let response = channel.request(query)?;
+            let response = channel.request_parts(query)?;
             let ready = now();
             if response.mapped {
-                self.output.extend_from_slice(response.bytes);
+                if self.split {
+                    response.copy_into(&mut self.output);
+                } else {
+                    self.output.extend_from_slice(response.slices[0]);
+                }
             }
             let owned = if response.mapped { now() } else { ready };
             require(
                 response.mapped == self.mapped
                     && response.matches == answer.total
-                    && response.bytes == answer.bytes,
+                    && answer.bytes.split_at_checked(response.slices[0].len())
+                        == Some((response.slices[0], response.slices[1])),
             )?;
             (ready, owned)
         } else {
@@ -208,6 +214,11 @@ pub(super) fn run(lab: &mut Lab, exe: &str, tree: &str, arm: &str, case: &str) -
                 | "adaptive"
                 | "idle-adaptive"
                 | "idle-park"
+                | "idle-split-retain"
+                | "idle-split-eager"
+                | "idle-split"
+                | "idle-split-disk"
+                | "idle-split-editor"
                 | "idle-editor"
                 | "idle-diff"
                 | "page"
@@ -225,14 +236,15 @@ pub(super) fn run(lab: &mut Lab, exe: &str, tree: &str, arm: &str, case: &str) -
             edit.contents[1].extend_from_slice(&[b'\n'; 4][..=i]);
         }
     }
-    let editor = matches!(arm, "idle-editor" | "idle-diff");
+    let split = arm.starts_with("idle-split");
+    let editor = matches!(arm, "idle-editor" | "idle-diff" | "idle-split-editor");
     if editor {
         require(matches!(case, "hot" | "mixed" | "resize"))?;
         for query in &mut work.commands {
             *query = query.strip_prefix("auto\t").unwrap().to_string();
         }
     }
-    let deltas = if arm == "idle-editor" {
+    let deltas = if editor && arm != "idle-diff" {
         work.edits
             .iter()
             .map(|e| {
@@ -254,6 +266,18 @@ pub(super) fn run(lab: &mut Lab, exe: &str, tree: &str, arm: &str, case: &str) -
     if editor {
         cmd.arg("--editor");
     }
+    match arm {
+        "idle-split-retain" => {
+            cmd.arg("--retain");
+        }
+        "idle-split-eager" => {
+            cmd.arg("--eager");
+        }
+        "idle-split" => {
+            cmd.args(["--eager", "--boost"]);
+        }
+        _ => {}
+    }
     if arm == "indexed" {
         cmd.arg("--trigram-index");
     }
@@ -272,7 +296,8 @@ pub(super) fn run(lab: &mut Lab, exe: &str, tree: &str, arm: &str, case: &str) -
         if std::env::var_os("SPITE_REPORT_LOAD").is_some() {
             eprintln!("{}", lab.ns(start - launch));
         }
-        let mapped = editor
+        let mapped = split
+            || editor
             || matches!(
                 arm,
                 "park"
@@ -287,7 +312,9 @@ pub(super) fn run(lab: &mut Lab, exe: &str, tree: &str, arm: &str, case: &str) -
                     | "indexed"
                     | "trigram"
             );
-        let channel = if matches!(arm, "adaptive" | "idle-adaptive") {
+        let channel = if split {
+            Some(ipc::Channel::segmented(&name)?)
+        } else if matches!(arm, "adaptive" | "idle-adaptive") {
             Some(ipc::Channel::adaptive(&name)?)
         } else if editor || matches!(arm, "park" | "idle-park") {
             Some(ipc::Channel::parked(&name)?)
@@ -304,6 +331,7 @@ pub(super) fn run(lab: &mut Lab, exe: &str, tree: &str, arm: &str, case: &str) -
             0
         };
         let mut client = Client {
+            split,
             name: &name,
             channel,
             mapped,

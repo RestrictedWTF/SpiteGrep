@@ -72,8 +72,10 @@ impl Editor {
         output.clear();
         let result = self
             .tree
-            .search(self.queries.get(pattern)?, false, |chunk, _| {
-                output.extend_from_slice(chunk);
+            .search(self.queries.get(pattern)?, false, |chunk, patch| {
+                for part in ipc::slices(chunk, patch.as_ref()) {
+                    output.extend_from_slice(part);
+                }
                 Ok(())
             });
         if result.is_err() {

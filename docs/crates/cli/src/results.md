@@ -17,3 +17,9 @@ B11 updates a surviving equal-size part in place. Compare that slice before copy
 ## Block invalidation
 
 B15 tracks an ordered map of document numbers to dirty block masks per answer. Repeated edits OR their masks, even if the query was inactive during an edit. For full-line results the ordered part key is document index × 64 + slot. Counts retain one part per file and always scan the document on invalidation. When only counts are cached, skip block comparison. Cache accounting for parts includes every populated slot. Dirty metadata and source buffers are separate from the output budget.
+
+## B16 movable gap
+
+Keep part offsets logical. Store the output in one vector with an unused interval at a part boundary. To replace an equal-sized part, translate its start by the gap width if it lies to the right. To resize a part, move the intervening bytes with overlap-safe copies, consume the old part into the gap, then write the replacement. Grow by the missing space plus 512 bytes when needed. Compact gaps over 64 KiB. The allocation counts against the cache budget.
+
+The published patch covers changed physical bytes, including the interval crossed by a moving gap. Compaction replaces the entire range. Publication also carries the current gap bounds. A warm edit at the same boundary can change length without rewriting the rest of the file results. Edits far apart can still move substantial data.

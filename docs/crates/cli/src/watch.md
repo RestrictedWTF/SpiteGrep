@@ -15,3 +15,9 @@ The replacement test observes a real temporary file renamed over a tracked file.
 For a known relative path, pass the open root handle to [NtCreateFile](https://learn.microsoft.com/en-us/windows/win32/api/winternl/nf-winternl-ntcreatefile). Construct a counted UTF-16 name from normal path components, rejecting prefixes, parent traversal, NUL and stream names. Use [OBJ_DONT_REPARSE](https://learn.microsoft.com/en-us/windows/win32/api/ntdef/ns-ntdef-_object_attributes), synchronous non-directory access and read sharing only. The backing name and root stay alive through the call. Only a successful open transfers ownership to File. Convert NT failures to Win32 errors for existing refresh and retry handling. Tests check nested Unicode names, write exclusion, rejected components and directory symlinks when available.
 
 B14 calls GetOverlappedResult in nonblocking mode to combine the completion check with the byte count. ERROR_IO_INCOMPLETE leaves the request pending. Re-arm only completed operations, including notifications indicating lost information. The buffer remains 64 KiB.
+
+## B16 readiness and sharing
+
+The watcher can duplicate its overlapped event for the IPC wait set. Each new overlapped directory request resets its event on submission. The watch handle, cancellation path, 64 KiB data buffer and overflow handling stay with the tree.
+
+Retained opens use the same directory-relative lookup, ordinary-file requirement and reparse restriction. They allow read, write and delete sharing. Writers must allow existing readers. File-name or directory changes cause the tree to discard its retained handles.

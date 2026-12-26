@@ -11,7 +11,7 @@ use windows_sys::Win32::{
         Pipes::PeekNamedPipe,
         Threading::{
             CreateEventW, EVENT_MODIFY_STATE, OpenEventW, SYNCHRONIZATION_SYNCHRONIZE, SetEvent,
-            WaitForSingleObject,
+            WaitForMultipleObjects,
         },
     },
 };
@@ -53,10 +53,17 @@ impl Event {
         check(unsafe { SetEvent(self.0.as_raw_handle()) })
     }
 
-    fn wait(&self, pipe: &File) -> io::Result<()> {
+    fn wait(&self, pipe: &File, extra: Option<&OwnedHandle>) -> io::Result<bool> {
+        let handles = [
+            self.0.as_raw_handle(),
+            extra.map_or(null_mut(), AsRawHandle::as_raw_handle),
+        ];
         loop {
-            match unsafe { WaitForSingleObject(self.0.as_raw_handle(), 250) } {
-                WAIT_OBJECT_0 => return Ok(()),
+            match unsafe {
+                WaitForMultipleObjects(1 + u32::from(extra.is_some()), handles.as_ptr(), 0, 250)
+            } {
+                WAIT_OBJECT_0 => return Ok(false),
+                1 if extra.is_some() => return Ok(true),
                 WAIT_TIMEOUT => check(unsafe {
                     PeekNamedPipe(
                         pipe.as_raw_handle(),
@@ -98,6 +105,9 @@ impl Pair {
         self.send.signal()
     }
     pub(super) fn wait(&self, pipe: &File) -> io::Result<()> {
-        self.receive.wait(pipe)
+        self.receive.wait(pipe, None).map(drop)
+    }
+    pub(super) fn wait_io(&self, pipe: &File, event: Option<&OwnedHandle>) -> io::Result<bool> {
+        self.receive.wait(pipe, event)
     }
 }

@@ -15,6 +15,9 @@ pub fn run() -> Result<bool, Box<dyn std::error::Error>> {
     let mut session = false;
     let mut server = None;
     let mut editor = false;
+    let mut retain = false;
+    let mut eager = false;
+    let mut boost = false;
     let mut client = None;
     let mut changed = None;
     let mut cached = false;
@@ -51,6 +54,9 @@ pub fn run() -> Result<bool, Box<dyn std::error::Error>> {
                 "--session" => session = true,
                 "--tree" => tree = true,
                 "--editor" => editor = true,
+                "--retain" => retain = true,
+                "--eager" => eager = true,
+                "--boost" => boost = true,
                 "--trigram-index" => index = true,
                 "--schedule=bytes" => schedule = Some(true),
                 "--schedule=files" => schedule = Some(false),
@@ -112,7 +118,7 @@ pub fn run() -> Result<bool, Box<dyn std::error::Error>> {
                 }
                 "-h" | "--help" => {
                     println!(
-                        "spitegrep [-c] [-n] [-jN] [--schedule=queue|static] [--buffer-kib=N] [--mmap] [--backend=archmage|scalar|ispc|highway] [--strategy=auto|trigram|first|sparse|fused|filtered|regex] PATTERN [PATH|-]\nspitegrep --session [--no-mmap] FILE\nspitegrep --session --tree [-jN] [--mmap] [--cache-counts] [--cache-lines] [--cache-mib=N] [--cache-queries=N] [--trigram-index] [--watch|--no-watch] DIR\nspitegrep --serve=NAME [--editor] [-jN] [--cache-counts] [--cache-lines] [--cache-mib=N] [--cache-queries=N] [--trigram-index] [--watch|--no-watch] DIR\nspitegrep --connect=NAME [--shared|--mailbox|--park|--adaptive] [-c] [--changed=RELATIVE_FILE|--cached] PATTERN\nspitegrep --connect=NAME (--shared|--mailbox|--park|--adaptive) --session\nspitegrep --connect=NAME --stop\nTree snapshots accept refresh or refresh<TAB>FILE. Scheduling: --schedule=bytes (default) or --schedule=files. Services watch by default. --editor accepts revisioned in-memory edits and disables filesystem refresh. Use --no-watch for metadata checks. Tree sessions use auto<TAB>count|lines<TAB>regex to refresh. Result caches share a 16 MiB default budget.\nTree mode snapshots regular files in memory. Use refresh to pick up edits. --mmap holds read handles on stable tree files.\nSingle-file mode maps a stable file and holds a read lock. Send count<TAB>regex, lines<TAB>regex, release, reload or quit. --no-mmap reopens the file per request.\nLF text search. Automatic workers for trees and large files. Use -j1 to force serial search. Directories skip dot entries and reparse points, with no ignore processing. Use --mmap only with stable files. Single-file mapping requires -j1. ISPC and Highway require a native build."
+                        "spitegrep [-c] [-n] [-jN] [--schedule=queue|static] [--buffer-kib=N] [--mmap] [--backend=archmage|scalar|ispc|highway] [--strategy=auto|trigram|first|sparse|fused|filtered|regex] PATTERN [PATH|-]\nspitegrep --session [--no-mmap] FILE\nspitegrep --session --tree [-jN] [--mmap] [--cache-counts] [--cache-lines] [--cache-mib=N] [--cache-queries=N] [--trigram-index] [--watch|--no-watch] DIR\nspitegrep --serve=NAME [--editor|--retain|--eager [--boost]] [-jN] [--cache-counts] [--cache-lines] [--cache-mib=N] [--cache-queries=N] [--trigram-index] [--watch|--no-watch] DIR\nspitegrep --connect=NAME [--shared|--mailbox|--park|--adaptive] [-c] [--changed=RELATIVE_FILE|--cached] PATTERN\nspitegrep --connect=NAME (--shared|--mailbox|--park|--adaptive) --session\nspitegrep --connect=NAME --stop\nTree snapshots accept refresh or refresh<TAB>FILE. Scheduling: --schedule=bytes (default) or --schedule=files. Services watch by default. --retain shares recent read handles. --eager also drains notifications while parked. --boost requests above-normal priority on this service thread. --editor accepts revisioned in-memory edits and disables filesystem refresh. Use --no-watch for metadata checks. Tree sessions use auto<TAB>count|lines<TAB>regex to refresh. Result caches share a 16 MiB default budget.\nTree mode snapshots regular files in memory. Use refresh to pick up edits. --mmap holds read handles on stable tree files.\nSingle-file mode maps a stable file and holds a read lock. Send count<TAB>regex, lines<TAB>regex, release, reload or quit. --no-mmap reopens the file per request.\nLF text search. Automatic workers for trees and large files. Use -j1 to force serial search. Directories skip dot entries and reparse points, with no ignore processing. Use --mmap only with stable files. Single-file mapping requires -j1. ISPC and Highway require a native build."
                     );
                     return Ok(true);
                 }
@@ -138,6 +144,13 @@ pub fn run() -> Result<bool, Box<dyn std::error::Error>> {
         }
     }
 
+    if boost && !eager {
+        return Err("--boost requires --eager".into());
+    }
+    retain |= eager;
+    if retain && (server.is_none() || editor || watch == Some(false)) {
+        return Err("--retain requires a watched service".into());
+    }
     if editor && (server.is_none() || watch.is_some()) {
         return Err("--editor requires --serve without watch flags".into());
     }
@@ -270,6 +283,7 @@ pub fn run() -> Result<bool, Box<dyn std::error::Error>> {
                 lines,
                 limit: limit.unwrap_or(16 * 1024 * 1024),
                 watch: watch.unwrap_or(server.is_some() && !editor),
+                retain,
             })
         } else if stream {
             session::Mode::Live
@@ -284,7 +298,9 @@ pub fn run() -> Result<bool, Box<dyn std::error::Error>> {
                 strategy,
                 capacity.unwrap_or(8),
             )?;
-            listen(name, |request, out| state.request(request, out))?;
+            listen(name, None, |request, out| {
+                state.request(request.unwrap(), out)
+            })?;
             return Ok(true);
         }
         let mut state = session::Session::open(
@@ -296,7 +312,21 @@ pub fn run() -> Result<bool, Box<dyn std::error::Error>> {
             capacity.unwrap_or(8),
         )?;
         if let Some(name) = server {
-            listen(&name, |request, out| state.search(request, out))?;
+            let event = if eager { state.event()? } else { None };
+            if boost {
+                use windows_sys::Win32::System::Threading::{
+                    GetCurrentThread, SetThreadPriority, THREAD_PRIORITY_ABOVE_NORMAL,
+                };
+                if unsafe { SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_ABOVE_NORMAL) }
+                    == 0
+                {
+                    return Err(io::Error::last_os_error().into());
+                }
+            }
+            listen(&name, event, |request, out| match request {
+                Some(q) => state.search(q, out),
+                None => state.idle(),
+            })?;
         } else {
             state.serve(
                 io::stdin().lock(),
@@ -343,12 +373,16 @@ pub fn run() -> Result<bool, Box<dyn std::error::Error>> {
 
 fn listen(
     name: &str,
-    mut handle: impl FnMut(&str, &mut ipc::Sink<'_>) -> io::Result<u64>,
+    event: Option<std::os::windows::io::OwnedHandle>,
+    mut handle: impl FnMut(Option<&str>, &mut ipc::Sink<'_>) -> io::Result<u64>,
 ) -> io::Result<()> {
     let listener = ipc::Listener::bind(name)?;
     println!("ready");
     io::stdout().flush()?;
-    listener.run(|request, out| {
+    listener.run_watched(event, |request, out| {
+        if request.is_none() {
+            return handle(request, out);
+        }
         #[cfg(feature = "phases")]
         phase::start();
         let response = handle(request, out);

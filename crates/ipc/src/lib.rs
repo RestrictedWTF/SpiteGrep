@@ -113,7 +113,15 @@ fn permissions() -> io::Result<SECURITY_ATTRIBUTES> {
 
 pub struct Patch {
     pub id: u64,
+    pub gap: std::ops::Range<usize>,
     pub range: std::ops::Range<usize>,
+}
+
+pub fn slices<'a>(bytes: &'a [u8], patch: Option<&Patch>) -> [&'a [u8]; 2] {
+    match patch {
+        Some(p) if !p.gap.is_empty() => [&bytes[..p.gap.start], &bytes[p.gap.end..]],
+        _ => [bytes, &[]],
+    }
 }
 
 pub type Sink<'a> = dyn FnMut(&[u8], Option<Patch>) -> io::Result<()> + 'a;
@@ -147,6 +155,14 @@ impl Listener {
         &self,
         mut handle: impl FnMut(&str, &mut Sink<'_>) -> io::Result<u64>,
     ) -> io::Result<()> {
+        self.run_watched(None, |query, out| handle(query.unwrap(), out))
+    }
+
+    pub fn run_watched(
+        &self,
+        mut event: Option<OwnedHandle>,
+        mut handle: impl FnMut(Option<&str>, &mut Sink<'_>) -> io::Result<u64>,
+    ) -> io::Result<()> {
         let raw = self.0.as_raw_handle();
         loop {
             if let Err(e) = check(unsafe { ConnectNamedPipe(raw, null_mut()) }) {
@@ -167,22 +183,33 @@ impl Listener {
             let mut region = None;
             let mut stop = false;
             let mut persistent = false;
+            let mut split = false;
             let mut mailbox: Option<Mailbox> = None;
             while let Ok(true) = match &mailbox {
-                Some(ctrl) => ctrl.next(&mut reader, &mut line),
+                Some(ctrl) => ctrl.next(&mut reader, &mut line, &mut event, || {
+                    handle(None, &mut |_, _| Ok(())).is_ok()
+                }),
                 None => read_line(&mut reader, &mut line, LIMIT),
             } {
                 if !persistent
                     && matches!(
                         line.as_str(),
-                        "shared-v1" | "stream-v1" | "mailbox-v1" | "park-v1" | "adaptive-v1"
+                        "shared-v1"
+                            | "stream-v1"
+                            | "mailbox-v1"
+                            | "park-v1"
+                            | "adaptive-v1"
+                            | "split-v1"
                     )
                 {
+                    split = line == "split-v1";
                     let hello = if line != "stream-v1" {
                         match Region::create() {
                             Ok((view, id)) => {
-                                if matches!(line.as_str(), "mailbox-v1" | "park-v1" | "adaptive-v1")
-                                {
+                                if matches!(
+                                    line.as_str(),
+                                    "mailbox-v1" | "park-v1" | "adaptive-v1" | "split-v1"
+                                ) {
                                     let Ok(ctrl) = Mailbox::create(&id, &line) else {
                                         break;
                                     };
@@ -214,35 +241,49 @@ impl Listener {
                 let mut mapped = region.as_mut();
                 let mut offset = 0;
                 let mut patched = false;
-                let result = handle(&line, &mut |bytes, patch| {
+                let mut gap = 0..0;
+                let result = handle(Some(&line), &mut |bytes, patch| {
                     if let Some(view) = mapped.as_mut() {
                         if patched {
                             return Err(io::Error::other("unexpected data after cached answer"));
                         }
                         if len == 0
                             && bytes.len() <= CAP
-                            && let Some(change) = patch
+                            && let Some(change) = patch.as_ref()
                         {
-                            offset = view.patch(bytes, change);
-                            len = bytes.len();
+                            gap = change.gap.clone();
+                            (offset, len) = view.patch(bytes, change, split);
                             patched = true;
                             return Ok(());
                         }
-                        if len == 0 {
-                            view.clear();
-                        }
-                        if bytes.len() <= CAP - len {
-                            view.write(len, bytes);
-                            len += bytes.len();
-                            return Ok(());
-                        }
-                        if let Some(ctrl) = &mailbox {
-                            ctrl.frames()?;
-                        }
-                        frames(&mut out, view.bytes(0, len))?;
-                        mapped = None;
                     }
-                    frames(&mut out, bytes)
+                    if patch.is_some()
+                        && let Some(view) = mapped.as_mut()
+                    {
+                        view.clear();
+                    }
+                    for bytes in slices(bytes, patch.as_ref()) {
+                        if bytes.is_empty() {
+                            continue;
+                        }
+                        if let Some(view) = mapped.as_mut() {
+                            if len == 0 {
+                                view.clear();
+                            }
+                            if bytes.len() <= CAP - len {
+                                view.write(len, bytes);
+                                len += bytes.len();
+                                continue;
+                            }
+                            if let Some(ctrl) = &mailbox {
+                                ctrl.frames()?;
+                            }
+                            frames(&mut out, view.bytes(0, len))?;
+                            mapped = None;
+                        }
+                        frames(&mut out, bytes)?;
+                    }
+                    Ok(())
                 });
                 if result.is_err()
                     && mapped.is_some()
@@ -254,6 +295,9 @@ impl Listener {
                 let response = match result {
                     Ok(n) => {
                         if let Some(view) = mapped {
+                            if split {
+                                view.set_gap(gap);
+                            }
                             view.publish();
                             if let Some(ctrl) = &mailbox {
                                 match ctrl.publish(n, offset, len) {
@@ -338,7 +382,7 @@ fn validate(query: &str) -> io::Result<()> {
         || query.contains(['\n', '\r'])
         || matches!(
             query,
-            "shared-v1" | "stream-v1" | "mailbox-v1" | "park-v1" | "adaptive-v1"
+            "shared-v1" | "stream-v1" | "mailbox-v1" | "park-v1" | "adaptive-v1" | "split-v1"
         )
     {
         return Err(io::Error::other("invalid request line"));
@@ -414,6 +458,7 @@ pub struct Channel {
     region: Option<Region>,
     mailbox: Option<Mailbox>,
     buffer: Vec<u8>,
+    split: bool,
     broken: bool,
 }
 
@@ -423,6 +468,66 @@ pub struct Reply<'a> {
     pub mapped: bool,
 }
 
+pub struct Parts<'a> {
+    pub matches: u64,
+    pub slices: [&'a [u8]; 2],
+    pub mapped: bool,
+}
+
+impl Parts<'_> {
+    pub fn copy_into(&self, output: &mut Vec<u8>) {
+        output.clear();
+        output.reserve(self.slices[0].len() + self.slices[1].len());
+        for bytes in self.slices {
+            append(bytes, output);
+        }
+    }
+}
+
+fn append(src: &[u8], output: &mut Vec<u8>) {
+    let start = output.len();
+    #[cfg(target_arch = "x86_64")]
+    if src.len() >= 16384 && std::is_x86_feature_detected!("avx2") {
+        unsafe {
+            copy_large(src, output.as_mut_ptr().add(start));
+            output.set_len(start + src.len());
+        }
+        return;
+    }
+    output.extend_from_slice(src);
+}
+
+#[cfg(target_arch = "x86_64")]
+#[target_feature(enable = "avx2")]
+unsafe fn copy_large(src: &[u8], dest: *mut u8) {
+    use std::arch::x86_64::*;
+    unsafe {
+        let mut offset = dest.align_offset(64);
+        std::ptr::copy_nonoverlapping(src.as_ptr(), dest, offset);
+        while offset + 256 <= src.len() {
+            if offset + 1024 + 256 <= src.len() {
+                for i in 0..4 {
+                    _mm_prefetch::<_MM_HINT_T0>(src.as_ptr().add(offset + 1024 + 64 * i).cast());
+                }
+            }
+            for i in 0..8 {
+                let at = offset + 32 * i;
+                _mm256_stream_si256(
+                    dest.add(at).cast(),
+                    _mm256_loadu_si256(src.as_ptr().add(at).cast()),
+                );
+            }
+            offset += 256;
+        }
+        _mm_sfence();
+        std::ptr::copy_nonoverlapping(
+            src.as_ptr().add(offset),
+            dest.add(offset),
+            src.len() - offset,
+        );
+    }
+}
+
 impl Channel {
     pub fn connect(name: &str, shared: bool) -> io::Result<Self> {
         Self::negotiate(name, if shared { "shared-v1" } else { "stream-v1" })
@@ -430,6 +535,10 @@ impl Channel {
 
     pub fn mailbox(name: &str) -> io::Result<Self> {
         Self::negotiate(name, "mailbox-v1")
+    }
+
+    pub fn segmented(name: &str) -> io::Result<Self> {
+        Self::negotiate(name, "split-v1")
     }
 
     pub fn parked(name: &str) -> io::Result<Self> {
@@ -443,7 +552,10 @@ impl Channel {
     }
     fn negotiate(name: &str, transport: &str) -> io::Result<Self> {
         let shared = transport != "stream-v1";
-        let fast = matches!(transport, "mailbox-v1" | "park-v1" | "adaptive-v1");
+        let fast = matches!(
+            transport,
+            "mailbox-v1" | "park-v1" | "adaptive-v1" | "split-v1"
+        );
         let mut file = connect(name)?;
         file.write_all(format!("{transport}\n").as_bytes())?;
         let mut reader = BufReader::with_capacity(64 * 1024, file);
@@ -466,11 +578,25 @@ impl Channel {
                 None
             },
             buffer: vec![],
+            split: transport == "split-v1",
             broken: false,
         })
     }
 
     pub fn request(&mut self, query: &str) -> io::Result<Reply<'_>> {
+        let parts = self.exchange(query, true)?;
+        Ok(Reply {
+            matches: parts.matches,
+            bytes: parts.slices[0],
+            mapped: parts.mapped,
+        })
+    }
+
+    pub fn request_parts(&mut self, query: &str) -> io::Result<Parts<'_>> {
+        self.exchange(query, false)
+    }
+
+    fn exchange(&mut self, query: &str, flat: bool) -> io::Result<Parts<'_>> {
         validate(query)?;
         if self.broken {
             return Err(io::Error::other("channel closed"));
@@ -495,16 +621,27 @@ impl Channel {
                     .region
                     .as_mut()
                     .ok_or_else(|| io::Error::other("missing mapping"))?;
+                let gap = if self.split { view.gap(len)? } else { 0..0 };
                 let bytes = view.receive(offset, len)?;
-                Ok(Reply {
+                let mut parts = Parts {
                     matches,
-                    bytes,
+                    slices: if gap.is_empty() {
+                        [bytes, &[]]
+                    } else {
+                        [&bytes[..gap.start], &bytes[gap.end..]]
+                    },
                     mapped: true,
-                })
+                };
+                if flat && !gap.is_empty() {
+                    parts.copy_into(&mut self.buffer);
+                    parts.slices = [&self.buffer, &[]];
+                    parts.mapped = false;
+                }
+                Ok(parts)
             }
-            Response::Data(matches) => Ok(Reply {
+            Response::Data(matches) => Ok(Parts {
                 matches,
-                bytes: &self.buffer,
+                slices: [&self.buffer, &[]],
                 mapped: false,
             }),
             Response::Error(s) => Err(io::Error::other(s)),

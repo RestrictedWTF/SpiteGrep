@@ -124,11 +124,21 @@ impl Mailbox {
         )))
     }
 
-    pub(super) fn next(&self, pipe: &mut BufReader<&File>, line: &mut String) -> io::Result<bool> {
+    pub(super) fn next(
+        &self,
+        pipe: &mut BufReader<&File>,
+        line: &mut String,
+        event: &mut Option<std::os::windows::io::OwnedHandle>,
+        mut idle: impl FnMut() -> bool,
+    ) -> io::Result<bool> {
         let request = &self.control().request;
         let asleep = if let Some(pair) = &self.events {
             if parked(&request.state, if self.adaptive { 600 } else { 0 })? || !self.adaptive {
-                pair.wait(pipe.get_ref())?;
+                while pair.wait_io(pipe.get_ref(), event.as_ref())? {
+                    if !idle() {
+                        *event = None;
+                    }
+                }
             }
             if request.state.load(Acquire) == CLOSED {
                 return Ok(false);

@@ -53,3 +53,5 @@ A metadata pass compares size, creation time and last-write time. Same-size rewr
 The session passes byte slices to a sink, together with a dirty interval when the tree has a cached result. File sessions, standard output and ordinary pipe clients use length frames. Tree sessions and servers can retain 1–64 compiled patterns. Evicting one allows its weakly keyed results to expire.
 
 The [library](lib.md) and the wire command handler reuse `Queries`. A hit promotes the compiled query to the front. On a miss, compile before evicting the least recently used entry. Result entries reference compiled queries weakly.
+
+The service can duplicate the tree notification event and call the tree's idle handler between requests. Only the normal request path updates the snapshot. The stream session frames the two logical output slices in order, skipping any internal result-cache gap.

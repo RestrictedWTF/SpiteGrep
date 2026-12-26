@@ -33,8 +33,8 @@ def plan(arms=ARMS):
     yield from b13.plan(arms, SEEDS)
 
 
-def summarize(root):
-    service(root, plan, b14.profiles(ARMS))
+def summarize(root, schedule=plan, arms=ARMS):
+    service(root, schedule, b14.profiles(arms))
     groups = defaultdict(list)
     oracle = {
         (r["tree"], int(r["query"]), int(r["mask"])): r["sha256"]
@@ -75,7 +75,7 @@ def summarize(root):
                         sum(v < 100 for v in totals),
                     ]
                 )
-        if key[-1] == "all" and key[0] in b14.profiles(ARMS):
+        if key[-1] == "all" and key[0] in b14.profiles(arms):
             ranked = sorted((r for r, _ in data), key=lambda r: int(r["owned_ns"]))
             for label, samples in [
                 ("all", ranked),

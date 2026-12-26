@@ -58,6 +58,7 @@ impl Options {
             lines: options.cache_bytes != 0,
             limit: options.cache_bytes,
             watch: true,
+            retain: false,
         })
     }
 }
@@ -95,8 +96,10 @@ impl Searcher {
         self.tree.automatic()?;
         let result = self
             .tree
-            .search(self.queries.get(pattern)?, false, |bytes, _| {
-                output.extend_from_slice(bytes);
+            .search(self.queries.get(pattern)?, false, |bytes, patch| {
+                for part in ipc::slices(bytes, patch.as_ref()) {
+                    output.extend_from_slice(part);
+                }
                 Ok(())
             });
         if result.is_err() {

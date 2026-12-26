@@ -7,3 +7,7 @@ A document has up to 64 slots. For cut k, take the first LF at or after byte k Ã
 `changed` checks exact byte equality of corresponding old and new slices on filesystem refresh. `affected` uses pre-edit coordinates when the host supplies edits. Start with the slot containing the beginning of the affected line, which may precede the slot containing the edited byte. Include the block at the end of the removed range in case line boundaries move. On any length change, invalidate through the end of both versions. Union masks across the batch and across successive edits to a cached query.
 
 The module tests joined output across large lines, truncation, regrowth and empty input. [Editor integration](../tests/editor.md) compares the resulting cache with whole-document search.
+
+## B16 comparison
+
+The AVX2 build compares equal-length blocks by OR-reducing the XORs of eight unaligned 32-byte vectors per complete 256-byte group. Any differing bit survives. Compare the final partial group exactly with slice equality. Builds without AVX2 in their compilation target use slice equality throughout. The eager watcher issues a cache prefetch per 64 bytes of a previously loaded document. No hash, sampling or prefetch result establishes equality.

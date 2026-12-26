@@ -394,3 +394,19 @@ if ($LASTEXITCODE) { throw 'B15 measurement' }
 ```
 
 Outputs go to `target/b15`. Use `python tools/lab/b15.py docs/research/b15` from the root with Python 3.11 or later for offline validation and summary regeneration. Use `cells.csv` for full post-idle latency and `ownership.csv` for phase means selected by that end point.
+
+## B16
+
+Use the B15 native toolchain, B10 fixtures, Windows topology and `$env:RUSTFLAGS = '-C target-cpu=x86-64-v3'`. Build the B15 native release from `2b8a572` separately. Place its `spitegrep.exe` at `target/b16/spitegrep.exe`. Run from the workspace root on a quiet host. Keep other programs away from the fixtures.
+
+```powershell
+cargo build --release --locked -p spitegrep -p bench --features native,phases
+if ($LASTEXITCODE) { throw 'profile build' }
+Copy-Item target/release/spitegrep.exe target/b16/profile.exe
+cargo build --release --locked -p spitegrep -p bench --features native
+if ($LASTEXITCODE) { throw 'release build' }
+python tools/lab/b16.py run
+if ($LASTEXITCODE) { throw 'B16 measurement' }
+```
+
+[The runner](b16.md) writes to `target/b16`. Use `python tools/lab/b16.py docs/research/b16` to regenerate all summary tables from the archived samples. The full-copy percentiles in `cells.csv` include all measured rows.

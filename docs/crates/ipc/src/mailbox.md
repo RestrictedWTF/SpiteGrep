@@ -19,3 +19,5 @@ Publish the mapped result generation and metadata before signaling the response.
 ## Adaptive event waits
 
 `adaptive-v1` lets the server poll for 600 µs. The client polls for up to 160 µs when it finds the server active. If the request exchange observed a sleeping server the client instead tries to park immediately. After posting, signal the corresponding auto-reset event only when the previous state was sleeping. If publication wins the race, the peer observes the ready state without waiting. The same ordering covers the frames marker. Long requests wake the server before the client can block on a pipe write. The server may also observe a closed state during polling.
+
+The `split-v1` handshake uses paired events without a polling interval. The parked server can service directory notifications while it waits for the client. The sleep flag advertises that wait loop and can remain set while processing a directory event. A failed callback removes the extra event from subsequent waits. Client messages and completion still use the same mailbox state transitions.

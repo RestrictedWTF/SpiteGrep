@@ -37,3 +37,11 @@ Use `--connect=NAME --park --session` for an immediate event wait on both sides.
 ## Editor service
 
 `spitegrep --serve=NAME --editor --cache-lines DIR` opens a host-controlled snapshot. It rejects watch flags and inherits the service restrictions on session and file mapping options. Choose `--connect=NAME --cached` to read the snapshot from the CLI or use the [edit protocol](../../ipc/src/edit.md) from a resident client. A regular `auto` request fails on this service to avoid silently returning an outdated disk view. Both services share listener startup, tracing and shutdown.
+
+## B16 watcher options
+
+- `--serve=NAME --cache-lines --retain DIR` keeps up to eight shared handles. Use only with writers that allow shared reads.
+- `--eager` includes retention and lets an event connection drain notifications while parked. The service still refreshes on automatic queries.
+- `--boost` requires `--eager`. The listener requests above-normal priority for its own command thread. The process affinity and machine power plan are unchanged.
+
+All three require a watched service. They cannot be combined with editor mode or `--no-watch`. The [segmented channel](../../ipc/src/lib.md) is selected by a resident Rust client. The existing CLI transports continue to receive flat replies.

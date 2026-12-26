@@ -23,3 +23,9 @@ B14 adds `park`, `idle-park` and `idle-shared`. Idle runs request a 2 ms pause b
 `idle-editor` and `idle-diff` use the parked transport with a separate editor server. Both still sleep and write the fixture. The former prepares both directions of each edit in advance. The latter computes the batch inside the timer from the two resident source buffers. Compare 1 KiB chunks, retain the first-to-last differing span within each changed chunk and append a length adjustment at EOF. Both time serialization, expected revision, server update and search, delivery and copying. Cold queries and simultaneous multi-document writes are outside these modes.
 
 Use the initial revision zero for the first warmup and advance once per compound request. Repeats query the same snapshot without edits. Compare both the mapped bytes and owned bytes against the precomputed reference after the timestamps. The unassisted modes continue to send the query alone.
+
+## B16
+
+Use `idle-split-disk` for ordinary disk refresh, `idle-split-retain` for shared handles, `idle-split-eager` to add early event processing and `idle-split` to run the eager service thread at above-normal priority. All four send only the automatic lines query. `idle-split-editor` uses the B15 edit batch and serialization timing. The baseline modes keep their original client vector copy.
+
+The segmented modes record readiness once both slices are available and ownership after `Parts::copy_into`. Then compare the slices independently at their actual split point, the match count and the complete owned vector against the reference. Process placement, sleep, real writes, request ordering, repeat checks and restoration are unchanged.

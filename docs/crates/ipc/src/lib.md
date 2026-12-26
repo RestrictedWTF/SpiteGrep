@@ -27,3 +27,18 @@ A cooperative client sends exactly one request and consumes its complete reply b
 `Channel::adaptive` combines the mailbox polling limits with paired events and skips client polling when waking a sleeping server. The server may run continuously between closely spaced requests. It parks after a quiet interval. Use `Channel::parked` to avoid polling entirely.
 
 The public [edit helpers](edit.md) encode host-owned mutations using the existing single-request framing. They share the request limit and text checks. The service selects the interpretation at startup. No event handshake, mapping layout or reply contract changes in B15.
+
+## Segmented replies
+
+`Channel::segmented(name)` negotiates `split-v1`. Call `request_parts` to borrow two ordered byte slices and the match count. Either slice can be empty. The borrow lasts until the next mutable use of the channel. `Parts::copy_into` always materializes the entire answer in a caller-owned vector. Replies exceeding mapping capacity use the normal framed fallback. `request` remains available on a segmented connection and assembles a divided answer in the channel buffer.
+
+```rust
+let mut channel = ipc::Channel::segmented("search")?;
+let mut owned = Vec::new();
+let reply = channel.request_parts("auto\tlines\tTODO|FIXME")?;
+reply.copy_into(&mut owned);
+```
+
+The AVX2 copy path reserves space for both slices first. For each slice of at least 16 KiB, copy the leading bytes to align the destination to a cache line. Stream eight unaligned vector loads to aligned stores per 256-byte group, prefetch in-bounds future source bytes, fence the stores and copy the remainder before extending the vector length. Shorter slices and CPUs without AVX2 use normal vector extension. Both paths overwrite every logical result byte.
+
+Server sinks receive physical bytes plus optional patch metadata. Use `ipc::slices` for logical bytes. The listener can wait on the duplicated watch event and calls its handler with no request to drain pending changes. This idle work is outside the phase logger. Existing connection handshakes retain their single-slice replies.

@@ -13,6 +13,7 @@ pub struct Part {
 pub struct ResultSet {
     key: Weak<Query>,
     id: u64,
+    gap: std::ops::Range<usize>,
     change: Option<std::ops::Range<usize>>,
     count: bool,
     pub dirty: BTreeMap<usize, u64>,
@@ -27,6 +28,7 @@ impl ResultSet {
         static NEXT: AtomicU64 = AtomicU64::new(1);
         Self {
             id: NEXT.fetch_add(1, Ordering::Relaxed),
+            gap: 0..0,
             change: None,
             key: Arc::downgrade(q),
             count,
@@ -40,6 +42,7 @@ impl ResultSet {
     pub fn patch(&mut self) -> ipc::Patch {
         ipc::Patch {
             id: self.id,
+            gap: self.gap.clone(),
             range: self.change.take().unwrap_or(0..0),
         }
     }
@@ -65,6 +68,42 @@ impl ResultSet {
         true
     }
 
+    fn touch(&mut self, start: usize, end: usize) {
+        self.change = Some(match self.change.take() {
+            Some(prev) => prev.start.min(start)..prev.end.max(end),
+            None => start..end,
+        });
+    }
+
+    fn splice(&mut self, start: usize, end: usize, bytes: &[u8]) {
+        let old = self.gap.clone();
+        let width = old.len();
+        if start < old.start {
+            self.bytes.copy_within(start..old.start, start + width);
+        } else if start > old.start {
+            self.bytes.copy_within(old.end..start + width, old.start);
+        }
+        let after = start + bytes.len();
+        let tail = end + width;
+        if after > tail {
+            let extra = after - tail + 512;
+            let len = self.bytes.len();
+            self.bytes.resize(len + extra, 0);
+            self.bytes.copy_within(tail..len, tail + extra);
+            self.gap = after..tail + extra;
+            self.touch(start.min(old.start), len + extra);
+        } else {
+            self.gap = after..tail;
+            self.touch(start.min(old.start), tail.max(old.end));
+        }
+        self.bytes[start..after].copy_from_slice(bytes);
+        if self.gap.len() > 65536 {
+            self.bytes.drain(self.gap.clone());
+            self.gap = 0..0;
+            self.change = Some(0..self.bytes.len());
+        }
+    }
+
     pub fn replace(&mut self, index: usize, matches: u64, bytes: &[u8], limit: usize) -> bool {
         let pos = self.parts.partition_point(|p| p.index < index);
         let start = if pos == 0 { 0 } else { self.parts[pos - 1].end };
@@ -76,16 +115,19 @@ impl ResultSet {
         {
             self.total = self.total - part.matches + matches;
             self.parts[pos].matches = matches;
-            if &self.bytes[start..end] != bytes {
-                self.bytes[start..end].copy_from_slice(bytes);
-                self.change = Some(match self.change.take() {
-                    Some(prev) => prev.start.min(start)..prev.end.max(end),
-                    None => start..end,
-                });
+            let at = if start >= self.gap.start {
+                start + self.gap.len()
+            } else {
+                start
+            };
+            let until = at + bytes.len();
+            if &self.bytes[at..until] != bytes {
+                self.bytes[at..until].copy_from_slice(bytes);
+                self.touch(at, until);
             }
             return true;
         }
-        let length = self.bytes.len() - (end - start) + bytes.len();
+        let length = self.bytes.len() - self.gap.len() - (end - start) + bytes.len();
         let entries =
             self.parts.len() - usize::from(existing.is_some()) + usize::from(matches != 0);
         if length + entries * size_of::<Part>() > limit {
@@ -97,11 +139,7 @@ impl ResultSet {
         } else if matches == 0 {
             return true;
         }
-        self.change = Some(match self.change.take() {
-            Some(prev) => prev.start.min(start)..length,
-            None => start..length,
-        });
-        self.bytes.splice(start..end, bytes.iter().copied());
+        self.splice(start, end, bytes);
         for part in &mut self.parts[pos..] {
             part.end = part.end - (end - start) + bytes.len();
         }
