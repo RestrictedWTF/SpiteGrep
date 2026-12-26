@@ -21,3 +21,5 @@ The [request storage comparison](../../research/b32/frame/README.md) adds paired
 Load the [repeated notification trials](../../research/b32/duplicate/README.md) alongside the other dual-clock pairs. Both hosts use prime. Map before to the control and after to the watcher shortcut. Prefer the idle comparison when available. The three clock choices use the same matched inputs.
 
 The [page order comparison](../../research/b32/buffers/README.md#release-check) shows the uninstrumented forward and reverse hosts. Default to the parked forward control when present. Each side uses the fixed client and prime policy. Both the complete answer clock and the two save clocks remain selectable.
+
+The [wake-only experiment](../../research/b32/wakerev/README.md) adds paired warm and 250 ms idle trials under Order on wake. The viewer opens on the parked forward control. Select Reverse on wake for the candidate. These results come from regular release runs, separate from the instrumented page counts.

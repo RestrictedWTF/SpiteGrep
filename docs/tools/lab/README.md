@@ -1200,3 +1200,27 @@ foreach ($mode in 'warm','idle') {
 ```
 
 For existing runs call python tools/lab/b32pair.py with only the path to each archived release directory, warm or idle.
+
+## B32 page order on wake
+
+Prepare the disposable B32 trees and release flags as above. Use a clean ff155ff control and separate copies with [wake.diff](../../research/b32/wakerev/wake.diff) and [wake-trace.diff](../../research/b32/wakerev/wake-trace.diff) applied independently with `git apply --unidiff-zero`. The trace patch includes the policy. Build the ordinary control and wake variant with `cargo build --offline --locked --release --manifest-path tools/catalog/Cargo.toml --bin catalog --example edits`. Use separate release directories in the following commands. FORWARD and WAKE point to the ordinary binaries. PHASE and TRACE point to the control and diagnostic candidate built with the same command plus `--features phases`.
+
+```powershell
+foreach ($mode in 'warm','idle') {
+    python tools/lab/b32pair.py "target/b32/wakerev/$mode" $mode prime-reverse "$FORWARD/examples/edits.exe" "$FORWARD/catalog.exe" "$WAKE/catalog.exe"
+}
+foreach ($mode in 'warm','idle') {
+    python tools/lab/b32frame.py "target/b32/wakerev/phases/$mode" "$mode-hosts" "$PHASE/examples/edits.exe" "$PHASE/catalog.exe" "$TRACE/catalog.exe"
+}
+```
+
+Use fresh output directories for collection. To regenerate the [published analysis](../../research/b32/wakerev/README.md) from existing data, run the following from the repository root with Python assertions enabled.
+
+```powershell
+$study = 'docs/research/b32/wakerev'
+foreach ($mode in 'warm','idle') {
+    python tools/lab/b32pair.py "$study/release/$mode"
+    python tools/lab/b32frame.py "$study/phases/$mode"
+}
+python tools/lab/b32deadline.py $study
+```

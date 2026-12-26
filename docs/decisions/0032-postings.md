@@ -87,3 +87,7 @@ Retain the existing read prefetch on both inputs. The [write prefetch experiment
 ## Preserve both prefetch inputs and forward order
 
 The [input rotation](../research/b32/buffers/README.md) found different benefits from each range. Visiting the read destination reduced time in the file transfer and visiting the archived input reduced time in comparison. Keep both and preserve the current interrupt check between page pairs. The reverse-order candidate had fewer parked misses, but the [release run](../research/b32/buffers/README.md#release-check) showed worse warm tails and higher parked p99 on each resize workload. The three alternatives remain research patches.
+
+## Page order after a read break
+
+Retain forward page order on both paths. In the [wake-only trial](../research/b32/wakerev/README.md) both versions passed all nine warm workloads and four parked ones. Restricting reversal to the archive probe branch still increased parked resize p99 on each tree. Preserve the patch and instrumentation for reproduction. Continue measuring concurrent service preparation and client staging separately before assigning a missed deadline to the file read.

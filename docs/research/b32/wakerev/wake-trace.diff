@@ -1,0 +1,55 @@
+diff --git a/tools/catalog/src/live.rs b/tools/catalog/src/live.rs
+index 80caba5..4d94ce0 100644
+--- a/tools/catalog/src/live.rs
++++ b/tools/catalog/src/live.rs
+@@ -436 +436 @@ impl<'a> Watched<'a> {
+-        if let Some(file) = archive
++        let reverse = if let Some(file) = archive
+@@ -450,2 +450,5 @@ impl<'a> Watched<'a> {
+-        }
+-        for page in 0..source
++            true
++        } else {
++            false
++        };
++        let pages = source
+@@ -455,2 +458,2 @@ impl<'a> Watched<'a> {
+-            .div_ceil(4096)
+-        {
++            .div_ceil(4096);
++        for i in 0..pages {
+@@ -459,0 +463,6 @@ impl<'a> Watched<'a> {
++            let page = if reverse { pages - 1 - i } else { i };
++            #[cfg(feature = "phases")]
++            {
++                sample.reverse_pages += u64::from(reverse);
++                sample.forward_pages += u64::from(!reverse);
++            }
+diff --git a/tools/catalog/src/timeline.rs b/tools/catalog/src/timeline.rs
+index 55ff981..6e1b802 100644
+--- a/tools/catalog/src/timeline.rs
++++ b/tools/catalog/src/timeline.rs
+@@ -114,0 +115,2 @@ pub(crate) struct Sample {
++    pub reverse_pages: u64,
++    pub forward_pages: u64,
+@@ -148 +150 @@ impl Trace {
+-            "serial,wake,collected,callbacks,enter,refreshed,updated,published,host_start,host_end,paths,changed,rescan,drain_ns,read_ns,transfer_ns,armed,signals,wakes,parked_breaks,probe,probed,success,prepared,wait,returned,slot,timeouts,peek,checked,ready,first_ns,last_ns,duplicate_writes,host_cycles,read_cycles,prep_switches,host_switches"
++            "serial,wake,collected,callbacks,enter,refreshed,updated,published,host_start,host_end,paths,changed,rescan,drain_ns,read_ns,transfer_ns,armed,signals,wakes,parked_breaks,probe,probed,success,prepared,wait,returned,slot,timeouts,peek,checked,ready,first_ns,last_ns,duplicate_writes,host_cycles,read_cycles,prep_switches,host_switches,reverse_pages,forward_pages"
+@@ -155 +157 @@ impl Trace {
+-                "{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{}",
++                "{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{}",
+@@ -193 +195,3 @@ impl Trace {
+-                s.host_switches
++                s.host_switches,
++                s.reverse_pages,
++                s.forward_pages
+diff --git a/tools/catalog/tests/answers.rs b/tools/catalog/tests/answers.rs
+index 5442ad6..e0ae731 100644
+--- a/tools/catalog/tests/answers.rs
++++ b/tools/catalog/tests/answers.rs
+@@ -795 +795,4 @@ fn shared_protocol(policy: &str) {
+-            assert_eq!(nums.len(), 38);
++            assert_eq!(nums.len(), 40);
++            if nums[38] != 0 {
++                assert!(nums[19] > 0 && nums[20] > 0);
++            }

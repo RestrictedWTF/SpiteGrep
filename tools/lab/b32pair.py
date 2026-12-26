@@ -27,10 +27,18 @@ FIELDS = (
 
 
 def collect(dest, common, before, after, parked, arm):
-    assert arm in ("window", "signal", "stamp", "client", "reverse", "prime")
-    labels = ARMS[::-1] if arm == "reverse" else ARMS
+    assert arm in (
+        "window",
+        "signal",
+        "stamp",
+        "client",
+        "reverse",
+        "prime",
+        "prime-reverse",
+    )
+    labels = ARMS[::-1] if arm in ("reverse", "prime-reverse") else ARMS
     swap = arm in ("client", "reverse")
-    if swap:
+    if swap or arm == "prime-reverse":
         arm = "prime"
     stamp = arm == "stamp"
     if stamp:

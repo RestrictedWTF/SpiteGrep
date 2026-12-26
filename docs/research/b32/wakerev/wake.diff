@@ -1,0 +1,22 @@
+diff --git a/tools/catalog/src/live.rs b/tools/catalog/src/live.rs
+index 80caba5..2c7d41f 100644
+--- a/tools/catalog/src/live.rs
++++ b/tools/catalog/src/live.rs
+@@ -436 +436 @@ impl<'a> Watched<'a> {
+-        if let Some(file) = archive
++        let reverse = if let Some(file) = archive
+@@ -450,2 +450,5 @@ impl<'a> Watched<'a> {
+-        }
+-        for page in 0..source
++            true
++        } else {
++            false
++        };
++        let pages = source
+@@ -455,2 +458,2 @@ impl<'a> Watched<'a> {
+-            .div_ceil(4096)
+-        {
++            .div_ceil(4096);
++        for i in 0..pages {
+@@ -459,0 +463 @@ impl<'a> Watched<'a> {
++            let page = if reverse { pages - 1 - i } else { i };

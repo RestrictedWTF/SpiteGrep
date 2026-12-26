@@ -19,3 +19,5 @@ The reverse selection uses the same inputs as client. It reverses the two client
 ## Prime hosts
 
 For [the repeated name comparison](../../research/b32/duplicate/README.md), supply prime, one client and two different hosts. Unlike the short client pairing, the idle schedule uses 120 measured rounds per seed and workload, the same length as a warm pass. The report recognizes the longer parked schedule by the fixed client and prime captures. Each workload has 240 parked observations.
+
+Use `prime-reverse` for a fixed client with two prime hosts in the opposite execution order. The candidate starts on the first and third tree of the first pass. The control starts on the second tree. Every subsequent warm pass flips positions again. Preserve before for the control and after for the candidate. Keep the same 120 measured rounds per seed and workload in either mode. The separate `reverse` argument still changes clients with one fixed host.
