@@ -12,6 +12,12 @@ namespace SpiteGrep {
             public UIntPtr Length;
         }
 
+        [StructLayout(LayoutKind.Sequential)]
+        private struct Buffer {
+            public IntPtr Data;
+            public UIntPtr Length;
+        }
+
         private const string Library = "SpiteGrepV1";
         private static readonly object Loader = new object();
         private static string loaded;
@@ -27,6 +33,29 @@ namespace SpiteGrep {
             uint mode, out Reply result, [Out] byte[] error);
         [DllImport(Library)] private static extern int sg_refresh(Session session, [Out] byte[] error);
         [DllImport(Library)] private static extern void sg_close(IntPtr session);
+
+        [DllImport(Library)] private static extern int sg_search_path(
+            [MarshalAs(UnmanagedType.LPUTF8Str)] string path,
+            [MarshalAs(UnmanagedType.LPUTF8Str)] string pattern,
+            [MarshalAs(UnmanagedType.LPUTF8Str)] string glob, uint flags, uint workers,
+            out Buffer result, [Out] byte[] error);
+        [DllImport(Library)] private static extern void sg_bytes_free(ref Buffer result);
+
+        public static byte[] SearchPath(string path, string pattern, string glob, uint flags, uint workers) {
+            if (loaded == null) throw new InvalidOperationException("Load SpiteGrep first.");
+            byte[] message = new byte[512];
+            Buffer reply;
+            int status = sg_search_path(Validate(path), Validate(pattern),
+                String.IsNullOrEmpty(glob) ? null : Validate(glob), flags, workers, out reply, message);
+            if (status != 0)
+                throw new IOException(System.Text.Encoding.UTF8.GetString(message, 0, Array.IndexOf(message, (byte)0)));
+            try {
+                int length = checked((int)reply.Length.ToUInt64());
+                byte[] result = new byte[length];
+                if (length > 0) Marshal.Copy(reply.Data, result, 0, length);
+                return result;
+            } finally { sg_bytes_free(ref reply); }
+        }
 
         public static void Load(string path) {
             lock (Loader) {

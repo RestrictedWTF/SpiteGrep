@@ -153,3 +153,64 @@ unsafe extern "C" fn sg_close(session: *mut Session) {
         let _ = catch_unwind(AssertUnwindSafe(|| drop(unsafe { Box::from_raw(session) })));
     }
 }
+
+#[repr(C)]
+#[derive(Default)]
+struct Bytes {
+    data: *mut u8,
+    len: usize,
+}
+
+#[unsafe(no_mangle)]
+unsafe extern "C" fn sg_search_path(
+    path: *const c_char,
+    pattern: *const c_char,
+    glob: *const c_char,
+    flags: u32,
+    workers: u32,
+    out: *mut Bytes,
+    error: *mut Error,
+) -> i32 {
+    boundary(error, || {
+        if out.is_null() {
+            return Err(invalid());
+        }
+        unsafe { out.write(Bytes::default()) };
+        if flags & !127 != 0 || workers > 64 {
+            return Err(invalid());
+        }
+        let path = unsafe { input(path) }?;
+        let pattern = unsafe { input(pattern) }?;
+        let mut options = spitegrep::PathOptions::default();
+        options.workers = workers as usize;
+        options.count = flags & 1 != 0;
+        options.ignore_case = flags & 2 != 0;
+        options.fixed = flags & 4 != 0;
+        options.numbered = flags & 8 != 0;
+        options.hidden = flags & 16 != 0;
+        options.no_ignore = flags & 32 != 0;
+        options.text = flags & 64 != 0;
+        if !glob.is_null() {
+            options.globs.push(unsafe { input(glob) }?.to_owned());
+        }
+        let mut buf = Vec::new();
+        options.search(path, pattern, &mut buf)?;
+        if !buf.is_empty() {
+            let len = buf.len();
+            let data = Box::into_raw(buf.into_boxed_slice()).cast::<u8>();
+            unsafe { out.write(Bytes { data, len }) };
+        }
+        Ok(())
+    })
+}
+
+#[unsafe(no_mangle)]
+unsafe extern "C" fn sg_bytes_free(out: *mut Bytes) {
+    if let Some(bytes) = unsafe { out.as_mut() } {
+        let bytes = std::mem::take(bytes);
+        if !bytes.data.is_null() {
+            let p = ptr::slice_from_raw_parts_mut(bytes.data, bytes.len);
+            drop(unsafe { Box::from_raw(p) });
+        }
+    }
+}

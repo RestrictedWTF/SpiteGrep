@@ -174,3 +174,8 @@
 - [Decision](decisions/0025-count.md), [counter](crates/scan/src/brief.md), [probe plan](crates/scan/src/fold.md), [Unicode guard](crates/engine/src/case.md), [engine](crates/engine/src/lib.md#b25), [tests](crates/engine/tests/fold.md), [driver](crates/engine/examples/fold.md), [commands](tools/lab/README.md#b25) and [results](research/b25/README.md)
 
 - [B25 summary calculations](tools/lab/b25.md)
+
+## B26
+
+- [Decision](decisions/0026-disk.md), [Rust disk API](crates/cli/src/disk.md), [C ABI](crates/native/include/spitegrep.md#b26), [implementation](crates/native/src/lib.md#b26), [binding](tools/pwsh/Session.md#b26), [module](tools/pwsh/SpiteGrep.md#b26) and [module checks](tools/pwsh/test.md#b26)
+- [Rust example](crates/native/examples/path.md), [C, PowerShell and Python drivers](tools/lab/b26.md), [build](tools/lab/b26build.md), [commands](tools/lab/README.md#b26) and [report](research/b26/README.md)

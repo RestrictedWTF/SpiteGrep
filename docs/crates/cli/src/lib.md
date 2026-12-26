@@ -22,3 +22,7 @@ The public Rust watcher uses on-demand draining. It does not register the servic
 
 
 The B23 [one-shot selectors](flags.md) and [formatting](output.md) are private to the command. Library users keep raw LF-delimited output and the existing inventory rules.
+
+## B26
+
+Re-export [PathOptions](disk.md) for a fresh search in a running process. This interface makes no changes to Searcher state.

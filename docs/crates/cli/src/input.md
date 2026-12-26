@@ -25,3 +25,7 @@ A numbered search counts LF bytes between successive borrowed matches using memc
 ## B24 · Directory dispatch
 
 [Schedule selection](../../../decisions/0024-walk.md) happens after parsing options and resolving worker limits. Walk gives each parallel visitor private scratch storage. Feed uses one listing worker and a path queue. Queue uses the serial iterator to produce paths. Static collects a sorted list and splits it into equal file counts. Selected rows carry their path, hit status and output bytes separately so matching without printing can still set the exit status. The caller joins workers and delivers completed files in path order.
+
+## B26
+
+Share query compilation between the [path API](disk.md) and CLI. Rich modes keep the same engine and printer. Convert compile failures to invalid-input errors. The caller supplies output and path selection independently.

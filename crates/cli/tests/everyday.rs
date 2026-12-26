@@ -273,3 +273,40 @@ fn scheduler_equivalence() {
         }
     }
 }
+
+#[test]
+fn library_walk_sees_files_and_rules_change() {
+    use spitegrep::PathOptions;
+    let f = Fixture::new();
+    f.put("lib/.ignore", b"*.txt\n");
+    f.put("lib/code/a.rs", "α\nKilo\n".as_bytes());
+    f.put("lib/b.txt", b"Kilo\n");
+    f.put("lib/.secret", b"Kilo\n");
+    let root = f.0.join("lib");
+    let file = root.join("code").join("a.rs");
+    let mut p = PathOptions::default();
+    p.ignore_case = true;
+    p.numbered = true;
+    let mut buf = vec![];
+    assert!(p.search(&root, "kilo", &mut buf).unwrap());
+    assert_eq!(buf, format!("{}:2:Kilo\n", file.display()).as_bytes());
+    f.put("lib/code/a.rs", b"changed\n");
+    buf.clear();
+    assert!(!p.search(&root, "kilo", &mut buf).unwrap());
+    assert!(buf.is_empty());
+    f.put("lib/.ignore", b"");
+    p.count = true;
+    assert!(p.search(&root, "kilo", &mut buf).unwrap());
+    assert_eq!(
+        buf,
+        format!("{}:1\n", root.join("b.txt").display()).as_bytes()
+    );
+    p.globs = vec!["/code/*.rs".into()];
+    buf.clear();
+    assert!(p.search(&root, "changed", &mut buf).unwrap());
+    assert_eq!(buf, format!("{}:1\n", file.display()).as_bytes());
+    assert!(p.search("-", "", &mut buf).is_err());
+    assert!(p.search(&root, "[", &mut buf).is_err());
+    p.workers = 65;
+    assert!(p.search(&root, "ok", &mut buf).is_err());
+}

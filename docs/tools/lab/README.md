@@ -586,3 +586,20 @@ python tools/lab/b25.py target/b23/wide
 ```
 
 Run the example and CLI timing separately. Regenerate the archived summary tables with `python tools/lab/b23.py docs/research/b25` and `python tools/lab/b25.py docs/research/b25`.
+
+## B26
+
+Use the B25 build inputs and Windows x64 toolchain. The new C, Rust and PowerShell hosts use the embed profile under target/embed. Leave CARGO_TARGET_DIR unset. Use a fresh PowerShell process when loading a different DLL. Run at the repository root. The B26 harness uses the B25 CLI as a control, the B12 generated log and tree, and the B10 CPython fixture.
+
+```powershell
+$env:RUSTFLAGS = '-C target-cpu=x86-64-v3'
+$env:PYTHONUTF8 = '1'
+cargo build --locked --release -p spitegrep --features native --target-dir target/b26
+Copy-Item target/b26/release/spitegrep.exe target/b26/spitegrep.exe
+./tools/lab/b26build.ps1
+python tools/lab/b26.py check target/b26/check $bg $rg14 $rg16
+python tools/lab/b26.py run target/b26/fresh $bg $rg14 $rg16
+python tools/lab/b26.py docs/research/b26
+```
+
+Each timing run starts with validation. The final command regenerates the summary from archived durations. Paths are absolute in host outputs and change the result digests on another checkout. The native drivers use narrow Windows argv and require a checkout path representable by the host encoding. Use UTF-8 in the C ABI.

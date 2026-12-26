@@ -38,3 +38,7 @@ Compare serial, queued and work-stealing walks on the same executable. Keep expl
 ## B25 · Case folding and short counts
 
 Use two folded SIMD probes, conservative Unicode fallback and a line counter that carries one bit between blocks. Keep repeated and absent inputs in the [comparison](../research/b25/README.md).
+
+## B26 · Search a path from a running application
+
+Use the CLI's new traversal, binary and case handling from Rust, a C static library or DLL, and PowerShell without an open snapshot. Check startup removal with the filesystem work inside the timer. See [design](../decisions/0026-disk.md) and [results](../research/b26/README.md).

@@ -36,5 +36,18 @@ try {
         Assert-Rejected { $s.Count('alpha') }
         Close-SpiteGrep $s
     }
+    $ignore = Join-Path $root '.ignore'
+    [IO.File]::WriteAllText($ignore, '*.txt')
+    if ((Invoke-SpiteGrep alpha $root -Bytes).Length) { throw 'ignored input' }
+    if ((Invoke-SpiteGrep alpha $root -Count -NoIgnore) -ne "${file}:1") { throw 'fresh count' }
+    if ((Invoke-SpiteGrep ALPHA $root -IgnoreCase -Glob '*.txt' -LineNumber) -ne "${file}:1:alpha λ") { throw 'fresh glob' }
+    [IO.File]::WriteAllText($file, 'a.*b')
+    if ((Invoke-SpiteGrep 'a.*b' $file -Fixed) -ne 'a.*b') { throw 'literal' }
+    if ((Invoke-SpiteGrep beta $file -Bytes).Length) { throw 'stale fresh bytes' }
+    [IO.File]::WriteAllBytes($file, [byte[]](97,0,255,10))
+    if ([Convert]::ToHexString((Invoke-SpiteGrep a $file -Bytes -Text)) -ne '6100FF0A') { throw 'fresh bytes' }
+    Assert-Rejected { Invoke-SpiteGrep '[' $root }
+    Assert-Rejected { Invoke-SpiteGrep 'abc' 'Env:PATH' }
+    Assert-Rejected { Invoke-SpiteGrep 'abc' (Join-Path $root missing) }
 } finally { $dir.Delete($true) }
 'PowerShell session checks passed'

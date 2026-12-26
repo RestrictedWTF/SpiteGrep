@@ -61,3 +61,7 @@ The filesystem listener passes a pending-request check to the session on idle ca
 ## B24
 
 For directory searches `--schedule=walk|feed|queue|static` overrides the [automatic selector](../../../decisions/0024-walk.md). This choice is separate from session scheduling and has no effect on single-file partitioning.
+
+## B26
+
+The CLI and PathOptions use the same Search::compile function. The command still owns argument handling, terminal detection, optional stdin and stdout.

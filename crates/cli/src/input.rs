@@ -78,6 +78,30 @@ pub enum Search {
     Files,
 }
 
+impl Search {
+    pub fn compile(
+        options: &super::flags::Options,
+        backend: engine::Backend,
+        strategy: engine::Strategy,
+    ) -> io::Result<Self> {
+        if options.files {
+            Ok(Self::Files)
+        } else if let Some(pattern) = options.pattern() {
+            let query = engine::Query::new(&pattern, backend, strategy)
+                .map_err(|e| io::Error::new(io::ErrorKind::InvalidInput, e))?;
+            Ok(Self::Native(Box::new(Plain {
+                query,
+                binary: options.binary,
+                style: options.style.clone(),
+            })))
+        } else {
+            let rich =
+                Rich::new(options).map_err(|e| io::Error::new(io::ErrorKind::InvalidInput, e))?;
+            Ok(Self::Rich(Box::new(rich)))
+        }
+    }
+}
+
 #[derive(Clone, Copy, PartialEq)]
 pub enum Schedule {
     Static,

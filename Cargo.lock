@@ -395,7 +395,7 @@ checksum = "e3a9fe34e3e7a50316060351f37187a3f546bce95496156754b601a5fa71b76e"
 
 [[package]]
 name = "spitegrep"
-version = "0.25.0"
+version = "0.26.0"
 dependencies = [
  "engine",
  "grep-matcher",
@@ -414,7 +414,7 @@ dependencies = [
 
 [[package]]
 name = "spitegrep-native"
-version = "0.22.0"
+version = "0.26.0"
 dependencies = [
  "spitegrep",
 ]

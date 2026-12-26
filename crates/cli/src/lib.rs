@@ -8,6 +8,8 @@ macro_rules! phase {
     };
 }
 mod blocks;
+mod disk;
+pub use disk::PathOptions;
 pub mod editor;
 mod flags;
 mod input;

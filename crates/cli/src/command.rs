@@ -1,7 +1,7 @@
 #[cfg(feature = "phases")]
 use super::phase;
-use super::{flags, input, output, plain, session, tree};
-use engine::{Backend, Query, Strategy};
+use super::{flags, input, session, tree};
+use engine::{Backend, Strategy};
 use std::{
     ffi::OsString,
     io::{self, BufWriter, Write},
@@ -355,17 +355,7 @@ pub fn run() -> Result<bool, Box<dyn std::error::Error>> {
             workers = input::parallelism(cpus, meta.is_dir(), meta.len());
         }
     }
-    let search = if options.files {
-        input::Search::Files
-    } else if let Some(pattern) = options.pattern() {
-        input::Search::Native(Box::new(plain::Plain {
-            query: Query::new(&pattern, backend, strategy)?,
-            binary: options.binary,
-            style: options.style.clone(),
-        }))
-    } else {
-        input::Search::Rich(Box::new(output::Rich::new(&options)?))
-    };
+    let search = input::Search::compile(&options, backend, strategy)?;
     let walk =
         walk.unwrap_or_else(|| input::schedule(workers, &options.filter, &search, &options.style));
     let job = input::Job {

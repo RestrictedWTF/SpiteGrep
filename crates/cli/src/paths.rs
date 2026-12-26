@@ -35,10 +35,15 @@ pub struct Rules<'a> {
     filter: &'a Filter,
     globs: Override,
     types: Types,
+    skip_stdout: bool,
 }
 
 impl Filter {
     pub fn compile(&self) -> io::Result<Rules<'_>> {
+        self.compile_at(None)
+    }
+
+    pub fn compile_at(&self, base: Option<&Path>) -> io::Result<Rules<'_>> {
         let mut types = TypesBuilder::new();
         if !self.types.is_empty() || !self.definitions.is_empty() {
             types.add_defaults();
@@ -60,7 +65,10 @@ impl Filter {
         let globs = if self.globs.is_empty() {
             Override::empty()
         } else {
-            let mut builder = OverrideBuilder::new(env::current_dir()?);
+            let mut builder = OverrideBuilder::new(match base {
+                Some(p) => p.to_owned(),
+                None => env::current_dir()?,
+            });
             for (g, fold) in &self.globs {
                 builder
                     .case_insensitive(*fold || self.fold_globs)
@@ -70,6 +78,7 @@ impl Filter {
             builder.build().map_err(io::Error::other)?
         };
         Ok(Rules {
+            skip_stdout: base.is_none(),
             filter: self,
             globs,
             types: types.build().map_err(io::Error::other)?,
@@ -97,7 +106,7 @@ impl Rules<'_> {
             .max_filesize(f.max_bytes)
             .overrides(self.globs.clone())
             .types(self.types.clone())
-            .skip_stdout(true);
+            .skip_stdout(self.skip_stdout);
         if dot {
             walker.add_custom_ignore_filename(".rgignore");
         }

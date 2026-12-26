@@ -39,3 +39,18 @@ assert_eq!(revision, 1);
 ```
 
 Supply the exact relative file path and a nonempty sorted batch of nonoverlapping byte ranges in pre-edit coordinates. A successful batch advances one global revision. A stale revision, unknown path or invalid range leaves the snapshot untouched. The revision starts at zero on every open. Use one writer and resynchronize after a restart or an ambiguous failure.
+
+## Search the current filesystem
+
+```no_run
+use spitegrep::PathOptions;
+let mut options = PathOptions::default();
+options.globs.push("*.rs".to_owned());
+options.ignore_case = true;
+options.numbered = true;
+let mut bytes = Vec::new();
+let matched = options.search("src", "todo|fixme", &mut bytes)?;
+# Ok::<(), std::io::Error>(())
+```
+
+Each call searches a regular file or directory and returns whether any line matched. A directory walk reads current ignore files. Globs are relative to the search root. The output writer receives CLI-style records with LF terminators. For per-file counts set `count` to true. Set `workers` to zero for automatic selection or 1–64 for a fixed limit. Use [the disk options](../../docs/crates/cli/src/disk.md) for a fresh read, or keep a Searcher for watched queries.
