@@ -11,3 +11,7 @@ B4 compares auto and forced first-byte search to the same independent oracle on 
 B11 adds forced trigrams and checks that a positive oracle result passes the signature. Sweep offsets across multiple SIMD blocks with invalid bytes, multi-byte literals, repeated matches, long anchors, optional text, misses and an unterminated suffix.
 
 B12 exercises short exact counts over long dense lines and validates the ordinary regex path on wildcard, escaped, anchored and alternate expressions.
+
+## B31
+
+Run the same regex oracle and all available backends on false prefixes followed by true hits, unequal alternatives, equal strings, 2–257 byte branches, escapes, extra or empty branches, wildcards and invalid source bytes. Check streamed chunks as well as contiguous counts and lines.

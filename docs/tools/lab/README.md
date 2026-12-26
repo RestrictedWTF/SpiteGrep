@@ -673,3 +673,29 @@ python tools/lab/b30.py target/b30
 ```
 
 Reproduce the summary from tracked samples with `python tools/lab/b30.py docs/research/b30`.
+
+## B31
+
+Repeat the B30 instructions on this revision using target/b31 for the results and the same B29 inputs. Build the CLI using the B26 native environment and x86-64-v3 flags. Use the original B28 control named spitegrep.exe, B23 reference data, B12 fixtures and Python with assertions enabled. Keep build and verification activity outside timing.
+
+```powershell
+cargo build --locked --release --manifest-path tools/catalog/Cargo.toml --target-dir target/catalog --bins --examples
+cargo build --locked --release -p spitegrep --features native --target-dir target/b23
+python tools/lab/b31.py target/b31 target/catalog/release/catalog.exe target/b28/sdk-test/spitegrep.exe target/b23/release/spitegrep.exe
+python tools/lab/b23diff.py check 28000 target/b23/release/spitegrep.exe B31
+```
+
+To reproduce the tracked summaries run `python tools/lab/b30.py docs/research/b31` and `python tools/lab/b31.py docs/research/b31`.
+
+For a new Windows package, use a clean target/embed directory and run the following from the repository root with the native prerequisites above. Leave the default Cargo target directory in effect for b22build. The laboratory used a separate copy of the embed profile under target/b31 and verified the native binaries against the extracted SDK. The ZIP destination must be new.
+
+```powershell
+Remove-Item Env:CARGO_TARGET_DIR -ErrorAction SilentlyContinue
+./tools/lab/b22build.ps1
+python tools/lab/b31sdk.py target/embed target/b23/release/spitegrep.exe target/catalog/release/catalog.exe target/b31/SpiteGrep-B31-win64.zip
+Expand-Archive target/b31/SpiteGrep-B31-win64.zip target/b31/sdk-test
+python tools/lab/b31fresh.py target/b31/latest target/b31/sdk-test/spitegrep.exe target/b28/sdk-test/spitegrep.exe $bg $rg14 $rg16
+python tools/lab/b28host.py target/b31 $bg $rg14 $rg16 target/embed target/b31/sdk-test/spitegrep.exe
+```
+
+Use the original B28 control and B21 prior executables for exact reproduction. The latest comparison reuses B28's fresh launcher. Recompute the two additional summaries using `python tools/lab/b31fresh.py docs/research/b31/latest` and `python tools/lab/b22.py docs/research/b31/session`.

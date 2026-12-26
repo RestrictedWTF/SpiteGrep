@@ -191,3 +191,28 @@ fn exact_count_long_and_dense() {
         check(p, &data, &[0, 256, 4096]);
     }
 }
+
+#[test]
+fn simple_alternatives_verify_after_false_prefixes() {
+    for n in [2, 3, 8, 32, 33, 256, 257] {
+        let a = "a".repeat(n);
+        let b = "b".repeat(n);
+        let source = format!("aa!bb!{b}\r\naa!bb!{a}\n{a}{b}\naa!bb!\n{a}");
+        check(&format!("{a}|{b}"), source.as_bytes(), &[0, 17, 257]);
+    }
+    for p in [
+        "aa|ba",
+        "aaa|aaa",
+        "aa|ab|bb",
+        "a|bbb",
+        "aa|",
+        "|bb",
+        "aa|b+",
+        r"aa\|bb",
+        "(?i)aa|bb",
+        "aa|b.b",
+        "ab-c|de f",
+    ] {
+        check(p, b"ab-c\nAA\nabbaa\xff\nxaabb\nbxb\naa|bb\nde f", &[0, 6]);
+    }
+}

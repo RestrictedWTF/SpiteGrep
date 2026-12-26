@@ -26,7 +26,15 @@
 | [B21](../research/b21/README.md) | Sample kernel stacks, overlap vector copies with automatic searches and account for discarded writes. |
 | [B22](../research/b22/README.md) | Embed through Rust, static C, DLL and PowerShell. Compare setup, uncached scans, answer reuse and fresh CLI timings. Prototype persistent signatures. |
 | [B23](../research/b23/README.md) | Add one-shot ignore rules, globs, case folding, binary handling and result formatting. Compare outputs and measure the cost. |
-| Next | Test signature generation invalidation, immutable publication and full first-query cost across restarts. Preserve exact matches after missed filesystem events. |
+| [B24](../research/b24/README.md) | Compare parallel ignore-aware traversal strategies. |
+| [B25](../research/b25/README.md) | Accelerate folded literals and matching-line counts. |
+| [B26](../research/b26/README.md) | Expose live path search to embedded hosts. |
+| [B27](../research/b27/README.md) | Compile the PowerShell cmdlet and check fresh reads after edits. |
+| [B28](../research/b28/README.md) | Compare PGO with a conventional release and recheck the SDK. |
+| [B29](../research/b29/README.md) | Validate a saved mapped snapshot and reconcile live sources by exact content. |
+| [B30](../research/b30/README.md) | Build an in-memory line index and test changing queries. |
+| [B31](../research/b31/README.md) | Compile plain alternatives directly and measure delivery through a snapshot session. |
+| Next | Compare persisted line postings with rebuilding them on open. Measure validation, first use and memory. Test a mutable overlay for watched edits, including missed events and replacements. Keep snapshot and live search distinct. |
 | Later | Compare adaptive staging across all nine workloads and measure cache residency and placement across repeated runs. Test longer idle periods and exclusive-writer compatibility. Test dense literals on other machines and measure index break-even on interactive traces. |
 
 B2 adds scan for byte primitives and CPU selection, engine for query planning and verification, and cli for the command. Keep the measurement lab opt-in. Test changes against both B0 patterns and additional inputs with common prefixes, low and high match rates, and varying line lengths before changing the default verifier. Track file and resident results separately. Evaluate syntax and persistent indexing as separate comparisons.
@@ -58,3 +66,7 @@ Validate a mapped generation, benchmark transposed trigram rows and compare exac
 ## B30 · Changing patterns
 
 Index the lines containing each ASCII identifier. Verify substring semantics and ordered full output against a separate byte search. Measure both fixed expressions and 1,024 distinct new patterns per tree. See the [report](../research/b30/README.md).
+
+## B31 · Query construction and session delivery
+
+Measure the cost of compiling two literal alternatives, rerun the same distinct queries and compare ordinary Windows pipes with direct calls. Check fresh CLI launches against the B28 control. See the [report](../research/b31/README.md).

@@ -60,7 +60,7 @@ def launch(exe, case, answer, verify):
     return duration
 
 
-def run(out, programs):
+def run(out, programs, comparisons=None):
     os.environ["BGREP_NO_CACHE"] = "1"
     os.environ.pop("RIPGREP_CONFIG_PATH", None)
     out.mkdir(parents=True, exist_ok=True)
@@ -105,7 +105,7 @@ def run(out, programs):
                 *[round(statistics.median(values[a]) / 1e6, 3) for a in ARMS],
                 flush=True,
             )
-    report(out)
+    report(out, comparisons)
 
 
 def interval(groups, rng):
@@ -117,7 +117,7 @@ def interval(groups, rng):
     return samples[49], samples[1949]
 
 
-def report(out):
+def report(out, comparisons=None):
     groups = {}
     with (out / "fresh.csv").open() as f:
         for row in csv.DictReader(f):
@@ -146,7 +146,11 @@ def report(out):
                     *[statistics.median(g) / 1e6 for g in runs],
                 )
             )
-        for base, other in (("control", "pgo"), ("control", "bgrep"), ("pgo", "bgrep")):
+        for base, other in comparisons or (
+            ("control", "pgo"),
+            ("control", "bgrep"),
+            ("pgo", "bgrep"),
+        ):
             deltas = [
                 [b - a for a, b in zip(x, y, strict=True)]
                 for x, y in zip(groups[case, base], groups[case, other], strict=True)

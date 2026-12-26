@@ -1,0 +1,8 @@
+build,group,cases,differences,reference_unavailable,context_deviations
+B31,line,4000,0,0,0
+B31,unicode,4000,0,0,0
+B31,format,4000,0,0,0
+B31,walk,4000,0,0,0
+B31,binary,4000,0,0,0
+B31,mixed,4000,0,3,25
+B31,arguments,4000,0,0,0

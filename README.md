@@ -6,19 +6,25 @@ An experimental Rust search library and command for LF-delimited files, source t
 
 ## Fresh search on Windows
 
-[13,300 measured launches](docs/research/b28/README.md) on an i7-14650HX. Median / p95 in ms. The first four commands are from the original Blood suite with output directed to NUL. Every command starts a new process. Both programs use warm filesystem data. The regular SpiteGrep build uses no saved index, result cache, training profile, affinity settings or priority boost.
+[4,500 measured launches](docs/research/b31/README.md#packaged-cli-against-bgrep-and-ripgrep) on an i7-14650HX. Median / p95 in ms. The original four commands direct output to NUL. Every command starts a new process with warm filesystem data. Neither SpiteGrep build uses a saved index, answer cache, training profile, affinity settings or priority boost.
 
-| Workload | SpiteGrep | bgrep 0.1.9 | ripgrep 16 |
+| Workload | SpiteGrep B31 | bgrep 0.1.9 | ripgrep 16 |
 |---|---:|---:|---:|
-| 50 MB literal, one worker | 13.72 / 14.72 | 13.99 / 15.12 | 25.81 / 27.16 |
-| 50 MB regex, one worker | 18.76 / 19.71 | 64.37 / 67.10 | 55.09 / 57.09 |
-| 10,000-file count, one worker | 176.91 / 187.07 | 207.57 / 218.26 | 187.37 / 199.02 |
-| 10,000-file count, defaults | 36.92 / 39.34 | 38.37 / 39.96 | 42.59 / 45.13 |
-| CPython C glob, four workers, pipe | 16.91 / 18.62 | 14.16 / 14.76 | 17.21 / 19.16 |
+| 50 MB literal, one worker | 14.32 / 27.14 | 14.47 / 25.95 | 26.54 / 35.47 |
+| 50 MB regex, one worker | 19.29 / 26.04 | 66.33 / 72.44 | 56.13 / 63.98 |
+| 10,000-file count, one worker | 184.89 / 201.89 | 218.19 / 242.39 | 197.72 / 210.13 |
+| 10,000-file count, defaults | 38.58 / 48.07 | 39.31 / 46.57 | 43.88 / 54.33 |
+| CPython C glob, four workers, pipe | 17.02 / 25.83 | 14.41 / 20.28 | 18.09 / 22.63 |
 
-The literal margin is small. SpiteGrep won 530 of 800 paired rounds. bgrep won all 160 C glob rounds and had a lower median on an absent folded literal. The [all-pipe comparison](docs/research/b25/README.md) also favored bgrep on literal and folder p95. The [reproduction guide](docs/tools/lab/README.md#b28) includes the stock rg14 and rg16 packages and a separate profile-guided experiment.
+SpiteGrep won 125 of 240 literal rounds against bgrep. The paired interval includes zero. bgrep led at p95 on the literal and default tree, and at median on the C glob and absent folded literal. The earlier B28 binary had a lower literal median and p95 in this run. See the [13,300-launch B28 study](docs/research/b28/README.md) and the [reproduction guide](docs/tools/lab/README.md#b31).
+
+## Indexed snapshots
+
+The [B31 experiment](docs/research/b31/README.md) returned full lines for 1,024 changing queries per tree at **55.1 µs p99 on CPython** and **70.6 µs p99 on Blood** in Rust. Most results were small. One quarter of patterns were misses. The larger 5,062-line CPython pair took 114.3 µs median and 280.9 µs p99. The [optional catalog](tools/catalog/README.md) builds an index in memory over a saved copy of the source. It pays 0.52–1.63 s for construction on these trees and caches no answers. The regular CLI and SDK operate independently. The B31 CLI recheck had slower p95 on five of seven workloads against the B28 control.
 
 ## In-process search
+
+The [B31 SDK](docs/research/b31/README.md#retained-sdk) took **2.23 ms median** to search a resident CPython tree and return all 5,062 lines through the DLL with answer caching disabled. With an unchanged cached answer, PowerShell copied 685,482 bytes into a reusable array in **64.2 µs median and 96.5 µs p95**. The module ran without a child process.
 
 [B27](docs/research/b27/README.md) compiles `Invoke-SpiteGrep` into the [PowerShell module](tools/pwsh/README.md). A fresh 4 KiB count in an existing shell took **72.3 µs median and 168.5 µs p95**, with an edit before every twentieth call. Direct calls to the managed method took **43.0 µs median and 99.5 µs p95**.
 

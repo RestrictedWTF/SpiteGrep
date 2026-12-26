@@ -1,11 +1,11 @@
-param([string]$Root,[string]$Oracle,[long]$MatchesExpected,[int]$Lines,[long]$Budget,[int]$Direct)
+param([string]$Root,[string]$Oracle,[long]$MatchesExpected,[int]$Lines,[long]$Budget,[int]$Direct,[string]$Module = "$PSScriptRoot/../../target/embed/SpiteGrep")
 $ErrorActionPreference = 'Stop'
 $expected = [IO.File]::ReadAllBytes($Oracle)
 $pattern = 'PyErr_SetString|PyErr_Format'
 ${buffer} = [byte[]]::new($expected.Length)
 $times = [long[]]::new(35)
 $clock = [Diagnostics.Stopwatch]::StartNew()
-Import-Module "$PSScriptRoot/../../target/embed/SpiteGrep" -ErrorAction Stop
+Import-Module $Module -ErrorAction Stop
 $times[0] = $clock.ElapsedTicks
 $clock.Restart()
 $session = Open-SpiteGrep $Root -CacheBytes $Budget

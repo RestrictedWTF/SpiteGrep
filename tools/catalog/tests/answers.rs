@@ -260,3 +260,37 @@ fn dense_union_boundaries_and_foreign_view() {
         &[doc(0, b"aaa")],
     );
 }
+
+#[test]
+fn repeated_requests_are_framed_and_independent() {
+    use std::{
+        io::Write,
+        process::{Command, Stdio},
+    };
+    let f = Fixture::new("pipe");
+    let path = f.0.join("snapshot");
+    create(&path, vec![doc(1, b"Foo\xff\0\r\nbar\nFoo bar\n")], 10).unwrap();
+    for mode in ["rows", "words"] {
+        let mut child = Command::new(env!("CARGO_BIN_EXE_catalog"))
+            .arg("snapshot-session")
+            .arg(&path)
+            .arg(mode)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .spawn()
+            .unwrap();
+        child.stdin.take().unwrap().write_all(
+            b"count\tFoo\nlines\tFoo|bar\r\ncount\tNone\nbad\nlines\t(\ncount\t(?i)FOO\nlines\tbar$\nquit\ncount\tFoo\n"
+        ).unwrap();
+        let output = child.wait_with_output().unwrap();
+        assert!(output.status.success());
+        let body = b"files/000001.rs:Foo\xff\0\r\nfiles/000001.rs:bar\nfiles/000001.rs:Foo bar\n";
+        let mut expected = format!("ready\n2\t0\n3\t{}\n", body.len()).into_bytes();
+        expected.extend_from_slice(body);
+        expected.extend_from_slice(b"0\t0\nerror\trequest\nerror\tpattern\n2\t0\n");
+        let tail = b"files/000001.rs:bar\nfiles/000001.rs:Foo bar\n";
+        expected.extend_from_slice(format!("2\t{}\n", tail.len()).as_bytes());
+        expected.extend_from_slice(tail);
+        assert_eq!(output.stdout, expected);
+    }
+}

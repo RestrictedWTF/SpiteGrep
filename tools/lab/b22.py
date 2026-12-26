@@ -77,22 +77,26 @@ def report(out):
     write(out / "summary.csv", "arm work cache stage n median_us p95_us", rows)
 
 
-def run(cli):
+def run(cli, host=HOST):
+    hosts = {
+        key: host / path.relative_to(HOST) if path.is_relative_to(HOST) else path
+        for key, path in ARMS.items()
+    }
     os.environ["BGREP_NO_CACHE"] = "1"
     os.environ.pop("RIPGREP_CONFIG_PATH", None)
     expected = reference()
     programs = {
-        **ARMS,
+        **hosts,
         **cli,
-        "module": HOST / "SpiteGrep/SpiteGrep.psm1",
-        "wrapper": HOST / "SpiteGrep/SpiteGrep.Binding.dll",
-        "library": HOST / "spitegrep_native.dll",
-        "archive": HOST / "spitegrep_native.lib",
+        "module": host / "SpiteGrep/SpiteGrep.psm1",
+        "wrapper": host / "SpiteGrep/SpiteGrep.Binding.dll",
+        "library": host / "spitegrep_native.dll",
+        "archive": host / "spitegrep_native.lib",
         "oracle": ORACLE,
     }
     assert (
         programs["library"].read_bytes()
-        == (HOST / "SpiteGrep/spitegrep_native.dll").read_bytes()
+        == (host / "SpiteGrep/spitegrep_native.dll").read_bytes()
     )
     hashes = {
         a: hashlib.sha256(p.read_bytes()).hexdigest() for a, p in programs.items()
@@ -133,11 +137,11 @@ def run(cli):
                     if i >= 0:
                         rows.append((arm, label, "none", "cli", run, i, elapsed))
             for cache in (0, 16777216)[::direction]:
-                for arm in list(ARMS)[::direction]:
+                for arm in list(hosts)[::direction]:
                     if arm == "reuse" and not mode:
                         continue
                     shell = arm in ("method", "function", "reuse")
-                    cmd = [ARMS[arm]]
+                    cmd = [hosts[arm]]
                     if shell:
                         cmd.extend(
                             [
@@ -150,6 +154,7 @@ def run(cli):
                     cmd.extend([str(TREE), str(ORACLE), "5062", str(mode), str(cache)])
                     if shell:
                         cmd.append(str(2 if arm == "reuse" else int(arm == "method")))
+                        cmd.append(str((host / "SpiteGrep").resolve()))
                     ns = list(map(int, sp.check_output(cmd, timeout=45).splitlines()))
                     stages = (
                         (["import"] if shell else [])

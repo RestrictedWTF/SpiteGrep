@@ -63,6 +63,18 @@ impl Query {
                 strategy,
             });
         }
+        if strategy == Strategy::Auto
+            && let Some(plan) = Plan::simple_pair(pattern)
+        {
+            return Ok(Self {
+                regex: None,
+                folded: None,
+                plan: Some(plan),
+                required: None,
+                backend,
+                strategy,
+            });
+        }
         let regex = Some(Regex::new(pattern)?);
         let folded = if strategy == Strategy::Auto && matches!(backend, Backend::Archmage(_)) {
             pattern
@@ -102,7 +114,7 @@ impl Query {
     fn verifier(&self) -> &Regex {
         self.regex
             .as_ref()
-            .expect("only exact literals omit the verifier")
+            .expect("only exact literals or pairs omit the verifier")
     }
 
     pub fn kind(&self) -> &'static str {
@@ -357,11 +369,10 @@ impl Query {
                         match &plan.check {
                             Check::Literals(a, b) => {
                                 let tail = &line[hit..];
-                                if tail.starts_with(a) || tail.starts_with(b) {
-                                    true
-                                } else {
-                                    self.verifier().is_match(line)
-                                }
+                                tail.starts_with(a)
+                                    || tail.starts_with(b)
+                                    || memchr::memmem::find(tail, a).is_some()
+                                    || memchr::memmem::find(tail, b).is_some()
                             }
                             Check::Ordered(order) if line.is_ascii() => order.matches(line, hit),
                             Check::Ordered(_) => self.verifier().is_match(line),

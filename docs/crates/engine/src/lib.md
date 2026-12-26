@@ -21,3 +21,7 @@ Automatic plain literals accept lengths 1–256. Exact counts choose the [short 
 ## B29
 
 Export [Requirement](index.md#b29) for use by separate candidate filters. Existing automatic search and explicit strategy selection continue to verify matching lines.
+
+## B31
+
+Automatic [simple pairs](plan.md#b31) omit the regex. SIMD probes of short pairs already check every candidate. The general pair path still checks the remainder of a line if its first candidate has the right prefix but the wrong suffix. Verify the two complete byte strings there. Explicit filtered mode continues to use the regex. Nonmatching prefixes must never skip a later hit.

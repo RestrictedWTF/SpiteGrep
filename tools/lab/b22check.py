@@ -10,7 +10,9 @@ import b12
 import b22
 
 
-def shell():
+def shell(module=None):
+    if module is None:
+        module = b22.HOST / "SpiteGrep"
     kernel = ct.WinDLL("kernel32", use_last_error=True)
     kernel.CreateJobObjectW.restype = ct.c_void_p
     job = ct.c_void_p(kernel.CreateJobObjectW(None, None))
@@ -22,8 +24,9 @@ def shell():
                 "-NoProfile",
                 "-NonInteractive",
                 "-Command",
-                "$ErrorActionPreference='Stop'; [void][Console]::ReadLine(); & ./tools/pwsh/test.ps1",
+                "$ErrorActionPreference='Stop'; [void][Console]::ReadLine(); & ./tools/pwsh/test.ps1 $env:SG_TEST_MODULE",
             ],
+            env={**os.environ, "SG_TEST_MODULE": str(module.resolve())},
             stdin=sp.PIPE,
             stdout=sp.PIPE,
         ) as proc:

@@ -150,6 +150,25 @@ pub(crate) struct Plan {
     pub(crate) check: Check,
 }
 
+impl Plan {
+    fn pair(a: &[u8], b: &[u8]) -> Self {
+        Self {
+            key: [a[0], a[1], b[0], b[1]],
+            check: Check::Literals(a.to_vec(), b.to_vec()),
+        }
+    }
+
+    pub(crate) fn simple_pair(pattern: &str) -> Option<Self> {
+        let (a, b) = pattern.split_once('|')?;
+        let plain = |s: &str| {
+            (2..=256).contains(&s.len())
+                && s.bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b' ' | b'-'))
+        };
+        (plain(a) && plain(b)).then(|| Self::pair(a.as_bytes(), b.as_bytes()))
+    }
+}
+
 pub(crate) fn compile(pattern: &str) -> Option<Plan> {
     let hir = regex_syntax::parse(pattern).ok()?;
     if let HirKind::Alternation(v) = hir.kind()
@@ -160,10 +179,7 @@ pub(crate) fn compile(pattern: &str) -> Option<Plan> {
         && !a.0.contains(&10)
         && !b.0.contains(&10)
     {
-        return Some(Plan {
-            key: [a.0[0], a.0[1], b.0[0], b.0[1]],
-            check: Check::Literals(a.0.to_vec(), b.0.to_vec()),
-        });
+        return Some(Plan::pair(&a.0, &b.0));
     }
     let HirKind::Concat(parts) = hir.kind() else {
         return None;

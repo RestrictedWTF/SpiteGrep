@@ -195,3 +195,9 @@
 ## B30
 
 - [Decision](decisions/0030-words.md), [exact literals](crates/engine/src/index.md#b30), [identifier index](tools/catalog/src/words.md), [tests](tools/catalog/tests/answers.md), [trials](tools/catalog/examples/terms.md), [analysis](tools/lab/b30.md), [commands](tools/lab/README.md#b30) and [results](research/b30/README.md)
+
+## B31
+
+- [Decision](decisions/0031-pairs.md), [planner](crates/engine/src/plan.md#b31), [matcher](crates/engine/src/lib.md#b31), [parity](crates/engine/tests/parity.md#b31), [protocol](tools/catalog/src/main.md#b31), [host tests](tools/catalog/tests/answers.md#b31), [driver](tools/lab/b31.md), [commands](tools/lab/README.md#b31) and [results](research/b31/README.md)
+
+- [Packaging](tools/lab/b31sdk.md), [fresh comparison](tools/lab/b31fresh.md), [paired runner](tools/lab/b28.md#b31), [retained comparison](tools/lab/b28host.md#b31), [host paths](tools/lab/b22.md#b31) and [process accounting](tools/lab/b22check.md#b31)
