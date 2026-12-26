@@ -1,8 +1,14 @@
+mod live;
+pub use live::{Batch, Refresh, Watched};
+mod patch;
+mod postings;
+mod tracked;
 mod words;
 use engine::{Query, Requirement};
 use memmap2::Mmap;
 use rkyv::{Archive, Serialize, rancor::Error};
 use std::{
+    borrow::Cow,
     fs::File,
     io::{self, Write},
     os::windows::fs::OpenOptionsExt,
@@ -130,18 +136,21 @@ impl Mapping {
         {
             return Err(invalid());
         }
-        Ok(Catalog { store })
+        Ok(Catalog {
+            store,
+            digest: sum.try_into().map_err(|_| invalid())?,
+        })
     }
 }
 
 pub struct Catalog<'a> {
+    digest: [u8; 16],
     store: &'a ArchivedStore,
 }
 
-#[derive(Clone, Copy)]
 struct Item<'a> {
-    name: &'a str,
-    data: &'a [u8],
+    name: Cow<'a, str>,
+    data: Cow<'a, [u8]>,
 }
 
 pub struct View<'a> {
@@ -149,6 +158,7 @@ pub struct View<'a> {
     docs: Vec<Item<'a>>,
     ranks: Vec<usize>,
     extra: Vec<usize>,
+    patches: Vec<patch::Patch>,
 }
 
 impl<'a> Catalog<'a> {
@@ -160,12 +170,13 @@ impl<'a> Catalog<'a> {
                 .docs
                 .iter()
                 .map(|d| Item {
-                    name: &d.name,
-                    data: &d.data,
+                    name: Cow::Borrowed(&d.name),
+                    data: Cow::Borrowed(&d.data),
                 })
                 .collect(),
             ranks: vec![],
             extra: vec![],
+            patches: vec![],
         }
     }
     pub fn reconcile<'s>(&'s self, live: &'s [Document]) -> io::Result<View<'s>> {
@@ -188,12 +199,20 @@ impl<'a> Catalog<'a> {
                 extra.push(rank);
             }
             docs.push(Item {
-                name: &d.name,
-                data: &d.data,
+                name: Cow::Borrowed(&d.name),
+                data: Cow::Borrowed(&d.data),
             });
         }
         Ok(View {
             store: self.store,
+            patches: extra
+                .iter()
+                .map(|&file| patch::Patch {
+                    file,
+                    start: 0,
+                    end: docs[file].data.len(),
+                })
+                .collect(),
             docs,
             ranks,
             extra,
@@ -255,12 +274,13 @@ impl View<'_> {
         if !self.extra.is_empty() {
             ids.extend_from_slice(&self.extra);
             ids.sort_unstable();
+            ids.dedup();
         }
     }
     pub fn count(&self, query: &Query, ids: &mut Vec<usize>) -> io::Result<u64> {
         self.candidates(query, ids);
         ids.iter()
-            .try_fold(0u64, |n, &id| Ok(n + query.count(self.docs[id].data)?))
+            .try_fold(0u64, |n, &id| Ok(n + query.count(&self.docs[id].data)?))
     }
     pub fn lines(
         &self,
@@ -271,8 +291,8 @@ impl View<'_> {
         self.candidates(query, ids);
         let mut n = 0;
         for &id in ids.iter() {
-            let doc = self.docs[id];
-            n += query.search(doc.data, |line| {
+            let doc = &self.docs[id];
+            n += query.search(&doc.data, |line| {
                 out.write_all(doc.name.as_bytes())?;
                 out.write_all(b":")?;
                 out.write_all(line)?;

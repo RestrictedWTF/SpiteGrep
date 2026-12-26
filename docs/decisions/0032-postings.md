@@ -1,0 +1,19 @@
+# 0032 · Persist occurrence tables beside the source archive
+
+## Decision
+
+Keep the B29 source archive readable on its own. Store suffix keys, terms, line coordinates and posting lists in a second immutable mapping. Bind it to the archive payload digest. Open both with read-only sharing and check their structure before borrowing the tables. Retain temporary hit lists and bitmaps on the heap. See the [layout](../tools/catalog/src/postings.md).
+
+A reader can choose a stable [snapshot](../tools/catalog/src/main.md) or [watch a directory](../tools/catalog/src/live.md). Live startup queues directory change requests before the initial reconciliation. Exact bytes catch even same-size replacements with unchanged timestamps. Factor the Windows request and relative-open code into [spitegrep-watch](../crates/watch/src/lib.md) so both the CLI and catalog use it.
+
+## Tradeoffs
+
+Persisting the tables uses more disk space and requires a one-time build. Reopening still pays for mapping, validation, scratch storage and the first access to source bytes. Read-only mappings and checksums assume a trusted local writer. Verifying every posting against every source line would recreate much of the construction work.
+
+Allow saved occurrences to contribute only outside changed line ranges. Compare bytes against the saved generation so the overlay still works after skipped intermediate revisions. A broad rewrite can require a whole-file search. Reconcile the tree on membership changes and notification loss. Keep writes and deletions out of the immutable pair. Rebuild offline when the overlay grows too large.
+
+Allow callers to register a bounded working set explicitly in the pipe host. Each registration trades memory for reuse and holds the rendered answer. Unregistered queries still search the current view. Measure copied bytes, notification processing, first open and end-to-end pipe timings separately. Keep shared file handles optional because Windows sharing rules affect other programs. See the [results](../research/b32/README.md).
+
+## Independent delivery
+
+Reuse the existing versioned IPC line protocol. Keep the initial query result private to each process, send replacements relative to a confirmed version and have the client finish a separate vector on every call. Space file keys by 64 so a page holds at most 16 ranks. Make overlap an explicit [negotiated option](../crates/ipc/src/mailbox.md#b32) to preserve the original adaptive and burst behaviors. The bounded adaptive wait trades CPU time during bursts for fewer scheduler transitions. It ends when there is no further work.

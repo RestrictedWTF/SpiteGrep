@@ -33,3 +33,7 @@ After publishing, a burst client can issue cache hints while the answer is pendi
 On a directory wake, the burst server attempts `SLEEP → IDLE` before invoking the idle callback. If that fails, the client has already published a request or closed the channel and owes a signal. Consume that auto-reset signal before reading the state. On success, a client that observes `IDLE` publishes directly. An acquire load lets the callback end optional preparation early.
 
 After the callback, use the same compare-exchange as other polling paths to restore `SLEEP` or accept a racing request. A real collection allows the existing 300 µs poll budget. A refill or callback failure uses zero. Failure also disables the extra events for that connection. Closing remains terminal. The client and reply protocol are unchanged.
+
+## B32
+
+Negotiate overlap-v1 to combine the existing 600 µs adaptive wait for a follow-up request with burst staging and the bounded notification wake path. After the window, use the event wait. This option spends CPU time during a burst. The existing burst-v1 mode still parks immediately after a reply. Neither mode sets scheduler policy.

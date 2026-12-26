@@ -1,0 +1,17 @@
+# Full replies following real saves
+
+[Source](../../../../tools/catalog/examples/edits.rs) · [Reproduction](../../lab/README.md#b32)
+
+Run against disposable copies of the [B10 fixtures](../../lab/b10.md). The program reads the B21 order for each tree, uses two seeds and drops twelve warmups per seed and case from the analysis. Hot edits alternate one file. Mixed and resize edits rotate four files. Resize also appends one to four LF bytes. The tool checks path components, the starting files, each state transition and every input length. It resets the original files between cases and on ordinary exit. Never supply a user checkout as the fixture.
+
+Use three previously compiled queries. Direct runs a new lookup per request. Tracked registers the three results. Retained also keeps shared file handles. Pipe launches the sibling catalog executable once and sends the same patterns to a watched process with retained handles. No request supplies a changed path. The client uses a cleared output vector with recycled capacity.
+
+After any requested sleep and a real write, start timing at return from the close. Embedded calls poll notifications, refresh and then materialize all output bytes. Record the refresh boundary, require an advanced revision and reject a rewalk. Pipe time includes the request write, header decoding, resize and last byte read. That protocol exposes neither internal phases nor the revision. For both paths compare the complete answer against the earlier byte fixtures after trimming their tree prefix and stably sorting by relative path. Reject stale counts and byte mismatches. The harness reports elapsed time per save. It does not measure how long a sleeping service alone takes to wake.
+
+The optional stream arm uses the same tracked queries and handle policy as retained and selects the IPC streaming copy kernel. In a separate phases build the embedded replay records wall times for the save, directory drain, file load, actual read loop and tracked output copy. Sample CPU numbers just before the write and after the full answer. Those endpoints cannot reveal every migration. The timer includes the profiling calls. No timing or CPU sampling is added to the ordinary library build.
+
+Shared launches a separate watched catalog server with retained handles and a burst mailbox. Keep one client result per pattern. When sleeping between saves, check the server's advertised wait state before writing. Time from close through stage_copy and finish, including all work required to complete the destination vector. The server receives the pattern and base version only. The byte oracle applies to all transfers, including zero-length replies.
+
+Adaptive uses the existing 600 µs request wait without speculative copies. Overlap combines that request wait with burst staging. In all three shared modes log payload length including record headers, bytes staged during this request and staged bytes retained in the final answer. A reset performed after the last measurement cannot overwrite the measured reply dimensions.
+
+The strict arm uses the same independent overlap channel as overlap but omits retain when launching the server. Both modes use the same comparison, input files and client-side staging.

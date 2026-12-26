@@ -6,7 +6,13 @@ version = "0.1.0"
 edition = "2024"
 publish = false
 
+[features]
+phases = []
+
 [dependencies]
+spitegrep-watch = { path = "../../crates/watch" }
+ipc = { path = "../../crates/ipc" }
+bytemuck = { version = "=1.25.2", features = ["derive"] }
 engine = { path = "../../crates/engine" }
 scan = { path = "../../crates/scan" }
 memchr = "=2.8.4"

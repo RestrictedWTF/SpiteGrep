@@ -10,4 +10,8 @@ Probe up to three windows of a literal, use the narrowest sorted key range, then
 
 When emitting, prefetch the line descriptor 56 hits ahead and the mapped source 20 ahead. Both prefetch intrinsics receive pointers to live, bounds-checked memory. A second source address must still be inside the document. No result depends on prefetch completion. Only emit archived lines if their current rank is valid. Merge any changed or added files by rank via direct search. An unrelated mapping, unsupported literal or general expression delegates to the view's verified search.
 
-Allocation bytes are the sum of retained vector capacities including the nested line lists. They exclude archive pages, allocator metadata, temporary construction data, the caller's output buffer and growth in later scratch space.
+In B30 and B31, allocation bytes summed the retained vector capacities including the nested line lists. They exclude archive pages, allocator metadata, temporary construction data, the caller's output buffer and growth in later scratch space.
+
+## B32
+
+Replace the nested per-term lists with a single posting array and checked descriptors. Owned construction and [mapped lookup](postings.md) use the same search code. A term refers to a span in its first source file. All returned records are verified by either an exact occurrence proof or a direct search. Mapped arrays are excluded from heap capacity accounting. Reconcile [changed ranges](patch.md) before emitting or counting archived hits.

@@ -43,6 +43,7 @@ pub(super) struct Mailbox {
     events: Option<Pair>,
     adaptive: bool,
     burst: bool,
+    linger: bool,
 }
 
 fn parked(state: &AtomicU64, micros: u64) -> io::Result<bool> {
@@ -78,8 +79,9 @@ impl Mailbox {
         Ok(Self {
             mapping,
             events,
-            adaptive: matches!(transport, "adaptive-v1" | "burst-v1"),
-            burst: transport == "burst-v1",
+            adaptive: matches!(transport, "adaptive-v1" | "burst-v1" | "overlap-v1"),
+            burst: matches!(transport, "burst-v1" | "overlap-v1"),
+            linger: matches!(transport, "adaptive-v1" | "overlap-v1"),
         })
     }
     fn control(&self) -> &Control {
@@ -147,11 +149,7 @@ impl Mailbox {
     ) -> io::Result<bool> {
         let request = &self.control().request;
         let asleep = if let Some(pair) = &self.events {
-            if parked(
-                &request.state,
-                if self.adaptive && !self.burst { 600 } else { 0 },
-            )? || !self.adaptive
-            {
+            if parked(&request.state, if self.linger { 600 } else { 0 })? || !self.adaptive {
                 while pair.wait_io(pipe.get_ref(), event)? {
                     let polling = self.burst
                         && request

@@ -34,7 +34,8 @@
 | [B29](../research/b29/README.md) | Validate a saved mapped snapshot and reconcile live sources by exact content. |
 | [B30](../research/b30/README.md) | Build an in-memory line index and test changing queries. |
 | [B31](../research/b31/README.md) | Compile plain alternatives directly and measure delivery through a snapshot session. |
-| Next | Compare persisted line postings with rebuilding them on open. Measure validation, first use and memory. Test a mutable overlay for watched edits, including missed events and replacements. Keep snapshot and live search distinct. |
+| [B32](../research/b32/README.md) | Persist line occurrences, measure validated reopen and handle notified edits in a live overlay. |
+| Next | Measure the remaining variance in post-idle file reads and client copies. Bound the cost of structural changes, validate a compacted generation and measure steady CPU cost alongside latency. |
 | Later | Compare adaptive staging across all nine workloads and measure cache residency and placement across repeated runs. Test longer idle periods and exclusive-writer compatibility. Test dense literals on other machines and measure index break-even on interactive traces. |
 
 B2 adds scan for byte primitives and CPU selection, engine for query planning and verification, and cli for the command. Keep the measurement lab opt-in. Test changes against both B0 patterns and additional inputs with common prefixes, low and high match rates, and varying line lengths before changing the default verifier. Track file and resident results separately. Evaluate syntax and persistent indexing as separate comparisons.
@@ -70,3 +71,7 @@ Index the lines containing each ASCII identifier. Verify substring semantics and
 ## B31 · Query construction and session delivery
 
 Measure the cost of compiling two literal alternatives, rerun the same distinct queries and compare ordinary Windows pipes with direct calls. Check fresh CLI launches against the B28 control. See the [report](../research/b31/README.md).
+
+## B32 · Saved occurrence tables and watched edits
+
+Open validated arrays directly, reconcile edits made offline and consume filesystem events on demand. Measure reconstruction, uncached lookup and explicitly tracked results separately. See the [decision](../decisions/0032-postings.md) and [report](../research/b32/README.md).

@@ -149,8 +149,16 @@ fn main() -> io::Result<()> {
     let catalog = map.validate()?;
     assert_eq!(catalog.reconcile(&docs)?.unindexed(), 0);
     let snapshot = catalog.snapshot();
+    let saved = args
+        .get(6)
+        .map(|p| Mapping::open(Path::new(p)))
+        .transpose()?;
     let begin = Instant::now();
-    let index = catalog.words()?;
+    let index = if let Some(file) = &saved {
+        file.postings(&catalog)?
+    } else {
+        catalog.words()?
+    };
     let elapsed = begin.elapsed().as_nanos();
     let facts = format!(
         "terms,allocation_bytes,build_ns,distinct,query_digest\n{},{},{elapsed},{},{digest:032x}\n",

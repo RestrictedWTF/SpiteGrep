@@ -1,0 +1,7 @@
+tree,arm,ready_ms,reply_ms,total_ms
+cpython,rebuilt,567.812,0.66715,568.4546
+cpython,mapped,69.2725,0.66235,70.11705
+cpython,watched,175.6772,0.6483,176.29885
+blood,rebuilt,1746.51335,0.6879,1747.22395
+blood,mapped,168.7134,0.6589,169.33775
+blood,watched,430.56825,0.62795,431.34385

@@ -294,3 +294,393 @@ fn repeated_requests_are_framed_and_independent() {
         assert_eq!(output.stdout, expected);
     }
 }
+
+#[test]
+fn posting_generations_and_corruption() {
+    use xxhash_rust::xxh3::xxh3_128;
+    let f = Fixture::new("tables");
+    let source = f.0.join("source");
+    let posts = f.0.join("postings");
+    let other = f.0.join("other");
+    let make = || {
+        vec![
+            doc(1, b"abc abc\n\0\xff\nabc\nabcdeZ\n"),
+            doc(3, b"foo abc\nabc"),
+            doc(9, b"abcdeY"),
+        ]
+    };
+    create(&source, make(), 10).unwrap();
+    create(&other, vec![doc(0, b"abc")], 10).unwrap();
+    let file = Mapping::open(&source).unwrap();
+    let catalog = file.validate().unwrap();
+    let built = catalog.words().unwrap();
+    built.save(&posts).unwrap();
+    assert!(built.save(&posts).is_err());
+    let raw = fs::read(&posts).unwrap();
+    {
+        let map = Mapping::open(&posts).unwrap();
+        assert!(map.validate().is_err());
+        let m = Mapping::open(&other).unwrap();
+        assert!(map.postings(&m.validate().unwrap()).is_err());
+        assert!(file.postings(&catalog).is_err());
+        let mut index = map.postings(&catalog).unwrap();
+        assert!(index.allocated_bytes() < built.allocated_bytes());
+        assert_eq!(index.term_count(), built.term_count());
+        check(&mut index, &catalog.snapshot(), &make());
+        let revision = vec![doc(1, b"bar Foo"), doc(2, b"ABC\nabcdeY")];
+        check(
+            &mut index,
+            &catalog.reconcile(&revision).unwrap(),
+            &revision,
+        );
+        assert!(fs::OpenOptions::new().write(true).open(&posts).is_err());
+    }
+    for n in [0, 8, 17, 55, 56, 72, raw.len() - 1] {
+        fs::write(&posts, &raw[..n]).unwrap();
+        if let Ok(map) = Mapping::open(&posts) {
+            assert!(map.postings(&catalog).is_err());
+        }
+    }
+    let mut corrupt = raw.clone();
+    corrupt[50] ^= 1;
+    fs::write(&posts, &corrupt).unwrap();
+    assert!(Mapping::open(&posts).unwrap().postings(&catalog).is_err());
+    let keys = u64::from_le_bytes(raw[24..32].try_into().unwrap()) as usize;
+    let terms = u64::from_le_bytes(raw[32..40].try_into().unwrap()) as usize;
+    let start = 56 + keys * 8;
+    for pos in [
+        0,
+        8,
+        24,
+        32,
+        40,
+        48,
+        56,
+        start,
+        start + 4,
+        start + 12,
+        start + 16,
+        start + terms * 20,
+        raw.len() - 20,
+    ] {
+        let mut bad = raw[..raw.len() - 16].to_vec();
+        bad[pos..pos + 4].fill(255);
+        bad.extend_from_slice(&xxh3_128(&bad).to_le_bytes());
+        fs::write(&posts, &bad).unwrap();
+        assert!(
+            Mapping::open(&posts).unwrap().postings(&catalog).is_err(),
+            "{pos}"
+        );
+    }
+}
+
+fn verify_live(live: &mut catalog::Watched, root: &std::path::Path, patterns: &[&str]) {
+    let docs = catalog::read(root).unwrap();
+    let mut out = vec![];
+    for (id, p) in patterns.iter().enumerate() {
+        let q = Query::new(p, Backend::default(), Strategy::Auto).unwrap();
+        let slow = Query::new(p, Backend::Scalar, Strategy::Reference).unwrap();
+        let mut expect = vec![];
+        let mut count = 0;
+        for doc in &docs {
+            count += slow
+                .search(&doc.data, |line| {
+                    expect.extend_from_slice(doc.name.as_bytes());
+                    expect.push(b':');
+                    expect.extend_from_slice(line);
+                    expect.push(10);
+                    Ok(())
+                })
+                .unwrap();
+        }
+        assert_eq!(
+            live.tracked(id, Some(&mut out)).unwrap(),
+            count,
+            "tracked {p}"
+        );
+        assert!(out == expect, "tracked {p}");
+        assert_eq!(live.tracked(id, None).unwrap(), count);
+        assert_eq!(
+            live.lines_into(&q, &mut out).unwrap(),
+            count,
+            "uncached {p}"
+        );
+        assert!(out == expect, "uncached {p}");
+        assert_eq!(live.count(&q).unwrap(), count);
+    }
+}
+
+#[test]
+fn watched_overlay_and_tracked_output() {
+    let f = Fixture::new("live");
+    let root = f.0.join("src");
+    let sub = root.join("nested");
+    fs::create_dir_all(&sub).unwrap();
+    let file = sub.join("é");
+    let mut base = b"a\n\nFoo bar\nabcdeZ\n\xff\0\r\n".repeat(900);
+    base.extend_from_slice(&[b'a'; 8193]);
+    base.extend_from_slice(b"bar");
+    fs::write(&file, &base).unwrap();
+    fs::write(root.join("z"), b"bar\nFoo").unwrap();
+    let source = f.0.join("source");
+    let posts = f.0.join("post");
+    create(&source, catalog::read(&root).unwrap(), 10).unwrap();
+    let map = Mapping::open(&source).unwrap();
+    let catalog = map.validate().unwrap();
+    catalog.words().unwrap().save(&posts).unwrap();
+    let table = Mapping::open(&posts).unwrap();
+    let pats = [
+        "Foo",
+        "Foo|bar",
+        "abcdeZ",
+        "(?i)foo",
+        "(?-u)\\xFF",
+        "^$",
+        "a",
+        "a.*bar",
+        "AddedSymbol",
+        "bar$",
+        "aaab",
+    ];
+    let mut live = table.postings(&catalog).unwrap().watch(&root).unwrap();
+    for (id, p) in pats.iter().enumerate() {
+        assert_eq!(live.track(p).unwrap(), id);
+    }
+    assert!(live.track("[").is_err());
+    assert!(live.tracked(100, None).is_err());
+    for retain in [false, true] {
+        live.retain_handles(retain);
+        live.stream_copies(retain);
+        for i in [0, 1, 4095, 4096, 4097, 8123, 16384, base.len() - 23] {
+            let mut data = base.clone();
+            data[i..i + 13].copy_from_slice(b"AddedSymbol\n\n");
+            fs::write(&file, &data).unwrap();
+            let r = live.refresh().unwrap();
+            assert!(r.changed == 1 && !r.rescanned);
+            verify_live(&mut live, &root, &pats);
+        }
+        for n in [0, 1, 4096, 4097, 16000, base.len() - 1, base.len()] {
+            fs::write(&file, &base[..n]).unwrap();
+            verify_live(&mut live, &root, &pats);
+        }
+        fs::write(&file, b"Foo\nFoo\n").unwrap();
+        live.refresh().unwrap();
+        fs::write(&file, b"new\nbar\n").unwrap();
+        fs::write(root.join("z"), b"AddedSymbol").unwrap();
+        verify_live(&mut live, &root, &pats);
+        fs::write(root.join("tmp"), &base).unwrap();
+        fs::rename(root.join("tmp"), &file).unwrap();
+        let r = live.refresh().unwrap();
+        assert!(r.changed == 1 && !r.rescanned, "{r:?}");
+        fs::write(&file, &base).unwrap();
+        let r = live.refresh().unwrap();
+        assert!(r.changed == 0 && !r.rescanned);
+        verify_live(&mut live, &root, &pats);
+        fs::write(root.join("a"), b"Foo\nAddedSymbol").unwrap();
+        fs::remove_file(root.join("z")).unwrap();
+        verify_live(&mut live, &root, &pats);
+        fs::rename(&sub, root.join("moved")).unwrap();
+        verify_live(&mut live, &root, &pats);
+        fs::remove_file(root.join("a")).unwrap();
+        fs::rename(root.join("moved"), &sub).unwrap();
+        fs::write(root.join("z"), b"bar\nFoo").unwrap();
+        live.resync().unwrap();
+        verify_live(&mut live, &root, &pats);
+        assert_eq!(live.unindexed(), 0);
+    }
+    drop(live);
+    let stamp = fs::metadata(&file).unwrap().modified().unwrap();
+    let mut altered = base.clone();
+    altered[..3].copy_from_slice(b"Foo");
+    fs::write(&file, altered).unwrap();
+    fs::File::options()
+        .write(true)
+        .open(&file)
+        .unwrap()
+        .set_modified(stamp)
+        .unwrap();
+    let mut live = table.postings(&catalog).unwrap().watch(&root).unwrap();
+    assert_eq!(live.unindexed(), 1);
+    for p in &pats {
+        live.track(p).unwrap();
+    }
+    verify_live(&mut live, &root, &pats);
+}
+
+#[test]
+fn live_protocol_uses_mapped_generation_and_handles_edits() {
+    use std::{
+        io::{BufRead, BufReader, Read, Write},
+        process::{Command, Stdio},
+    };
+    let f = Fixture::new("wire");
+    let root = f.0.join("root");
+    fs::create_dir(&root).unwrap();
+    fs::write(root.join("x"), b"Foo\n").unwrap();
+    let call = |args: &[&str]| {
+        Command::new(env!("CARGO_BIN_EXE_catalog"))
+            .current_dir(&f.0)
+            .args(args)
+            .output()
+            .unwrap()
+    };
+    assert!(call(&["build", "root", "source"]).status.success());
+    assert!(call(&["index", "source", "post"]).status.success());
+    assert!(!call(&["index", "source", "post"]).status.success());
+    assert!(
+        !call(&["watch-session", "source", "post", "root", "typo"])
+            .status
+            .success()
+    );
+    for mode in ["watch-session", "mapped-session"] {
+        fs::write(root.join("x"), b"Foo\n").unwrap();
+        let mut cmd = Command::new(env!("CARGO_BIN_EXE_catalog"));
+        cmd.current_dir(&f.0).args([mode, "source", "post"]);
+        let live = mode == "watch-session";
+        if live {
+            cmd.args(["root", "retain"]);
+        }
+        let mut child = cmd
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .spawn()
+            .unwrap();
+        let mut writer = child.stdin.take().unwrap();
+        let mut reader = BufReader::new(child.stdout.take().unwrap());
+        let mut line = String::new();
+        reader.read_line(&mut line).unwrap();
+        assert_eq!(line, "ready\n");
+        let mut check = |request: &str, expected: &[u8]| {
+            writeln!(writer, "{request}").unwrap();
+            let mut buf = vec![0; expected.len()];
+            reader.read_exact(&mut buf).unwrap();
+            assert_eq!(buf, expected);
+        };
+        if live {
+            check("track\t(", b"error\tpattern\n");
+            check("track\tFoo", b"tracked\t0\n");
+            check("track\tFoo", b"tracked\t0\n");
+            check("track\tBar", b"tracked\t1\n");
+        }
+        check("lines\tFoo", b"1\t6\nx:Foo\n");
+        fs::write(root.join("x"), b"Bar").unwrap();
+        if live {
+            check("lines\tBar", b"1\t6\nx:Bar\n");
+            check("count\tFoo", b"0\t0\n");
+            check("resync", b"ready\n");
+            check("count\tBar", b"1\t0\n");
+            check("clear", b"ready\n");
+            check("lines\tBar", b"1\t6\nx:Bar\n");
+        } else {
+            check("lines\tFoo", b"1\t6\nx:Foo\n");
+        }
+        writeln!(writer, "quit").unwrap();
+        assert!(child.wait().unwrap().success());
+    }
+}
+
+#[test]
+fn shared_tracks_versions_and_resets() {
+    use std::io::{BufRead, BufReader};
+    use std::process::{Command, Stdio};
+    let f = Fixture::new("mailbox");
+    let root = f.0.join("src");
+    fs::create_dir(&root).unwrap();
+    let file = root.join("x");
+    fs::write(&file, b"Aaa\nBbb\n").unwrap();
+    fs::write(root.join("y"), b"Aaa").unwrap();
+    let source = f.0.join("index.sgx");
+    let posts = f.0.join("index.sgp");
+    create(&source, catalog::read(&root).unwrap(), 10).unwrap();
+    let map = Mapping::open(&source).unwrap();
+    map.validate()
+        .unwrap()
+        .words()
+        .unwrap()
+        .save(&posts)
+        .unwrap();
+    let name = format!("catalog-test-{}", std::process::id());
+    let mut child = Command::new(env!("CARGO_BIN_EXE_catalog"))
+        .arg("serve")
+        .arg(&source)
+        .arg(&posts)
+        .arg(&root)
+        .arg(&name)
+        .arg("retain")
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut ready = String::new();
+    BufReader::new(child.stdout.take().unwrap())
+        .read_line(&mut ready)
+        .unwrap();
+    assert_eq!(ready, "ready\n");
+    let result = std::panic::catch_unwind(|| {
+        let mut client = ipc::Channel::burst(&name).unwrap();
+        let mut lines = ipc::Lines::default();
+        let mut alt = ipc::Lines::default();
+        let mut output = vec![];
+        let mut check = |entries: &mut ipc::Lines, p: &str, expected: &[u8]| {
+            let stage = client
+                .stage_copy(p, entries, std::mem::take(&mut output))
+                .unwrap();
+            assert_eq!(
+                stage.matches(),
+                memchr::memchr_iter(10, expected).count() as u64
+            );
+            output = stage.finish().bytes;
+            assert_eq!(output, expected);
+        };
+        check(&mut lines, "Aaa", b"x:Aaa\ny:Aaa\n");
+        check(&mut alt, "Aaa", b"x:Aaa\ny:Aaa\n");
+        fs::write(&file, b"Bbb").unwrap();
+        check(&mut lines, "Aaa", b"y:Aaa\n");
+        check(&mut alt, "Aaa", b"y:Aaa\n");
+        check(&mut alt, "Bbb", b"x:Bbb\n");
+        fs::write(&file, b"Aaa").unwrap();
+        check(&mut lines, "Aaa", b"x:Aaa\ny:Aaa\n");
+        fs::write(root.join("tmp"), b"Bbb\nAaa!").unwrap();
+        fs::rename(root.join("tmp"), &file).unwrap();
+        check(&mut alt, "Bbb", b"x:Bbb\n");
+        check(&mut lines, "Aaa", b"x:Aaa!\ny:Aaa\n");
+        fs::remove_file(&file).unwrap();
+        check(&mut lines, "Aaa", b"y:Aaa\n");
+        check(&mut alt, "Bbb", b"");
+        fs::write(root.join("a"), b"Aaa!\n").unwrap();
+        check(&mut lines, "Aaa", b"a:Aaa!\ny:Aaa\n");
+        client.request("resync").unwrap();
+        client.update_lines("Aaa", &mut lines).unwrap();
+        assert_eq!(lines.matches(), 2);
+        drop(client);
+        let mut other = ipc::Channel::parked(&name).unwrap();
+        assert_eq!(other.update_lines("Aaa", &mut lines).unwrap(), 2);
+        assert_eq!(other.update_lines("Aaa", &mut lines).unwrap(), 2);
+        assert_eq!(lines.transferred(), 16);
+        drop(other);
+        let mut overlap = ipc::Channel::overlap(&name).unwrap();
+        assert_eq!(overlap.update_lines("Aaa", &mut lines).unwrap(), 2);
+        fs::write(root.join("y"), b"Aaa\nunrelated\n").unwrap();
+        assert_eq!(overlap.update_lines("Aaa", &mut lines).unwrap(), 2);
+        assert_eq!(lines.transferred(), 16);
+        for i in 0..65 {
+            assert_eq!(
+                overlap
+                    .update_lines(&format!("Absent_{i}"), &mut alt)
+                    .unwrap(),
+                0
+            );
+        }
+        fs::write(root.join("y"), b"removed").unwrap();
+        assert_eq!(overlap.update_lines("Aaa", &mut lines).unwrap(), 1);
+        assert!(lines.transferred() > 16);
+        lines.copy_into(&mut output);
+        assert_eq!(output, b"a:Aaa!\n");
+    });
+    if let Err(e) = result {
+        let _ = child.kill();
+        let _ = child.wait();
+        std::panic::resume_unwind(e);
+    }
+    ipc::request(&name, "stop", std::io::sink()).unwrap();
+    assert!(child.wait().unwrap().success());
+}

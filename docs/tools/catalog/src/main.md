@@ -9,3 +9,9 @@ This lab command is deliberately separate from the normal CLI and the session AP
 ## B31
 
 [Snapshot sessions](../../../../tools/catalog/README.md#keep-a-snapshot-open) keep one mapping open. Words builds an index before the ready line. Rows supplies the same protocol without postings. Flush each frame. Parse commands independently so an invalid pattern cannot reuse an old result. Input termination closes the mapping. There is no watcher or worker thread.
+
+## B32
+
+Use index to create an occurrence sidecar, mapped-session to open it with a source archive, and watch-session for a current root. The [user guide](../../../../tools/catalog/README.md) documents the optional handle policy and tracked commands. The old snapshot-session and live commands continue to work without a sidecar.
+
+The serve command waits for a source archive, posting table, root and local endpoint name, then starts the [shared memory host](live.md#shared-memory-host). It accepts the same optional retain flag as watch-session.

@@ -201,3 +201,8 @@
 - [Decision](decisions/0031-pairs.md), [planner](crates/engine/src/plan.md#b31), [matcher](crates/engine/src/lib.md#b31), [parity](crates/engine/tests/parity.md#b31), [protocol](tools/catalog/src/main.md#b31), [host tests](tools/catalog/tests/answers.md#b31), [driver](tools/lab/b31.md), [commands](tools/lab/README.md#b31) and [results](research/b31/README.md)
 
 - [Packaging](tools/lab/b31sdk.md), [fresh comparison](tools/lab/b31fresh.md), [paired runner](tools/lab/b28.md#b31), [retained comparison](tools/lab/b28host.md#b31), [host paths](tools/lab/b22.md#b31) and [process accounting](tools/lab/b22check.md#b31)
+
+## B32
+
+- [Decision](decisions/0032-postings.md), [commands](../tools/catalog/README.md#save-the-occurrence-index), [shared watcher](crates/watch/src/lib.md), [mailbox](crates/ipc/src/mailbox.md#b32), [format](tools/catalog/src/postings.md), [lookup](tools/catalog/src/words.md#b32), [live view](tools/catalog/src/live.md), [changed lines](tools/catalog/src/patch.md), [tracked results](tools/catalog/src/tracked.md) and [tests](tools/catalog/tests/answers.md#b32)
+- [Reopen comparison](tools/catalog/examples/reopen.md), [edit replay](tools/catalog/examples/edits.md), [analysis](tools/lab/b32.md), [interactive results](tools/lab/b32view.md), [commands to reproduce](tools/lab/README.md#b32) and [results](research/b32/README.md)

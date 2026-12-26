@@ -20,7 +20,11 @@ SpiteGrep won 125 of 240 literal rounds against bgrep. The paired interval inclu
 
 ## Indexed snapshots
 
-The [B31 experiment](docs/research/b31/README.md) returned full lines for 1,024 changing queries per tree at **55.1 µs p99 on CPython** and **70.6 µs p99 on Blood** in Rust. Most results were small. One quarter of patterns were misses. The larger 5,062-line CPython pair took 114.3 µs median and 280.9 µs p99. The [optional catalog](tools/catalog/README.md) builds an index in memory over a saved copy of the source. It pays 0.52–1.63 s for construction on these trees and caches no answers. The regular CLI and SDK operate independently. The B31 CLI recheck had slower p95 on five of seven workloads against the B28 control.
+[B32](docs/research/b32/README.md) saves the occurrence index alongside a source archive. Opening a new mapping and returning the first large answer took **63.6 ms on CPython** and **167.6 ms on Blood** at median with warm files. Rebuilding took 581 ms and 1,795 ms. A separate [watched host](tools/catalog/README.md#receive-only-changed-results-from-a-separate-process) checks current file contents at startup and processes later edits through Windows notifications.
+
+In the six-pass transport comparison, three tracked queries with retained handles with complete copies cleared 100 µs p99 in **7/9 embedded workloads** and **4/9 independent workloads**. The retained independent host cleared **0/9** in a later repeat and **0/9** after 250 ms idle. Use the default file reopening policy for editors using atomic replacement. The [interactive report generator](docs/tools/lab/b32view.md) includes post-idle measurements and uncached controls.
+
+The [B31 experiment](docs/research/b31/README.md) returned full lines for 1,024 changing queries per tree at **55.1 µs p99 on CPython** and **70.6 µs p99 on Blood** in Rust. Most results were small. One quarter of patterns were misses. The larger 5,062-line CPython pair took 114.3 µs median and 280.9 µs p99. The B31 [optional catalog](tools/catalog/README.md) built an index in memory over a saved copy of the source. It paid 0.52–1.63 s for construction on these trees and cached no answers. The regular CLI and SDK operate independently. The B31 CLI recheck had slower p95 on five of seven workloads against the B28 control.
 
 ## In-process search
 

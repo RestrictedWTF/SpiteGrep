@@ -66,3 +66,7 @@ The private `exchange_with` callback runs after request publication and any long
 The public IPC crate re-exports [PendingCopy and CompletedCopy](lines.md#b21--overlap-the-independent-copy-with-the-service). Ordinary output and `Lines::copy_into` retain the original 16 KiB streaming threshold. The staged path selects 2 KiB because it handles one page or part of a page at a time. On AVX2, the existing kernel aligns the destination, streams complete 256-byte groups and fences before the scalar tail. Other copies use the slice extension path. The caller reserves capacity for the entire result or limits staging to the vector's current capacity before the pointer copy. The wire format stays at `blocks-v1`.
 
 The final build checks remaining destination capacity before a streaming pointer write. The safe slice extension fallback can allocate if the available capacity is too small.
+
+## B32
+
+The opt-in Channel::overlap constructor requests overlap-v1. Both sides must support this negotiation. The blocks-v1 payload is unchanged. The [catalog host](../../../../tools/catalog/README.md#receive-only-changed-results-from-a-separate-process) uses the same listener, sink and client-side result pages. See [wait behavior](mailbox.md#b32).

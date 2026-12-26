@@ -26,3 +26,7 @@ The B23 [one-shot selectors](flags.md) and [formatting](output.md) are private t
 ## B26
 
 Re-export [PathOptions](disk.md) for a fresh search in a running process. This interface makes no changes to Searcher state.
+
+## B32
+
+The private watch import now references [spitegrep-watch](../../watch/src/lib.md). No library option or CLI command changes.

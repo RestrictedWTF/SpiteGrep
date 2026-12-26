@@ -699,3 +699,112 @@ python tools/lab/b28host.py target/b31 $bg $rg14 $rg16 target/embed target/b31/s
 ```
 
 Use the original B28 control and B21 prior executables for exact reproduction. The latest comparison reuses B28's fresh launcher. Recompute the two additional summaries using `python tools/lab/b31fresh.py docs/research/b31/latest` and `python tools/lab/b22.py docs/research/b31/session`.
+
+## B32
+
+Use PowerShell 7.4 or later with native byte-preserving redirection. Run from the repository root with the B10 trees and their oracle directories present. Verify them using `python tools/lab/b10.py verify`. Start with no target/b32 directory. Use 16-bit B29 source archives for CPython and Blood or rebuild them from the matching trees as below. Keep all generated inputs outside Git. Run the timings serially with no other build or trace in progress. No processor selection is required.
+
+```powershell
+$ErrorActionPreference = 'Stop'
+$PSNativeCommandUseErrorActionPreference = $true
+$env:RUSTFLAGS = '-C target-cpu=x86-64-v3'
+$env:CARGO_TARGET_DIR = "$PWD/target/catalog"
+$m = 'tools/catalog/Cargo.toml'
+cargo test --release --locked --manifest-path $m
+cargo build --release --locked --manifest-path $m --bins --examples
+$bin = 'target/catalog/release'
+$d = 'target/b32'
+$trees = 'python','cpython','blood'
+New-Item -ItemType Directory $d
+foreach ($t in $trees) {
+    $r = "$d/$t"
+    New-Item -ItemType Directory $r
+    Copy-Item -LiteralPath "target/b10/$t" -Destination "$r/src" -Recurse
+    & "$bin/catalog.exe" build "$r/src" "$r/index.sgx" 16
+    & "$bin/catalog.exe" index "$r/index.sgx" "$r/index.sgp"
+}
+foreach ($t in $trees) {
+    $pat = if ($t -eq 'blood') {'BirInst|BirBlock'} else {'PyErr_SetString|PyErr_Format'}
+    & "$bin/examples/reopen.exe" "$d/$t" 8 $pat > "$d/$t/start.csv"
+}
+foreach ($t in 'cpython','blood') {
+    & "$bin/examples/terms.exe" "target/b10/$t" "$d/$t/index.sgx" "$d/mapped/$t" 256 256 "$d/$t/index.sgp"
+}
+python tools/lab/b30.py "$d/mapped"
+```
+
+Use the [edit driver](../catalog/examples/edits.md) only on these disposable copies. Never link the fixture directory to a working tree. The original reuse series was an exploratory build before the comparison change. Delta used that change before pipe and diagnostic support. The historical CSVs can be analyzed with the same code.
+
+```powershell
+foreach ($i in 1..8) {
+    $trial = "$d/confirm$i"
+    New-Item -ItemType Directory $trial
+    $order = $trees.Clone()
+    if ($i % 2 -eq 0) { [array]::Reverse($order) }
+    foreach ($t in $order) {
+        & "$bin/examples/edits.exe" $t retained 0 > "$trial/$t-retained.csv"
+    }
+}
+New-Item -ItemType Directory "$d/control","$d/idle"
+foreach ($t in $trees) {
+    foreach ($arm in 'direct','tracked','pipe','stream') {
+        & "$bin/examples/edits.exe" $t $arm 0 > "$d/control/$t-$arm.csv"
+    }
+    & "$bin/examples/edits.exe" $t retained 250 > "$d/idle/$t-retained.csv"
+}
+python tools/lab/b32.py $d "$bin/catalog.exe"
+python tools/lab/b32view.py $d "$d/report.html"
+```
+
+The third argument to edits is the sleep in ms per save. The fourth optionally reduces the measured requests per seed. The 250 ms run with the default 120 takes about ten minutes including warmups. The binary argument to b32.py runs fresh hosts on the new fixture and is unnecessary for offline summaries. To verify the published data without opening any source archive, run the following.
+
+```powershell
+python tools/lab/b30.py docs/research/b32/mapped
+python tools/lab/b32.py docs/research/b32
+python tools/lab/b32view.py docs/research/b32 target/b32.html
+```
+
+The phases build records a separate short diagnostic series with 36 measured saves per seed. Run it after the normal trials. Reverse the copy order for Blood. Each tracked answer is still verified. Never combine these instrumented samples with the ordinary trials.
+
+```powershell
+cargo build --release --locked --manifest-path $m --example edits --features phases
+New-Item -ItemType Directory "$d/idletiming"
+foreach ($t in 'cpython','blood','python') {
+    $arms = 'retained','stream'
+    if ($t -eq 'blood') { [array]::Reverse($arms) }
+    foreach ($arm in $arms) {
+        & "$bin/examples/edits.exe" $t $arm 250 36 > "$d/idletiming/$t-$arm.csv"
+    }
+}
+python tools/lab/b32.py $d
+```
+
+After the phase run, build the ordinary executables again. The final independent delivery series uses every permutation of the three mailbox arms. Insert the embedded arm at a rotating position. The earlier matrix series used the initial rank layout. The pages series uses the shipping layout. The final idle series selects overlap with 120 measured calls per seed.
+
+```powershell
+cargo build --release --locked --manifest-path $m --bins --examples
+@'
+import itertools, pathlib, subprocess
+exe = 'target/catalog/release/examples/edits.exe'
+trees = ('python', 'cpython', 'blood')
+for i, order in enumerate(itertools.permutations(('adaptive', 'shared', 'overlap'))):
+    root = pathlib.Path(f'target/b32/pages{i+1}')
+    root.mkdir()
+    for j, tree in enumerate(trees[::1-2*(i%2)]):
+        arms = list(order)
+        arms.insert((i+j)%4, 'retained')
+        for arm in arms:
+            with (root/f'{tree}-{arm}.csv').open('wb') as f:
+                subprocess.run([exe, tree, arm, '0'], stdout=f, check=True)
+'@ | python -
+New-Item -ItemType Directory "$d/idleservice"
+foreach ($t in $trees) {
+    & "$bin/examples/edits.exe" $t overlap 250 > "$d/idleservice/$t-overlap.csv"
+}
+python tools/lab/b32.py $d
+python tools/lab/b32view.py $d "$d/report.html"
+```
+
+Verify the measured process and host both have the default allowed CPU set. Allow the idle run to finish before analyzing it. The repository includes the raw rows for historical variants. Rebuilding from this revision gives the final algorithm.
+
+For the file sharing comparison, use the pages loop above with `list(itertools.permutations(('strict','overlap'))) * 3` as the order sequence, use policy in place of pages for output directories and omit the retained-arm insertion. The strict arm reopens each target. Both clients use the overlap mailbox. The atomic replacement compatibility check is separate from the in-place save schedule.

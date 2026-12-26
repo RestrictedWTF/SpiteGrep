@@ -226,6 +226,7 @@ impl Listener {
                             | "adaptive-v1"
                             | "split-v1"
                             | "burst-v1"
+                            | "overlap-v1"
                     )
                 {
                     split = line == "split-v1";
@@ -239,6 +240,7 @@ impl Listener {
                                         | "adaptive-v1"
                                         | "split-v1"
                                         | "burst-v1"
+                                        | "overlap-v1"
                                 ) {
                                     let Ok(ctrl) = Mailbox::create(&id, &line) else {
                                         break;
@@ -419,6 +421,7 @@ fn validate(query: &str) -> io::Result<()> {
                 | "adaptive-v1"
                 | "split-v1"
                 | "burst-v1"
+                | "overlap-v1"
         )
     {
         return Err(io::Error::other("invalid request line"));
@@ -595,6 +598,9 @@ impl Channel {
     pub fn burst(name: &str) -> io::Result<Self> {
         Self::negotiate(name, "burst-v1")
     }
+    pub fn overlap(name: &str) -> io::Result<Self> {
+        Self::negotiate(name, "overlap-v1")
+    }
     pub fn adaptive(name: &str) -> io::Result<Self> {
         Self::negotiate(name, "adaptive-v1")
     }
@@ -605,7 +611,7 @@ impl Channel {
         let shared = transport != "stream-v1";
         let fast = matches!(
             transport,
-            "mailbox-v1" | "park-v1" | "adaptive-v1" | "split-v1" | "burst-v1"
+            "mailbox-v1" | "park-v1" | "adaptive-v1" | "split-v1" | "burst-v1" | "overlap-v1"
         );
         let mut file = connect(name)?;
         file.write_all(format!("{transport}\n").as_bytes())?;

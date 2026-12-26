@@ -73,3 +73,7 @@ The tree test interrupts the second group for a 512 KiB document and checks the 
 ## B21 · Avoid repeated warming
 
 After collecting a directory notification, compare the number of distinct pending paths with the previous count. A repeat that adds no path skips cache hints. Structural changes and lost notifications also skip hints because the retained handles may no longer apply. The pending set only grows until a refresh consumes it. A collection that adds another path can still warm the earlier entries. The change never skips the actual read, pre-read and post-read stamp checks, exact block comparison or recovery scan.
+
+## B32
+
+Use the shared [Stamp and Watch](../../watch/src/lib.md) implementation. Preserve rooted read checks and existing queue and scheduling options.

@@ -9,6 +9,7 @@ phases = []
 native = ["engine/native"]
 
 [dependencies]
+spitegrep-watch = {path="../watch"}
 ignore = "=0.4.35"
 grep-printer = "=0.3.2"
 grep-regex = "=0.1.15"

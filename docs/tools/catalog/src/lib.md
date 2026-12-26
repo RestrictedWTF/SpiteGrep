@@ -13,3 +13,7 @@ Intersect at most the final 24 trigram rows of each required literal. Combine op
 ## B30
 
 Use [Catalog::words](words.md) on a validated mapping to build a reusable in-memory line index. The mapping format stays at version 1. Neither the file nor ordinary snapshot queries pay for postings.
+
+## B32
+
+Retain the source generation digest after validating the archive. Items may own live replacement data or borrow saved bytes. Reconciled views record whole-file ranges for nonindexed documents. The [watcher](live.md) narrows those ranges on incremental refresh. A candidate already admitted by the saved trigram filter appears only once after adding live files.

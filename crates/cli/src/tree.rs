@@ -7,7 +7,7 @@ use super::{
 };
 use engine::Query;
 use std::{
-    fs::{self, File, Metadata},
+    fs::{self, File},
     io::{self, Write},
     ops::Range,
     os::windows::fs::{MetadataExt, OpenOptionsExt},
@@ -130,64 +130,7 @@ impl Document {
     }
 }
 
-#[derive(Clone, Copy, PartialEq)]
-struct Stamp {
-    len: u64,
-    created: u64,
-    modified: u64,
-}
-
-impl Stamp {
-    fn query(file: &File, rooted: bool) -> io::Result<Self> {
-        use std::os::windows::io::AsRawHandle;
-        use windows_sys::{
-            Wdk::Storage::FileSystem::{
-                FILE_NETWORK_OPEN_INFORMATION, FileNetworkOpenInformation, NtQueryInformationFile,
-            },
-            Win32::Storage::FileSystem::{FILE_ATTRIBUTE_DIRECTORY, FILE_ATTRIBUTE_REPARSE_POINT},
-        };
-        if rooted {
-            let mut data = FILE_NETWORK_OPEN_INFORMATION::default();
-            let mut iosb = Default::default();
-            let status = unsafe {
-                NtQueryInformationFile(
-                    file.as_raw_handle(),
-                    &mut iosb,
-                    std::ptr::from_mut(&mut data).cast(),
-                    size_of_val(&data) as u32,
-                    FileNetworkOpenInformation,
-                )
-            };
-            if status == 0
-                && iosb.Information >= size_of_val(&data)
-                && data.FileAttributes & (FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT)
-                    == 0
-                && data.EndOfFile >= 0
-            {
-                return Ok(Self {
-                    len: data.EndOfFile as u64,
-                    created: data.CreationTime as u64,
-                    modified: data.LastWriteTime as u64,
-                });
-            }
-        }
-        let meta = file.metadata()?;
-        if !meta.is_file() || meta.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0 {
-            return Err(io::Error::other("expected a regular file, use refresh"));
-        }
-        Ok(Self::from(&meta))
-    }
-}
-
-impl From<&Metadata> for Stamp {
-    fn from(m: &Metadata) -> Self {
-        Self {
-            len: m.len(),
-            created: m.creation_time(),
-            modified: m.last_write_time(),
-        }
-    }
-}
+use spitegrep_watch::Stamp;
 
 #[derive(Clone)]
 struct Entry {

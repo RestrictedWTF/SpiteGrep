@@ -1,0 +1,128 @@
+import csv
+import json
+import sys
+from pathlib import Path
+
+PAGE = r"""<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SpiteGrep · B32</title>
+<style>
+:root{color-scheme:dark;--ink:#eef3f5;--sub:#afbecb;--bg:#10151b;--rule:#303c49;--pass:#74e3bd;--miss:#ffae83}
+*{box-sizing:border-box}
+body{background:var(--bg);color:var(--ink);font:16px/1.55 system-ui;margin:0}
+main{max-width:1100px;margin:auto;padding:4vw 4vw 60px}
+header{border-bottom:1px solid var(--rule);padding-bottom:1rem}
+h1,h2,p{margin:.4rem 0}h1{font-size:clamp(32px,5vw,58px);letter-spacing:-.05em;line-height:1.18}
+h2{margin-top:2rem;font-size:23px;letter-spacing:-.025em}
+p,.sub{color:var(--sub);max-width:88ch}
+small,label{font:600 12px/2 ui-monospace,monospace;letter-spacing:.09em;text-transform:uppercase;color:var(--pass)}
+.controls{display:flex;gap:1rem;flex-wrap:wrap;margin:1.4rem 0}
+select{display:block;background:#192430;color:var(--ink);padding:.65rem;border-radius:5px;border:1px solid #4b5d6b;font:15px system-ui;max-width:100%}
+.result{font-size:21px;font-weight:600;margin-bottom:1rem}
+table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums;text-align:right;white-space:nowrap;font-size:15px}
+td,th{padding:.6rem .55rem;border-bottom:1px solid var(--rule)}
+th{font-size:13px;color:var(--sub);font-weight:500}
+td:first-child,th:first-child{text-align:left;padding-left:0}
+.bar{width:40%;min-width:160px}
+.track{position:relative;background:#26323e;height:12px;border-radius:2px}
+.track:after{content:"";position:absolute;left:var(--threshold);top:-3px;bottom:-3px;border-right:1px dashed white}
+.track div{height:100%;background:currentColor;border-radius:2px}
+.pass{color:var(--pass)}.miss{color:var(--miss)}.scroll{overflow-x:auto}
+.note{font-size:14px;margin-top:.85rem}
+a{color:var(--pass)}strong{color:white}tr:hover{background:#1a242e}
+</style>
+<main>
+<header><small>SpiteGrep &nbsp; / &nbsp; B32 &nbsp; · &nbsp; Intel Core i7-14650HX</small>
+<h1>From file close to full reply</h1>
+<p>Windows 10 · 24 logical CPUs eligible · Normal priority · No editor hints</p></header>
+<div class="controls">
+<label>Run<select id="run"></select></label>
+<label>Pattern<select id="pattern"><option value="all">All three</option><option value="0">Largest · 0</option><option value="1">Pattern 1</option><option value="2">Pattern 2</option></select></label>
+<label>Percentile<select id="metric"><option value="p99_us">p99</option><option value="p95_us">p95</option><option value="median_us">Median</option><option value="max_us">Maximum</option></select></label></div>
+<div class="result" id="result" aria-live="polite"></div>
+<div class="scroll"><table><thead><tr><th>Tree · edit</th><th>Time, µs</th><th class="bar">100 µs target</th><th>≥ 100 µs</th><th>Samples</th></tr></thead><tbody id="cells"></tbody></table></div>
+<p class="note" id="notes"></p>
+<p class="note">The optional 250 ms pause and the save precede the timer. Each result includes every relative path and matching line. All answers were checked byte for byte. The three-pattern mix gives equal weight to each query. A passing percentile can hide slower individual queries.</p>
+<h2>Reopen through first full answer</h2>
+<p>Median of eight fresh mappings in a running process with warm files. Includes source validation and a large pair query. Excludes live reconciliation and process launch.</p>
+<div class="scroll"><table><thead><tr><th>Tree</th><th>Rebuild, ms</th><th>Map, ms</th><th>Speedup</th><th>Extra disk, MB</th></tr></thead><tbody id="opens"></tbody></table></div>
+<h2>1,024 distinct patterns per tree</h2>
+<p>Mapped snapshots, compiled per call. No prior answers. Most hits return just a few lines. The fixed pair column shows how much a consistently large answer changes the tail.</p>
+<div class="scroll"><table><thead><tr><th>Tree</th><th>Median, µs</th><th>p95, µs</th><th>p99, µs</th><th>Pair p99, µs</th></tr></thead><tbody id="mix"></tbody></table></div>
+<p class="note"><a href="https://github.com/RestrictedWTF/SpiteGrep/tree/development/docs/research/b32">Methods and raw observations</a></p>
+</main>
+<script>
+const data=PAYLOAD;
+const el=id=>document.getElementById(id);
+const trees={python:"CPython · 725",cpython:"CPython · 3,196",blood:"Blood · 6,228"};
+const modes={retained:"Tracked · shared handles",direct:"Uncached · reopen files",tracked:"Tracked · reopen files",strict:"Independent · reopen files",overlap:"Independent overlap",adaptive:"Independent adaptive wait",shared:"Independent shared memory",pipe:"Independent pipe",stream:"Tracked · streaming stores"};
+const setNames={policy:"Open policy · warm",pages:"Final · warm",matrix:"Coarse pages · warm",idleservice:"Final · 250 ms idle",delta:"Warm · delta",idle:"Delta · 250 ms idle",reuse:"Earlier build",control:"Control",confirm:"Confirmation",idletiming:"250 ms · instrumented"};
+const runs=[...new Set(data.edits.map(r=>r.trial+"/"+r.arm))].sort((a,b)=>Object.keys(setNames).indexOf(a.split("/")[0])-Object.keys(setNames).indexOf(b.split("/")[0]));
+for(const id of runs){
+ const [series,arm]=id.split("/");
+ el("run").add(new Option((setNames[series]||series)+" / "+modes[arm],id));
+}
+el("run").value=runs.includes("pages/overlap")?"pages/overlap":runs[0];
+function draw(){
+ const run=el("run").value, field=el("metric").value;
+ const rows=data.edits.filter(r=>r.trial+"/"+r.arm===run&&r.query===el("pattern").value);
+ const peak=Math.max(120,...rows.map(r=>+r[field]));
+ const pass=rows.filter(r=>+r[field]<100).length;
+ el("result").textContent=pass+" of "+rows.length+" workloads below 100 µs · "+el("metric").selectedOptions[0].text;
+ el("cells").replaceChildren();
+ for(const t in trees)for(const r of rows.filter(r=>r.tree===t)){
+  const v=+r[field],tone=v<100?"pass":"miss";
+  const line=el("cells").insertRow();
+  line.insertCell().textContent=trees[t]+" / "+r.case;
+  const val=line.insertCell(); val.className=tone; val.textContent=v.toFixed(2);
+  const cell=line.insertCell();cell.className="bar "+tone;
+  const bar=document.createElement("div");bar.className="track";bar.style.setProperty("--threshold",10000/peak+"%");
+  const fill=document.createElement("div");fill.style.width=100*v/peak+"%";bar.append(fill);cell.append(bar);
+  for(const value of [r.misses,r.n])line.insertCell().textContent=Number(value).toLocaleString("en-US");
+ }
+ const arm=rows[0].arm;
+ el("notes").textContent=(arm==="shared"||arm==="adaptive"||arm==="overlap"||arm==="strict")?"Independent host with a shared mailbox. Includes delivery of changes and a fresh full client copy. Overlap and adaptive wait can poll for 600 µs before parking.":arm==="pipe"?"Persistent independent process with retained handles and three registered patterns. Includes the request write and all pipe delivery.":arm==="direct"?"Embedded Rust. Fresh lookup for a precompiled pattern on every request.":"Embedded Rust. Three registered answers are incrementally updated. The caller receives a complete private copy.";
+}
+for(const id of ["run","pattern","metric"])el(id).onchange=draw;
+draw();
+function row(table,values){
+ const tr=el(table).insertRow();
+ for(const v of values)tr.insertCell().textContent=v;
+}
+for(const t in trees){
+ const start=arm=>data.restart.find(r=>r.tree===t&&r.arm===arm);
+ const a=+start("rebuilt").total_ms,b=+start("mapped").total_ms;
+ row("opens",[trees[t],a.toFixed(2),b.toFixed(2),(a/b).toFixed(2)+"×",(start("mapped").sidecar/1e6).toFixed(2)]);
+ const r=data.mixed[t];
+ if(r)row("mix",[trees[t],...r]);
+}
+</script></html>"""
+
+
+def read(path):
+    with path.open(newline="") as f:
+        return list(csv.DictReader(f))
+
+
+def render(root):
+    mixed = {}
+    with (root / "mapped/summary.csv").open(newline="") as f:
+        rows = list(csv.reader(f))[1:]
+    for t in ("cpython", "blood"):
+
+        def group(kind, tree=t):
+            return next(r for r in rows if r[:4] == [tree, kind, "postings", "lines"])
+
+        mixed[t] = group("mixed")[7:10] + [group("pair")[9]]
+    payload = {
+        "edits": read(root / "edits.csv"),
+        "restart": read(root / "restart.csv"),
+        "mixed": mixed,
+    }
+    return PAGE.replace("PAYLOAD", json.dumps(payload).replace("<", r"\u003c"))
+
+
+if __name__ == "__main__":
+    Path(sys.argv[2]).write_text(render(Path(sys.argv[1])), encoding="utf-8")

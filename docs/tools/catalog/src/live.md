@@ -1,0 +1,35 @@
+# Watching a mapped generation
+
+[Source](../../../../tools/catalog/src/live.rs) · [Shared watcher](../../../crates/watch/src/lib.md) · [Patches](patch.md) · [Tracked queries](tracked.md)
+
+Pass a root to Words::watch. Queue five recursive directory requests before enumerating the tree. Compare current paths and bytes against the archive, retaining borrowed bytes for exact matches and owned contents otherwise. Reconcile queued changes after the initial walk. Startup reads all current files. This catches additions, deletions, missed edits while offline and replacements with restored timestamps.
+
+Count, lines_into and tracked drain pending notifications automatically. Coalesce equal paths. Read known changed files relative to the watched root and maintain rank translation, the set of unindexed documents and changed ranges. Reverting to the archived bytes restores a borrow. An atomic replacement drops retained handles and reopens the target. A temporary name that disappeared before the drain can be ignored when no saved document or descendant uses it. Ignore an accompanying parent modification only for an ordinary directory. Additions, removals, moves that change membership, queue loss and recovery after a read error use a conservative rewalk. Invalidate all tracked answers on resync. Call resync explicitly after events the filesystem may not report. No filesystem walk is an atomic multi-file snapshot.
+
+Readers keep two reusable buffers on up to eight recently encountered ranks. Compute patches against the immutable bytes first. When the patch intervals and file length agree with the previous state, compare the changed slices to the previous bytes to reject duplicate events. Gaps already equal the archive in both states. An empty patch set restores a saved document without a separate equality scan.
+
+A batch borrows the session and provides one refresh boundary for multiple lookups. Drop the batch before requesting the next revision. Normal mode excludes writers during the read and closes the handle per file. Opting into retained handles uses shared opens, checks stamps before and after the read and drops retained handles before structural reconciliation. These handles can interfere with applications that demand exclusive access and can block replacement via Python os.replace. The default reopening policy passed that workload. Resync drops the shared handles. Concurrent writes can still race checks. Queries observe processed notifications at their refresh boundary. This is an in-process pull API. It does not spin or create a worker that polls while idle.
+
+## Querying a live view from Rust
+
+```rust
+let source = catalog::Mapping::open(&archive)?;
+let tables = catalog::Mapping::open(&postings)?;
+let catalog = source.validate()?;
+let mut live = tables.postings(&catalog)?.watch(&root)?;
+let id = live.track("TODO|FIXME")?;
+let mut answer = Vec::new();
+let hits = live.tracked(id, Some(&mut answer))?;
+```
+
+Keep both mappings alive for the lifetime of the session. Call `live.tracked(id, None)` for just the count. Dropping all registrations with `clear_tracked` invalidates the IDs. A later registration can reuse the same number. Each registration retains the entire initial answer and file offsets. Memory use scales with the number of registrations as well as the output volume. The Rust caller manages the limit.
+
+With the optional phases feature the refresh report accumulates directory drain, file load, read-loop and tracked copy times in nanoseconds. The read-loop time is part of the file load. Only collect these diagnostics in separate runs.
+
+## Shared memory host
+
+Watched::serve consumes the session and binds the local [IPC listener](../../../crates/ipc/src/lib.md). It supports resync and the existing automatic blocks-v1 requests. Use a trusted endpoint and account. Each new pattern implicitly creates a tracked result. At the 65th distinct expression discard the 64 retained queries and their versions before registering the next one. The serial number stays monotonic. A mismatched or invalidated version always requires a complete answer.
+
+For an event-enabled channel, collect queued names and rearm the watcher when Windows wakes the listener. Postpone reading the files until a request. If more than 4,096 paths accumulate at a drain boundary discard the pending set and force a rewalk. Merge queued changes with newly arrived notifications before the lookup. The burst client uses bounded polling around activity and waits on events at idle. The parked client uses event waits without the burst window. The overlap client adds a 600 µs adaptive wait for the next request after a reply.
+
+Send [versioned file records](tracked.md) directly through the existing sink. Interrupted publication does not acknowledge a new client base. The client materializes the [complete vector](../../../crates/ipc/src/lines.md) and may stage a prefix while it waits. A new connection, lost reply or query change cannot rely on an unrelated base.

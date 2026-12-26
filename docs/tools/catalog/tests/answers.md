@@ -11,3 +11,9 @@ Compare both line index operations with scalar reference regex searches. Exercis
 ## B31
 
 Pipe the same sequence through both session modes. Verify byte lengths, embedded NUL and invalid UTF-8, a CRLF request, error recovery, a general regex fallback, changing queries and a quit followed by ignored input.
+
+## B32
+
+Round-trip the saved tables, test foreign generations, truncation, invalid payloads with recomputed checksums, and exclusive file creation. Compare uncached and tracked calls with a fresh scalar reference after byte edits, file length changes, restored timestamps, changes in multiple documents, rename replacement, directory moves, addition and deletion. Repeat with retained handles disabled and enabled. Pipe clients check exact frames across mapped and watched searches.
+
+Exercise shared memory with two client-side bases for one pattern, a pattern switch, clearing a matching file, atomic replacement, file removal, an earlier sorted addition, a forced resync and reconnection. Verify the full client vector and a header-only unchanged update, an edit that leaves the answer unchanged, the overlap handshake and a reset after exceeding 64 distinct patterns.

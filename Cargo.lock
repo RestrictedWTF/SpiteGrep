@@ -408,6 +408,7 @@ dependencies = [
  "memmap2",
  "regex",
  "serde_json",
+ "spitegrep-watch",
  "termcolor",
  "windows-sys",
 ]
@@ -417,6 +418,13 @@ name = "spitegrep-native"
 version = "0.26.0"
 dependencies = [
  "spitegrep",
+]
+
+[[package]]
+name = "spitegrep-watch"
+version = "0.1.0"
+dependencies = [
+ "windows-sys",
 ]
 
 [[package]]

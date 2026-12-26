@@ -19,7 +19,7 @@ mod plain;
 mod results;
 mod session;
 mod tree;
-mod watch;
+use spitegrep_watch as watch;
 
 #[doc(hidden)]
 pub mod command;

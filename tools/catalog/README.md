@@ -15,7 +15,7 @@ $file = Join-Path $env:TEMP ("sg-" + [guid]::NewGuid() + ".sgx")
 "count`tTODO", "count`tFIXME", "count`tTODO|FIXME", "quit" | ./catalog.exe snapshot-session $file
 ```
 
-Only live-count and live-lines read the current directory. Live operations compare the new bytes to the saved ones, including replacements of the same size. They do not update the archive. Snapshot-count, snapshot-lines and snapshot-session continue to see the original generation until the application opens a new one. The reader skips dot-prefixed names and reparse points. It requires UTF-8 names and treats file contents as bytes. It does not implement ignore files or binary detection.
+The live-count, live-lines and watch-session commands read the current directory. Live operations compare the new bytes to the saved ones, including replacements of the same size. They do not update the archive. Snapshot-count, snapshot-lines and snapshot-session continue to see the original generation until the application opens a new one. The reader skips dot-prefixed names and reparse points. It requires UTF-8 names and treats file contents as bytes. It does not implement ignore files or binary detection.
 
 ## Keep a snapshot open
 
@@ -40,4 +40,58 @@ with subprocess.Popen(
     proc.stdin.close()
 ```
 
-The query runs again for each request. Only the documents, indexes and scratch allocations are retained. For the Rust API, see the [line index](../../docs/tools/catalog/src/words.md) and [timings](../../docs/research/b31/README.md).
+In snapshot sessions the query runs again for each request. Only the documents, indexes and scratch allocations are retained. For the Rust API, see the [line index](../../docs/tools/catalog/src/words.md) and [timings](../../docs/research/b31/README.md).
+
+## Save the occurrence index
+
+Build once with `build`, then run `index` once per archive. Both outputs require new paths. Keep the pair on trusted local storage outside the source tree. Treat the .sgp file as private too. The format is experimental. Checksums catch accidental corruption. They cannot establish who created these files.
+
+```powershell
+$table = "$file.sgp"
+./catalog.exe index $file $table
+"lines`tTODO|FIXME", "quit" | ./catalog.exe mapped-session $file $table
+"track`tTODO", "count`tTODO", "lines`tTODO", "quit" | ./catalog.exe watch-session $file $table $root
+```
+
+A mapped session validates both files, borrows the occurrence tables and keeps searching the saved generation. A watched session also queues Windows directory notifications, reads the current tree once and reconciles any differences before `ready`. Leave the process open and send queries after saving. The live overlay is local to that process. To compact accumulated edits, build a new pair from the current tree and switch sessions.
+
+Both modes use the framing above. Watched sessions offer these additional requests.
+
+| Request | Response and effect |
+|---|---|
+| `track<TAB>pattern` | `tracked<TAB>id` followed by LF. Compile and retain a full answer. Repeat the same registration to retrieve its ID. Maximum 64 patterns per process. |
+| `count<TAB>pattern` or `lines<TAB>pattern` | Matching a registered pattern updates that result. Other patterns search the live view directly. Always use the pattern text in a query. |
+| `clear` | Forget all registrations and reply `ready`. |
+| `resync` | Read the whole tree again, invalidate retained answers and reply `ready`. |
+
+Each query drains available events. A batch of concurrent changes may still be in flight. Send `resync` after unreported changes or when an exact reread of a quiescent tree matters. Use local directories with reliable change notifications. A process reading multiple files cannot promise an atomic filesystem snapshot.
+
+By default each refresh opens the changed file and excludes writers during that read. The optional final argument `retain` keeps up to eight shared readers, checking size and timestamps around each read. Use it when writers allow shared reads and issue requests after saving. **Leave retain off for editors using atomic replacement.** Python os.replace returned Windows error 5 while the host held the target open, even with delete sharing. The default mode passed. A resync released the reader and allowed replacement. Retention can also interfere with exclusive opens. A concurrent writer can still race the checks. Handle I/O failures and restart a failed pipe session.
+
+See the [Rust API](../../docs/tools/catalog/src/live.md), [storage format](../../docs/tools/catalog/src/postings.md) and [measurements](../../docs/research/b32/README.md).
+
+## Receive only changed results from a separate process
+
+The independent Windows host accepts one trusted local client at a time. Start it with a unique endpoint name on a trusted machine and wait for the ready line. The following example reopens each changed file. Add retain only for a compatible writer.
+
+```powershell
+./catalog.exe serve $file $table $root my-catalog
+```
+
+Use the workspace `ipc` crate from Rust. This example returns every matching line to a private vector and then stops the host.
+
+```rust
+let mut client = ipc::Channel::overlap("my-catalog")?;
+let mut lines = ipc::Lines::default();
+let mut out = Vec::new();
+for _ in 0..2 {
+    let reply = client.stage_copy("TODO|FIXME", &mut lines, out)?;
+    let count = reply.matches();
+    out = reply.finish().bytes;
+    println!("{count} matches in {} bytes", out.len());
+}
+drop(client);
+ipc::request("my-catalog", "stop", std::io::sink())?;
+```
+
+Overlap allows a bounded 600 µs wait for the next request. Use Channel::burst for immediate parking after a reply or Channel::parked for simple event waits. Retain one Lines per pattern for efficient incremental delivery. Initial requests, out-of-date clients and generation changes get full records. The server automatically tracks up to 64 patterns, clearing that working set on the next distinct pattern. Each client keeps its own copy. Request `resync` on the connected channel to reread the tree. Close the channel before sending the standalone stop command. See the [protocol](../../docs/tools/catalog/src/live.md#shared-memory-host).
