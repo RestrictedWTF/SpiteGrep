@@ -96,3 +96,58 @@ python tools/lab/b4stats.py
 ```
 
 Use an empty target/b4 for a new run. The recorded B3 binary is the original measured image. Fresh builds can have different hashes. The Windows launcher regenerates the log, checks the expected results and profiles stable warm input. The process launcher verifies the pinned trees and uses the B3 oracle. The workspace test step builds the probes example with the test profile's panic settings. Leave that binary in place for the checks step, which writes probes.csv. An earlier resident-only pass is archived separately as initial.csv. Recompute the two summary files from archived rounds with `python tools/lab/b4stats.py docs/research/b4`.
+
+## B5
+
+Use the same native build environment, CPU layout, source checkouts, reference executables and `$paths` array as B3. Use an empty target/b5. Preserve the original B4 command and instrumented entry example as target/b5/b4.exe and target/b5/entry.exe. To rebuild these controls in isolation from Git history, use the following commands. Rebuild hashes can differ.
+
+```powershell
+New-Item -ItemType Directory -Force target/b5
+git archive --format=zip -o target/b5/source.zip 9d7af7e
+Expand-Archive target/b5/source.zip target/b5/source
+cargo build --manifest-path target/b5/source/Cargo.toml --target-dir target/b5/previous --release --locked --features native -p spitegrep --bin spitegrep --example entry
+Copy-Item target/b5/previous/release/spitegrep.exe target/b5/b4.exe
+Copy-Item target/b5/previous/release/examples/entry.exe target/b5/entry.exe
+python tools/lab/baseline.py
+```
+
+### Kernel trace
+
+Install the Windows Performance Toolkit and Debugging Tools for Windows in the standard Windows Kits 10 locations. Use the x64 kit and a shell with xperf on PATH. Close other trace sessions before capturing. The controller requests Windows elevation for the kernel logger and automatically stops its own session. The benchmark remains under the normal account. Use stable files. The ETL and dumps include unrelated system activity and must stay local.
+
+```powershell
+python tools/lab/trace_run.py
+$t = (Resolve-Path target/b5/trace).Path
+xperf -i "$t/kernel.etl" -o "$t/stats.txt" -a tracestats
+$env:_NT_SYMCACHE_PATH = "$t/cache"
+$env:_NT_SYMBOL_PATH = "$t/symbols"
+New-Item -ItemType Directory -Force "$t/cache","$t/symbols"
+xperf -merge "$t/kernel.etl" "$t/merged.etl"
+$kit = [Environment]::GetFolderPath('ProgramFilesX86')
+foreach ($name in 'ntoskrnl.exe','ntdll.dll','kernelbase.dll','drivers\fltmgr.sys','drivers\ntfs.sys') {
+    & "$kit\Windows Kits\10\Debuggers\x64\symchk.exe" "$env:windir\System32\$name" /s "srv*$env:_NT_SYMBOL_PATH*https://msdl.microsoft.com/download/symbols"
+}
+xperf -i "$t/merged.etl" -symbols -o "$t/resolved.csv" -a dumper
+clang++ -std=c++17 -O2 tools/lab/native/clock.cc -o target/b5/clock.exe -ladvapi32
+python tools/lab/etw.py
+```
+
+Use `--extension NAME.dll` on the last command to track a particular local module. The recorded run selected one desktop customization module. The parser targets English xperf output and the B4 image. Verify module symbols and event loss before interpreting sampled stacks. Only the derived phases.csv is needed for the public summary.
+
+### Competitive timings
+
+Run after the kernel logger stops. Keep the same binaries across all stages.
+
+```powershell
+cargo fmt --all --check
+cargo clippy --workspace --locked --release --all-targets --all-features -- -D warnings
+cargo test --release --workspace --locked --all-features
+cargo build --release --locked --features native
+python tools/lab/b5.py @paths
+python tools/lab/b5.py @paths --stage other
+python tools/lab/b5.py @paths --stage repeat
+python tools/lab/b5.py @paths --stage redirect
+python tools/lab/b5stats.py
+```
+
+To verify the archived aggregates independently of the capture tools, use `python tools/lab/b5stats.py docs/research/b5`. It recalculates summary.csv and trace.csv. Raw ETL processing requires a new local capture.

@@ -12,6 +12,7 @@ fn run() -> Result<bool, Box<dyn std::error::Error>> {
     let mut count = false;
     let mut mapping = false;
     let mut workers = 1;
+    let mut dynamic = true;
     let mut size = 256 * 1024;
     let mut backend = Backend::default();
     let mut strategy = Strategy::Auto;
@@ -22,6 +23,8 @@ fn run() -> Result<bool, Box<dyn std::error::Error>> {
         if flags && text.starts_with('-') && text != "-" {
             match text {
                 "--" => flags = false,
+                "--schedule=static" => dynamic = false,
+                "--schedule=queue" => dynamic = true,
                 "--mmap" => mapping = true,
                 "--no-mmap" => mapping = false,
                 "--no-config" | "--color=never" | "--no-ignore" | "-a" | "--text" => (),
@@ -45,7 +48,7 @@ fn run() -> Result<bool, Box<dyn std::error::Error>> {
                 }
                 "-h" | "--help" => {
                     println!(
-                        "spitegrep [-c] [-jN] [--buffer-kib=N] [--mmap] [--backend=archmage|scalar|ispc|highway] [--strategy=auto|first|sparse|fused|filtered|regex] PATTERN [PATH|-]\nLF text search. Directories skip dot entries and reparse points, with no ignore processing. Use --mmap only with stable files and -j1. ISPC and Highway require a native build."
+                        "spitegrep [-c] [-jN] [--schedule=queue|static] [--buffer-kib=N] [--mmap] [--backend=archmage|scalar|ispc|highway] [--strategy=auto|first|sparse|fused|filtered|regex] PATTERN [PATH|-]\nLF text search. Directories skip dot entries and reparse points, with no ignore processing. Use --mmap only with stable files and -j1. ISPC and Highway require a native build."
                     );
                     return Ok(true);
                 }
@@ -82,6 +85,7 @@ fn run() -> Result<bool, Box<dyn std::error::Error>> {
         count,
         size,
         workers,
+        dynamic,
         mapping,
     };
     let path = args.get(1).filter(|p| *p != "-").map(Path::new);

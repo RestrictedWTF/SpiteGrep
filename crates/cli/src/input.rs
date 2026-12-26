@@ -5,6 +5,7 @@ use std::{
     fs::{File, read_dir},
     io::{self, Read, Seek, SeekFrom, Write},
     path::{Path, PathBuf},
+    sync::{Mutex, mpsc},
     thread,
 };
 
@@ -13,10 +14,11 @@ pub struct Job {
     pub count: bool,
     pub size: usize,
     pub workers: usize,
+    pub dynamic: bool,
     pub mapping: bool,
 }
 
-fn collect(path: &Path, files: &mut Vec<PathBuf>) -> io::Result<()> {
+fn collect(path: &Path, files: &mut impl FnMut(PathBuf) -> io::Result<()>) -> io::Result<()> {
     for result in read_dir(path)? {
         let entry = result?;
         if entry.file_name().as_encoded_bytes().starts_with(b".") {
@@ -29,7 +31,7 @@ fn collect(path: &Path, files: &mut Vec<PathBuf>) -> io::Result<()> {
         if meta.is_dir() {
             collect(&entry.path(), files)?;
         } else if meta.is_file() {
-            files.push(entry.path());
+            files(entry.path())?;
         }
     }
     Ok(())
@@ -110,6 +112,66 @@ impl Job {
         }
     }
 
+    fn queued(&self, root: &Path, out: &mut impl Write) -> io::Result<u64> {
+        let (send, recv) = mpsc::channel::<PathBuf>();
+        let queue = Mutex::new(recv);
+        let consume = || -> io::Result<Vec<(PathBuf, u64, Vec<u8>)>> {
+            let mut results = Vec::new();
+            let mut buf = vec![0; self.size];
+            loop {
+                let next = queue
+                    .lock()
+                    .map_err(|_| io::Error::other("worker queue poisoned"))?
+                    .recv();
+                let Ok(path) = next else {
+                    break;
+                };
+                let mut bytes = Vec::new();
+                let prefix = if self.count {
+                    String::new()
+                } else {
+                    format!("{}:", path.display())
+                };
+                let n = self.stream(File::open(&path)?, &mut buf, prefix.as_bytes(), &mut bytes)?;
+                if n != 0 {
+                    results.push((path, n, bytes));
+                }
+            }
+            Ok(results)
+        };
+        let mut results = thread::scope(move |scope| -> io::Result<_> {
+            let mut workers = Vec::new();
+            for _ in 1..self.workers {
+                workers.push(thread::Builder::new().spawn_scoped(scope, consume)?);
+            }
+            collect(root, &mut |p| {
+                send.send(p)
+                    .map_err(|_| io::Error::other("worker queue closed"))
+            })?;
+            drop(send);
+            let mut results = consume()?;
+            for worker in workers {
+                results.extend(
+                    worker
+                        .join()
+                        .map_err(|_| io::Error::other("search worker failed"))??,
+                );
+            }
+            Ok(results)
+        })?;
+        results.sort_unstable_by(|a, b| a.0.cmp(&b.0));
+        let mut total = 0;
+        for (path, n, bytes) in results {
+            if self.count {
+                writeln!(out, "{}:{n}", path.display())?;
+            } else {
+                out.write_all(&bytes)?;
+            }
+            total += n;
+        }
+        Ok(total)
+    }
+
     fn files(&self, files: &[PathBuf], out: &mut impl Write) -> io::Result<u64> {
         let mut buf = vec![0; self.size];
         let mut total = 0;
@@ -130,8 +192,14 @@ impl Job {
                 if self.mapping {
                     return Err(io::Error::other("--mmap needs one file"));
                 }
+                if self.dynamic && self.workers > 1 {
+                    return self.queued(path, out);
+                }
                 let mut paths = vec![];
-                collect(path, &mut paths)?;
+                collect(path, &mut |p| {
+                    paths.push(p);
+                    Ok(())
+                })?;
                 paths.sort_unstable();
                 if self.workers == 1 || paths.len() < 2 {
                     return self.files(&paths, out);

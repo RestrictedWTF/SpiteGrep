@@ -7,6 +7,7 @@
 | [B2](../research/b2/README.md) | Verify literals and regexes, count each matching line once and compare sparse and fused line recovery. Measure a minimal one-file command alongside reference programs. |
 | [B3](../research/b3/README.md) | Attribute process overhead, compare streaming and mapping, and test ordered parallel search on public code. |
 | [B4](../research/b4/README.md) | Adapt literal probes to local byte frequency, repeat CPython comparisons and separate Windows costs. |
-| Next | Test byte-balanced tree partitions, bounded parallel output and dense or correlated probes. |
+| [B5](../research/b5/README.md) | Trace Windows startup and file reads. Compare a work queue against static partitions on four P-cores. |
+| Next | Measure bounded parallel output, repeated-query reuse and denser candidate distributions. |
 
 B2 adds scan for byte primitives and CPU selection, engine for query planning and verification, and cli for the command. Keep the measurement lab opt-in. Test changes against both B0 patterns and additional inputs with common prefixes, low and high match rates, and varying line lengths before changing the default verifier. Track file and resident results separately. Evaluate syntax and persistent indexing as separate comparisons.

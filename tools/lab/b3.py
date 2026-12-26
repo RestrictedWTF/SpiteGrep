@@ -33,7 +33,7 @@ def execute(cmd, cpus):
     return ns, data
 
 
-def schedule(path, arms, cases, cpus, runs=30, seed=43117):
+def schedule(path, arms, cases, cpus, runs=30, seed=43117, runner=execute):
     rng = random.Random(seed)
     with path.open('w', newline='') as out:
         writer = csv.writer(out)
@@ -42,7 +42,7 @@ def schedule(path, arms, cases, cpus, runs=30, seed=43117):
             for key, mode, args, verify in rng.sample(cases, len(cases)):
                 for slot, name in enumerate(rng.sample(list(arms), len(arms))):
                     cmd = [*arms[name], *FLAGS, '-j'+str(len(cpus)), *args]
-                    ns, actual = execute(cmd, cpus)
+                    ns, actual = runner(cmd, cpus)
                     checked = verify(actual)
                     writer.writerow([r, key, mode, slot, name, '+'.join(map(str, cpus)),
                                      ns, len(checked), digest(checked)])

@@ -43,3 +43,10 @@
 - [Windows input controls](crates/cli/examples/io.md), [entry timestamps](crates/cli/examples/entry.md) and [small control](crates/cli/examples/tiny.md)
 - [Windows launcher](tools/lab/windows.md), [process comparisons](tools/lab/b4.md) and [analysis](tools/lab/b4stats.md)
 - [B4 results, samples and controls](research/b4/README.md)
+
+## B5
+
+- [Directory scheduling decision](decisions/0005-directory.md) and [implementation](crates/cli/src/input.md)
+- [ETW controller](tools/lab/capture.md), [launcher](tools/lab/trace_run.md), [clock alignment](tools/lab/native/clock.md) and [analysis](tools/lab/etw.md)
+- [Four-worker suite](tools/lab/b5.md) and [statistics](tools/lab/b5stats.md)
+- [B5 results, timing controls and ETW aggregates](research/b5/README.md)

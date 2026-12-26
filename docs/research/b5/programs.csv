@@ -1,0 +1,7 @@
+arm,version,sha256
+queue,spitegrep 0.4.0,9e0554da32bebada5baa1214e64d9d6678cc0cfd9ecb424f2ee8f6abd6a68b6f
+static,spitegrep 0.4.0,9e0554da32bebada5baa1214e64d9d6678cc0cfd9ecb424f2ee8f6abd6a68b6f
+b4,spitegrep 0.3.0,8681b1d86d4e839fc98c7df681082d36d757623ea2971ce28a643b1550707ec8
+blood,bgrep 0.1.9,f5dd37d1c3601b61795e2a893f1afc305f95704cb451cdfb28e019fb2210b777
+rg16,ripgrep 16.0.0 (rev 669cb4c755),a140ac0ec5346e6aa59e13bdb09f001237632bafcede54c13b885e08efcecf64
+control,spitegrep 0.4.0,9e0554da32bebada5baa1214e64d9d6678cc0cfd9ecb424f2ee8f6abd6a68b6f

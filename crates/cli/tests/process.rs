@@ -86,3 +86,39 @@ fn splits_and_tree_order() {
     fs::remove_dir(nested).unwrap();
     fs::remove_dir(root).unwrap();
 }
+
+#[test]
+fn queue_matches_serial_order() {
+    use std::fs;
+    let root = std::env::temp_dir().join(format!("spitegrep-many-{}", std::process::id()));
+    fs::create_dir(&root).unwrap();
+    let tree = root.to_str().unwrap();
+    assert_eq!(invoke(&["-j8", "abc", tree], b"").status.code(), Some(1));
+    let mut paths = Vec::new();
+    for i in (0..63).rev() {
+        let path = root.join(format!("test-{i}-é.txt"));
+        let text = match i % 4 {
+            0 => b"ERROR x WARN\n".repeat(i * 124),
+            1 => b"nothing\n".to_vec(),
+            2 => b"WARN".to_vec(),
+            _ => b"ERROR\0\n\n".to_vec(),
+        };
+        fs::write(&path, text).unwrap();
+        paths.push(path);
+    }
+    for flag in ["-a", "-c"] {
+        let expected = invoke(&["-j1", flag, "ERROR|WARN", tree], b"");
+        assert!(expected.status.success());
+        for schedule in ["--schedule=queue", "--schedule=static"] {
+            for jobs in ["-j2", "-j4", "-j8"] {
+                let found = invoke(&[jobs, schedule, flag, "ERROR|WARN", tree], b"");
+                assert!(found.status.success());
+                assert_eq!(expected.stdout, found.stdout);
+            }
+        }
+    }
+    for path in paths {
+        fs::remove_file(path).unwrap();
+    }
+    fs::remove_dir(root).unwrap();
+}

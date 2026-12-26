@@ -6,6 +6,8 @@ On an i7-14650HX, SpiteGrep B3 counted lines matching `ERROR|WARN` on a 50 MB lo
 
 B4 adds adaptive SIMD probes. On a 725-file CPython source subset, the one-worker literal count fell from **24.41 ms** with B3 to **22.39 ms**. The [B4 report](docs/research/b4/README.md) includes the repeat, four-worker results and measured Windows startup and read costs.
 
+B5 overlaps traversal with search. With four workers on the CPython subset, SpiteGrep counted the literal query in **10.73 ms** versus **12.36 ms** for bgrep. [B5 results and Windows ETW attribution](docs/research/b5/README.md) include a second shuffle and a redirected-output check.
+
 [B3 results](docs/research/b3/README.md) · [B2 comparison](docs/research/b2/README.md) · [Reproduce the runs](docs/tools/lab/README.md) · [B0 and B1](docs/research/i7-14650hx/README.md) · [B1 disassembly](docs/research/i7-14650hx/paired/asm/index.csv)
 
 ## Try it
