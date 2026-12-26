@@ -27,3 +27,7 @@ The release driver measures three consecutive instants before fs::write, immedia
 The prime arm is identical to signal on the client side. Only the host argument changes. The client records both clocks in regular release mode. Its phases build retains the common timeline and still validates every first reply.
 
 The phases build takes a copy of the client submission timestamps before any reset queries. Submit and swapped bracket the atomic publish. Sleeping records the old mailbox state and sent follows the optional notification. No release CSV columns change.
+
+The remote phases run adds stage_end, observed, client_waited, client_cycles and finish_cycles after sent. Stage end follows speculative copying. Observed follows validation of the mapped reply state. Client waited marks invocation of the event wait. Sample the thread counter just after close, just after the applied timestamp and after the final timestamp. The first and last samples bracket the client search, while the last two bracket final assembly. Take these snapshots before running the oracle or resetting files. The samples include counter overhead and the boundaries differ slightly from the wall timers.
+
+The dispatch build appends client_switches after finish_cycles. This is the change in the current client thread's context switch count from immediately after the close marker until after the final timestamp. It excludes the pre-save sleep and the write. Each snapshot reads the switch count first and the cycle counter second.

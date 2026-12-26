@@ -15,3 +15,13 @@ The next six columns record watcher activity. Wakes counts callbacks from a watc
 The [IPC timing module](../../../crates/ipc/src/timing.md) supplies the common clock. Nine appended fields record the first wait and last returned event timestamps, final event index, timeout count, last liveness check boundaries, validated request readiness and the two stamp durations in ns. See [the handoff report](../../../research/b32/handoff/README.md).
 
 Column 34, duplicate_writes, counts modified names that exactly matched the only pending path. It covers the entire batch, including any collection before dispatch. The drain timer covers only the final call to drain. Neither measurement identifies which notification first queued the path.
+
+## Thread cycles
+
+The phases build adds host_cycles and read_cycles in columns 35 and 36. Read the current thread's counter using [QueryThreadCycleTime](https://learn.microsoft.com/en-us/windows/win32/api/realtimeapiset/nf-realtimeapiset-querythreadcycletime). These counts cover kernel and user work attributed to the thread. The [analysis](../../lab/b32cycles.md) preserves counter deltas and elapsed clocks separately. Cycle counts cannot establish the duration or cause of a suspension.
+
+## Dispatch counters
+
+Create one [dispatch profile](https://learn.microsoft.com/en-us/windows/win32/api/winbase/nf-winbase-enablethreadprofiling) for the current listener thread when opening its trace. Use no hardware counters. A second profile lives in the remote example on its own client thread. Both release their handles on drop. A repeated start, sleep and drop test exercises the switch counter and cleanup.
+
+Sample [ContextSwitchCount](https://learn.microsoft.com/en-us/windows/win32/api/winnt/ns-winnt-performance_data) via ReadThreadProfilingData. Columns 37 and 38 are wrapping deltas since preparation returned through handler entry, and from handler entry through emitting the answer. With no preparation marker, prep_switches is zero by convention and excluded from handoff analysis. The entry and exit snapshots lie slightly inside the handler timestamps. Only the cycle counter brackets the read itself.

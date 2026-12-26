@@ -1128,3 +1128,21 @@ foreach ($trial in 'warm','idle') {
     if ($LASTEXITCODE) { throw $trial }
 }
 ```
+
+## B32 client observation and thread cycles
+
+Use a fresh output directory with all three disposable B32 trees prepared, the normal x86-64-v3 lab flags and an otherwise idle host. Build both programs with phases. The [runner](b32cycles.md) collects one warm pass and one 250 ms pass. The parked pass takes about ten minutes. No administrator rights are required.
+
+```powershell
+cargo build --offline --locked --release --manifest-path tools/catalog/Cargo.toml --features phases --bin catalog --example edits --target-dir target/catalog
+python tools/lab/b32cycles.py target/b32/dispatch target/catalog/release
+```
+
+Recompute the [saved measurements](../../research/b32/cycles/README.md) offline.
+
+```powershell
+python tools/lab/b32cycles.py docs/research/b32/cycles/pilot
+python tools/lab/b32cycles.py docs/research/b32/cycles/dispatch
+```
+
+For the pilot binaries use a separate copy of d29f9f2 and apply [pilot.diff](../../research/b32/cycles/pilot.diff) with git apply --unidiff-zero. The pilot records thread cycles only. Point the current runner at those release artifacts and choose a different destination. The on-disk program digests identify each capture.

@@ -24,6 +24,8 @@ pub struct Refresh {
     #[cfg(feature = "phases")]
     pub read_ns: u128,
     #[cfg(feature = "phases")]
+    pub read_cycles: u64,
+    #[cfg(feature = "phases")]
     pub transfer_ns: u128,
     #[cfg(feature = "phases")]
     pub first_ns: u128,
@@ -265,6 +267,8 @@ impl<'a> Watched<'a> {
         let reader = &mut self.readers[slot];
         #[cfg(feature = "phases")]
         let start = Instant::now();
+        #[cfg(feature = "phases")]
+        let cycles = super::timeline::cycles();
         reader.load(
             &self.watch,
             path,
@@ -274,6 +278,7 @@ impl<'a> Watched<'a> {
         )?;
         #[cfg(feature = "phases")]
         {
+            stats.read_cycles += super::timeline::cycles() - cycles;
             stats.read_ns += start.elapsed().as_nanos();
         }
         let item = &mut self.view.docs[rank];
@@ -574,6 +579,9 @@ impl<'a> Watched<'a> {
                     );
                     #[cfg(feature = "phases")]
                     {
+                        if let Some(trace) = &trace {
+                            sample.prep_switches = trace.profile.switches()?;
+                        }
                         sample.prepared = timeline::now();
                     }
                 }
@@ -585,6 +593,8 @@ impl<'a> Watched<'a> {
                 sample.receipt = ipc::timing::receipt();
                 sample.first_cpu = timeline::cpu();
             }
+            #[cfg(feature = "phases")]
+            let initial = trace.as_ref().map(|t| t.profile.snapshot()).transpose()?;
             if request == "resync" {
                 self.resync()?;
                 return Ok(0);
@@ -634,6 +644,13 @@ impl<'a> Watched<'a> {
             versions[id] = serial;
             #[cfg(feature = "phases")]
             if let Some(trace) = &mut trace {
+                let last = trace.profile.snapshot()?;
+                let initial = initial.unwrap();
+                if sample.prepared != 0 {
+                    sample.prep_switches = initial.switches.wrapping_sub(sample.prep_switches);
+                }
+                sample.host_cycles = last.cycles - initial.cycles;
+                sample.host_switches = last.switches.wrapping_sub(initial.switches);
                 sample.published = timeline::now();
                 sample.last_cpu = timeline::cpu();
                 sample.serial = serial;

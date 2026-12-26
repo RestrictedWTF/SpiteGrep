@@ -47,3 +47,5 @@ When the listener explicitly opts in, the client uses overlap and the listener h
 The overlap callback now passes Dispatch::Poll during active polling. An auxiliary event accepted by wait_io leads to Dispatch::Wake. If a burst request wins the state transition the listener handles that request directly. A timeout that merely checks pipe liveness never calls the watcher. The 250 ms liveness timeout, 600 µs burst budget and 300 µs post-notification budget are unchanged. A Wake by itself cannot establish the duration of an OS sleep.
 
 The [diagnostic timing feature](timing.md) brackets the ready-state swap, records the prior sleep state, and marks completion of the optional signal. The receiver clears the previous receipt on entry and timestamps the ready-state validation before copying or decoding the inline request.
+
+The timing build also records [client staging and observation](timing.md#reply-observation) around the existing event wait. An event wait can return immediately. The flag reports entry into that path, without measuring scheduler residency.

@@ -1,0 +1,127 @@
+diff --git a/crates/ipc/src/mailbox.rs b/crates/ipc/src/mailbox.rs
+index 33b383c..1639b44 100644
+--- a/crates/ipc/src/mailbox.rs
++++ b/crates/ipc/src/mailbox.rs
+@@ -125,0 +126,2 @@ impl Mailbox {
++            #[cfg(feature = "timing")]
++            let prepared = super::timing::now();
+@@ -131 +133,2 @@ impl Mailbox {
+-            if !self.adaptive || parked(&answer.state, budget)? {
++            let waited = !self.adaptive || parked(&answer.state, budget)?;
++            if waited {
+@@ -138,0 +142,2 @@ impl Mailbox {
++            #[cfg(feature = "timing")]
++            super::timing::observed(prepared, waited);
+diff --git a/crates/ipc/src/timing.rs b/crates/ipc/src/timing.rs
+index 11e54f3..aa8f6ce 100644
+--- a/crates/ipc/src/timing.rs
++++ b/crates/ipc/src/timing.rs
+@@ -27,0 +28,3 @@ pub struct Submission {
++    pub prepared: u64,
++    pub observed: u64,
++    pub parked: bool,
+@@ -59,0 +63 @@ pub(super) fn submitted(begin: u64, end: u64, sleeping: bool) {
++        ..Default::default()
+@@ -62,0 +67,8 @@ pub(super) fn submitted(begin: u64, end: u64, sleeping: bool) {
++pub(super) fn observed(prepared: u64, parked: bool) {
++    let mut record = submission();
++    record.prepared = prepared;
++    record.observed = now();
++    record.parked = parked;
++    CLIENT.set(record);
++}
++
+diff --git a/tools/catalog/examples/edits.rs b/tools/catalog/examples/edits.rs
+index 0f7f635..6c422cc 100644
+--- a/tools/catalog/examples/edits.rs
++++ b/tools/catalog/examples/edits.rs
+@@ -56 +56 @@ struct Remote {
+-    timing: [u64; 2],
++    timing: [u64; 3],
+@@ -92 +92 @@ impl Remote {
+-            timing: [0; 2],
++            timing: [0; 3],
+@@ -127,0 +128 @@ impl Remote {
++                self.timing[2] = catalog::timeline::cycles();
+@@ -143,0 +145 @@ impl Remote {
++            self.timing[2] = catalog::timeline::cycles();
+@@ -364 +366 @@ fn main() -> io::Result<()> {
+-            ",serial,saving,closed,applied,finished,client_start,client_end,submit,swapped,sleeping,sent"
++            ",serial,saving,closed,applied,finished,client_start,client_end,submit,swapped,sleeping,sent,stage_end,observed,client_waited,client_cycles,finish_cycles"
+@@ -426,0 +429,2 @@ fn main() -> io::Result<()> {
++        #[cfg(feature = "phases")]
++        let initial_cycles = remote.as_ref().map(|_| catalog::timeline::cycles());
+@@ -458,0 +463 @@ fn main() -> io::Result<()> {
++                catalog::timeline::cycles(),
+@@ -508 +513 @@ fn main() -> io::Result<()> {
+-        if let Some(([serial, applied], finished, push)) = endpoint {
++        if let Some(([serial, applied, staged_cycles], finished, push, final_cycles)) = endpoint {
+@@ -511 +516 @@ fn main() -> io::Result<()> {
+-                ",{serial},{began},{closed},{applied},{finished},{cpu},{after},{},{},{},{}",
++                ",{serial},{began},{closed},{applied},{finished},{cpu},{after},{},{},{},{},{},{},{},{},{}",
+@@ -515 +520,6 @@ fn main() -> io::Result<()> {
+-                push.sent
++                push.sent,
++                push.prepared,
++                push.observed,
++                u8::from(push.parked),
++                final_cycles - initial_cycles.unwrap(),
++                final_cycles - staged_cycles
+diff --git a/tools/catalog/src/live.rs b/tools/catalog/src/live.rs
+index 84b2111..6b4ce3e 100644
+--- a/tools/catalog/src/live.rs
++++ b/tools/catalog/src/live.rs
+@@ -26,0 +27,2 @@ pub struct Refresh {
++    pub read_cycles: u64,
++    #[cfg(feature = "phases")]
+@@ -267,0 +270,2 @@ impl<'a> Watched<'a> {
++        #[cfg(feature = "phases")]
++        let cycles = super::timeline::cycles();
+@@ -276,0 +281 @@ impl<'a> Watched<'a> {
++            stats.read_cycles += super::timeline::cycles() - cycles;
+@@ -586,0 +592 @@ impl<'a> Watched<'a> {
++                sample.host_cycles = timeline::cycles();
+@@ -636,0 +643 @@ impl<'a> Watched<'a> {
++                sample.host_cycles = timeline::cycles() - sample.host_cycles;
+diff --git a/tools/catalog/src/timeline.rs b/tools/catalog/src/timeline.rs
+index 7ca693c..c493693 100644
+--- a/tools/catalog/src/timeline.rs
++++ b/tools/catalog/src/timeline.rs
+@@ -9 +9,2 @@ unsafe extern "system" {
+-
++    fn GetCurrentThread() -> *mut std::ffi::c_void;
++    fn QueryThreadCycleTime(thread: *mut std::ffi::c_void, cycles: *mut u64) -> i32;
+@@ -14,0 +16,9 @@ pub use ipc::timing::now;
++pub fn cycles() -> u64 {
++    let mut value = 0;
++    assert_ne!(
++        unsafe { QueryThreadCycleTime(GetCurrentThread(), &mut value) },
++        0
++    );
++    value
++}
++
+@@ -36,0 +47 @@ pub(crate) struct Sample {
++    pub host_cycles: u64,
+@@ -68 +79 @@ impl Trace {
+-            "serial,wake,collected,callbacks,enter,refreshed,updated,published,host_start,host_end,paths,changed,rescan,drain_ns,read_ns,transfer_ns,armed,signals,wakes,parked_breaks,probe,probed,success,prepared,wait,returned,slot,timeouts,peek,checked,ready,first_ns,last_ns,duplicate_writes"
++            "serial,wake,collected,callbacks,enter,refreshed,updated,published,host_start,host_end,paths,changed,rescan,drain_ns,read_ns,transfer_ns,armed,signals,wakes,parked_breaks,probe,probed,success,prepared,wait,returned,slot,timeouts,peek,checked,ready,first_ns,last_ns,duplicate_writes,host_cycles,read_cycles"
+@@ -75 +86 @@ impl Trace {
+-                "{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{}",
++                "{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{}",
+@@ -109 +120,3 @@ impl Trace {
+-                r.duplicate_writes
++                r.duplicate_writes,
++                s.host_cycles,
++                r.read_cycles
+diff --git a/tools/catalog/tests/answers.rs b/tools/catalog/tests/answers.rs
+index f701be1..2e352df 100644
+--- a/tools/catalog/tests/answers.rs
++++ b/tools/catalog/tests/answers.rs
+@@ -795 +795,5 @@ fn shared_protocol(policy: &str) {
+-            assert_eq!(nums.len(), 34);
++            assert_eq!(nums.len(), 36);
++            assert!(nums[34] >= nums[35]);
++            if nums[15] != 0 {
++                assert!(nums[35] > 0);
++            }

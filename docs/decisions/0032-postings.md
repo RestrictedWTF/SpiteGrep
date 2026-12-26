@@ -73,3 +73,9 @@ Keep a bounded allocation with the incremental line state and reuse connection o
 A modification already represented by the sole pending path needs no new allocation. Use exact UTF-16 equality before constructing another Windows string. Preserve the pending entry, all changes of structure and the parser's validation of the rest of the chain. Keep the comparison bounded to one candidate. The ordinary set still handles multiple filenames and path normalization.
 
 The [paired host trial](../research/b32/duplicate/README.md) separates final drain time from the count of duplicate records across the entire batch. Only diagnostic builds count the records. Neither mode skips the post-close read or changes the index, result protocol or wait budget.
+
+## Separating reply observation from result updates
+
+The original application timer includes the tail of speculative staging, observation of the mailbox transition and applying its data. Keep that aggregate for comparison. Add two client timestamps and record entry into the event wait path. Preserve the protocol, ownership rules, polling budgets and normal release clocks.
+
+Add current-thread cycle deltas behind the phases feature. Compare with elapsed time within each clock on the same machine. Keep the complete first-answer timer as the acceptance test. The [study](../research/b32/cycles/README.md) reports associations with endpoint processors. Assigning a delay to an interrupt or driver requires simultaneous evidence.

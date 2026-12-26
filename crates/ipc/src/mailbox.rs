@@ -123,12 +123,15 @@ impl Mailbox {
             if self.burst {
                 prepare(&|| answer.state.load(Acquire) == IDLE);
             }
+            #[cfg(feature = "timing")]
+            let prepared = super::timing::now();
             let budget = if prior == SLEEP && !self.burst {
                 0
             } else {
                 160
             };
-            if !self.adaptive || parked(&answer.state, budget)? {
+            let waited = !self.adaptive || parked(&answer.state, budget)?;
+            if waited {
                 pair.wait(pipe)?;
             }
             match answer.state.load(Acquire) {
@@ -136,6 +139,8 @@ impl Mailbox {
                 FRAMES => return Ok(None),
                 _ => return Err(io::Error::other("invalid answer state")),
             }
+            #[cfg(feature = "timing")]
+            super::timing::observed(prepared, waited);
         } else if parked(&answer.state, 160)? {
             return Ok(None);
         }

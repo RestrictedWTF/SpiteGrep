@@ -69,3 +69,5 @@ Continue with the same page-bounded cache hints. The eventual refresh drains the
 In a phases build, save the current mailbox receipt at handler entry. The reader also times each file stamp lookup separately while preserving the enclosing file timer and the original pre-read and post-read checks.
 
 The watcher can [recognize an already pending modification](../../../crates/watch/src/lib.md#repeated-writes). The phases build copies the batch count into Refresh after draining the directory. A shortcut in parsing still leaves the path in the set for the usual live read. Structural events still clear readers.
+
+In diagnostic builds the service samples its [thread counters](timeline.md#thread-cycles) inside the handler timestamps, starting at command entry and ending after result emission. The inner samples bracket each Reader load, including both stamp checks in retained mode. A batch sums the deltas of its loads. No system calls for these counters run in ordinary release builds.

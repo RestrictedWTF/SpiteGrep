@@ -25,6 +25,9 @@ pub struct Submission {
     pub end: u64,
     pub sleeping: bool,
     pub sent: u64,
+    pub prepared: u64,
+    pub observed: u64,
+    pub parked: bool,
 }
 
 #[derive(Clone, Copy, Default)]
@@ -57,7 +60,16 @@ pub(super) fn submitted(begin: u64, end: u64, sleeping: bool) {
         end,
         sleeping,
         sent: now(),
+        ..Default::default()
     });
+}
+
+pub(super) fn observed(prepared: u64, parked: bool) {
+    let mut record = submission();
+    record.prepared = prepared;
+    record.observed = now();
+    record.parked = parked;
+    CLIENT.set(record);
 }
 
 pub(super) fn reset() {

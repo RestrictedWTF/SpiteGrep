@@ -180,3 +180,5 @@ The [request handoff trace](handoff/README.md) found a 10.1 to 2.8 µs reduction
 [Reusing the request buffer](frame/README.md) reduced post-idle pre-submission p99 from 5.1 to 2.8 µs. The [rebuilt release](frame/README.md#rebuilt-release) recorded 81.6 µs pooled p99 warm and 114.1 µs after idle. All nine warm and two parked workloads cleared 100 µs at p99. Including the write, the parked p99 was 439.0 µs.
 
 [Skipping repeated filenames](duplicate/README.md) reduced final drain p99 after idle from 4.9 to 0.9 µs in the trace. In regular release the parked median fell from 42.95 to 40.15 µs. Pooled parked p99 increased from 102.9 to 115.3 µs. The changed build passed nine warm and three parked workload p99s.
+
+The [thread profiling study](cycles/README.md) split staging, reply observation and applying changes. In the second parked pass no client entered the answer event wait. In 28 of 32 misses neither the client search nor the service handler had a recorded context switch. The earlier handoff remains a separate interval. These diagnostic runs include counter overhead.

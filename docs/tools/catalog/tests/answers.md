@@ -34,4 +34,8 @@ The 33-field diagnostic host format must preserve ordering between event wait, o
 
 Also bracket every overlap submission in the repeated save loop. Its local publication timestamps must be ordered inside the call.
 
-The current host trace extends the 33 timing fields with a count of repeated modified names. Require exactly 34 numeric fields and keep checking the original timestamp positions. Parser tests in [watch](../../../crates/watch/src/lib.md#repeated-writes) exercise the counter directly.
+The current host trace extends the 33 timing fields with a count of repeated modified names. Check the original timestamp positions even when more counters follow. Parser tests in [watch](../../../crates/watch/src/lib.md#repeated-writes) exercise the counter directly.
+
+The [cycle trace](../src/timeline.md#thread-cycles) adds two more columns after the repeat count. Check that read cycles fit within the enclosing handler count, and check that a timed transfer has a nonzero count.
+
+Two [dispatch counters](../src/timeline.md#dispatch-counters) extend the current schema to 38 columns. Without a host preparation marker the first of these counters must be zero.

@@ -53,7 +53,7 @@ struct Remote {
     window: bool,
     owned: Option<ipc::CompletedWindow>,
     #[cfg(feature = "phases")]
-    timing: [u64; 2],
+    timing: [u64; 3],
 }
 
 impl Remote {
@@ -89,7 +89,7 @@ impl Remote {
             window: matches!(mode, "window" | "signal" | "prime"),
             owned: None,
             #[cfg(feature = "phases")]
-            timing: [0; 2],
+            timing: [0; 3],
         };
         let mut buf = String::new();
         BufReader::new(remote.child.stdout.take().unwrap()).read_line(&mut buf)?;
@@ -125,6 +125,7 @@ impl Remote {
             {
                 self.timing[0] += 1;
                 self.timing[1] = catalog::timeline::now();
+                self.timing[2] = catalog::timeline::cycles();
             }
             let n = stage.matches();
             let done = stage.finish();
@@ -141,6 +142,7 @@ impl Remote {
         {
             self.timing[0] += 1;
             self.timing[1] = catalog::timeline::now();
+            self.timing[2] = catalog::timeline::cycles();
         }
         let n = stage.matches();
         let done = stage.finish();
@@ -349,6 +351,11 @@ fn main() -> io::Result<()> {
     }
     #[cfg(feature = "phases")]
     assert!(pipe.is_none());
+    #[cfg(feature = "phases")]
+    let profile = remote
+        .as_ref()
+        .map(|_| catalog::timeline::Profile::start())
+        .transpose()?;
     let mut state = 0;
     let mut bytes = Vec::new();
     write!(
@@ -361,7 +368,7 @@ fn main() -> io::Result<()> {
     if remote.is_some() {
         write!(
             bytes,
-            ",serial,saving,closed,applied,finished,client_start,client_end,submit,swapped,sleeping,sent"
+            ",serial,saving,closed,applied,finished,client_start,client_end,submit,swapped,sleeping,sent,stage_end,observed,client_waited,client_cycles,finish_cycles,client_switches"
         )?;
     } else {
         write!(
@@ -424,6 +431,8 @@ fn main() -> io::Result<()> {
         let start = Instant::now();
         #[cfg(feature = "phases")]
         let closed = catalog::timeline::now();
+        #[cfg(feature = "phases")]
+        let initial = profile.as_ref().map(|p| p.snapshot()).transpose()?;
         let (count, watch, refresh) = if let Some(live) = &mut engine {
             let mut batch = live.batch()?;
             let watch = start.elapsed().as_nanos();
@@ -458,6 +467,8 @@ fn main() -> io::Result<()> {
                 ipc::timing::submission(),
             )
         });
+        #[cfg(feature = "phases")]
+        let last = profile.as_ref().map(|p| p.snapshot()).transpose()?;
         if let Some(live) = &engine {
             assert!(
                 live.revision() > before && !refresh.rescanned,
@@ -505,14 +516,22 @@ fn main() -> io::Result<()> {
             end.duration_since(saving).as_nanos()
         )?;
         #[cfg(feature = "phases")]
-        if let Some(([serial, applied], finished, push)) = endpoint {
+        if let Some(([serial, applied, staged_cycles], finished, push)) = endpoint {
+            let initial = initial.unwrap();
+            let last = last.unwrap();
             write!(
                 bytes,
-                ",{serial},{began},{closed},{applied},{finished},{cpu},{after},{},{},{},{}",
+                ",{serial},{began},{closed},{applied},{finished},{cpu},{after},{},{},{},{},{},{},{},{},{},{}",
                 push.begin,
                 push.end,
                 u8::from(push.sleeping),
-                push.sent
+                push.sent,
+                push.prepared,
+                push.observed,
+                u8::from(push.parked),
+                last.cycles - initial.cycles,
+                last.cycles - staged_cycles,
+                last.switches.wrapping_sub(initial.switches)
             )?;
         } else {
             write!(
