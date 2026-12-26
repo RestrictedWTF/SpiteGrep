@@ -164,3 +164,5 @@ In the [longer 250 ms idle trial](window/README.md#regular-release-after-250-ms-
 [Early reads on CPython](early/README.md) matched all 374 shadow candidates against full saved bytes. Reusing candidates reduced median file work after dispatch from 29.0 to 1.7 µs, but increased post-close p99 from 116.6 to 163.3 µs. Synchronous speculative reads remain excluded from the shipping host.
 
 The [optional read signal](notify/README.md#regular-release-after-250-ms-idle) cut misses from 244 to 75 in 2,160 post-idle saves per arm with full client copies. It passed 9/9 workloads at p95 and 0/9 at p99. Warm p99 increased from 91.4 to 100.8 µs in the paired burst run. This option requires a compatible writer on local fixed NTFS storage.
+
+A [second release pair with both clocks](clocks/README.md#after-250-ms-idle) used the identical host and a client timing the save as well. Signals cut post-close misses from 257 to 81 but cleared 8/9 at p95 and 0/9 at p99. Pooled p99 from save start was 440.9 µs with directory events and 438.2 µs with signals.

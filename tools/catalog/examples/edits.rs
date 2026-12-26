@@ -348,6 +348,8 @@ fn main() -> io::Result<()> {
         bytes,
         "tree,arm,case,seed,round,query,edit,mask,input,hits,bytes,idle_ns,watch_ns,full_ns"
     )?;
+    #[cfg(not(feature = "phases"))]
+    write!(bytes, ",write_close_ns,transaction_ns")?;
     #[cfg(feature = "phases")]
     if remote.is_some() {
         write!(
@@ -408,7 +410,6 @@ fn main() -> io::Result<()> {
         }
         #[cfg(feature = "phases")]
         let cpu = unsafe { GetCurrentProcessorNumber() };
-        #[cfg(feature = "phases")]
         let saving = Instant::now();
         #[cfg(feature = "phases")]
         let began = catalog::timeline::now();
@@ -438,7 +439,8 @@ fn main() -> io::Result<()> {
                 Default::default(),
             )
         };
-        let full = start.elapsed().as_nanos();
+        let end = Instant::now();
+        let full = end.duration_since(start).as_nanos();
         #[cfg(feature = "phases")]
         let after = unsafe { GetCurrentProcessorNumber() };
         #[cfg(feature = "phases")]
@@ -483,6 +485,13 @@ fn main() -> io::Result<()> {
             "{tree},{arm},{case},{seed},{round},{q},{edit},{mask},{},{count},{},{idle},{watch},{full}",
             data.len(),
             reply_bytes
+        )?;
+        #[cfg(not(feature = "phases"))]
+        write!(
+            bytes,
+            ",{},{}",
+            start.duration_since(saving).as_nanos(),
+            end.duration_since(saving).as_nanos()
         )?;
         #[cfg(feature = "phases")]
         if let Some(([serial, applied], finished)) = endpoint {

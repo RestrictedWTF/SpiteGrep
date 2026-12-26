@@ -77,6 +77,7 @@ def phases(root):
 def report(root):
     edits(root)
     groups = defaultdict(list)
+    extra = defaultdict(list)
     key = [
         "tree",
         "case",
@@ -104,6 +105,11 @@ def report(root):
                     for t in ("all", tree):
                         for q in ("all", r["query"]):
                             groups[r["arm"], t, q].append(int(r["full_ns"]))
+                            if "transaction_ns" in r:
+                                for clock in ("write_close", "full", "transaction"):
+                                    extra[r["arm"], t, q, clock].append(
+                                        int(r[clock + "_ns"])
+                                    )
     output = []
     for (arm, tree, q), values in sorted(groups.items()):
         assert len(values) == len(runs) * 240 * (3 if tree == "all" else 1) * (
@@ -119,6 +125,28 @@ def report(root):
                 sum(v >= 100000 for v in values),
                 max(values) / 1000,
             )
+        )
+    if extra:
+        assert len(extra) == 3 * len(groups)
+        clocks = []
+        for (arm, tree, q, clock), values in sorted(extra.items()):
+            assert len(values) == len(groups[arm, tree, q])
+            clocks.append(
+                (
+                    arm,
+                    tree,
+                    q,
+                    clock,
+                    len(values),
+                    *timing(values),
+                    sum(v >= 100000 for v in values),
+                    max(values) / 1000,
+                )
+            )
+        write(
+            root / "pooled.csv",
+            "arm tree query clock n median_us p95_us p99_us misses max_us",
+            clocks,
         )
     write(
         root / "summary.csv",

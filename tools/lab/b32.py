@@ -133,6 +133,11 @@ def edits(root):
                 assert (
                     0 <= int(row["kept"]) <= min(int(row["bytes"]), int(row["staged"]))
                 )
+            if "write_close_ns" in row or "transaction_ns" in row:
+                saved = int(row["write_close_ns"])
+                assert saved > 0 and saved + int(row["full_ns"]) == int(
+                    row["transaction_ns"]
+                )
             key = tree, row["query"], row["mask"]
             dimensions = row["hits"], row["bytes"]
             assert expected.setdefault(key, dimensions) == dimensions
@@ -141,6 +146,7 @@ def edits(root):
     totals = []
     phases = []
     traffic = []
+    clocks = []
     for (series, arm, tree), runs in sorted(trials.items()):
         assert all(trials.get((series, arm, t)) == runs for t in TREES)
         for case in CASES:
@@ -185,6 +191,23 @@ def edits(root):
                             ),
                         )
                     )
+                if any("write_close_ns" in r for r in data):
+                    for field in ("write_close_ns", "full_ns", "transaction_ns"):
+                        values = [int(r[field]) for r in data]
+                        clocks.append(
+                            (
+                                series,
+                                tree,
+                                arm,
+                                case,
+                                query,
+                                field.removesuffix("_ns"),
+                                len(values),
+                                *timing(values),
+                                sum(v >= 100000 for v in values),
+                                max(values) / 1000,
+                            )
+                        )
                 if "save_ns" in data[0]:
                     assert arm in ("retained", "stream")
                     for row in data:
@@ -247,6 +270,13 @@ def edits(root):
                     )
                 )
     assert totals
+    if clocks:
+        assert len(clocks) == 3 * len(totals)
+        write(
+            root / "clocks.csv",
+            "trial tree arm case query clock n median_us p95_us p99_us misses max_us",
+            clocks,
+        )
     if traffic:
         write(
             root / "traffic.csv",

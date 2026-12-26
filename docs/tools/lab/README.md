@@ -972,3 +972,13 @@ cargo build --offline --locked --release --manifest-path tools/catalog/Cargo.tom
 python tools/lab/b32notify.py target/b32/parkphases target/b32/notifytrace/release phases
 python tools/lab/b32notify.py docs/research/b32/notify/phases
 ```
+
+## B32 release clocks
+
+Use the same fixtures, flags and paired warm and idle commands as [the signal comparison](#b32-read-signals). The client from bcad802 records only post-close time in regular release mode. Use the current driver to record both sides of the save. Keep the release host binary identical across modes. Use a fresh destination for each capture. To verify the archived results without launching any client run the following from the repository root.
+
+```powershell
+python tools/lab/b32notify.py docs/research/b32/clocks/warm
+python tools/lab/b32notify.py docs/research/b32/clocks/idle
+python tools/lab/b32view.py docs/research/b32 target/b32-clocks.html
+```

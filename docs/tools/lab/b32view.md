@@ -9,3 +9,5 @@ If the dispatch subfolder contains a summary, add its paired release trials to t
 When [the window copy experiment](../../research/b32/window/README.md) is available, the regular warm window arm opens first. Choose Independent overlap in the same series for the fixed-start comparison. Select Owned copy · 250 ms idle to inspect the longer release trial for each policy. The pilot and instrumented trials remain separate.
 
 With [the notification runs](../../research/b32/notify/README.md) present, the viewer opens on the signal trial after 250 ms idle. Select the same run with Independent · movable start for its directory-only control. Both modes use retained readers. Earlier registration denotes the 120 µs warm pilot.
+
+If [both clocks](../../research/b32/clocks/README.md) are available the viewer opens on the new parked signal trial. Select close through reply, save through reply or save through close. Each selection reports the number of workloads below 100 µs and the number strictly faster than the opposite mode for the selected pattern and statistic. Earlier trials keep their original post-close boundary and disable this selector.

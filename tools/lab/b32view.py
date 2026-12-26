@@ -35,16 +35,18 @@ a{color:var(--pass)}strong{color:white}tr:hover{background:#1a242e}
 </style>
 <main>
 <header><small>SpiteGrep &nbsp; / &nbsp; B32 &nbsp; · &nbsp; Intel Core i7-14650HX</small>
-<h1>From file close to full reply</h1>
+<h1 id="title">From file close to full reply</h1>
 <p>Windows 10 · 24 logical CPUs eligible · Normal priority · No editor hints</p></header>
 <div class="controls">
 <label>Run<select id="run"></select></label>
+<label>Timing<select id="clock"><option value="full">Close → reply</option><option value="transaction">Save → reply</option><option value="write_close">Save → close</option></select></label>
 <label>Pattern<select id="pattern"><option value="all">All three</option><option value="0">Largest · 0</option><option value="1">Pattern 1</option><option value="2">Pattern 2</option></select></label>
 <label>Percentile<select id="metric"><option value="p99_us">p99</option><option value="p95_us">p95</option><option value="median_us">Median</option><option value="max_us">Maximum</option></select></label></div>
 <div class="result" id="result" aria-live="polite"></div>
 <div class="scroll"><table><thead><tr><th>Tree · edit</th><th>Time, µs</th><th class="bar">100 µs target</th><th>≥ 100 µs</th><th>Samples</th></tr></thead><tbody id="cells"></tbody></table></div>
 <p class="note" id="notes"></p>
-<p class="note">The optional 250 ms pause and the save precede the timer. Each result includes every relative path and matching line. All answers were checked byte for byte. The three-pattern mix gives equal weight to each query. A passing percentile can hide slower individual queries.</p>
+<p class="note" id="scope"></p>
+<p class="note">The optional 250 ms pause always precedes the timer. Each result includes every relative path and matching line. All answers were checked byte for byte. The three-pattern mix gives equal weight to each query. A passing percentile can hide slower individual queries.</p>
 <h2>Reopen through first full answer</h2>
 <p>Median of eight fresh mappings in a running process with warm files. Includes source validation and a large pair query. Excludes live reconciliation and process launch.</p>
 <div class="scroll"><table><thead><tr><th>Tree</th><th>Rebuild, ms</th><th>Map, ms</th><th>Speedup</th><th>Extra disk, MB</th></tr></thead><tbody id="opens"></tbody></table></div>
@@ -58,19 +60,33 @@ const data=PAYLOAD;
 const el=id=>document.getElementById(id);
 const trees={python:"CPython · 725",cpython:"CPython · 3,196",blood:"Blood · 6,228"};
 const modes={signal:"Independent · read signals",window:"Independent · movable start",retained:"Tracked · shared handles",direct:"Uncached · reopen files",tracked:"Tracked · reopen files",strict:"Independent · reopen files",overlap:"Independent overlap",adaptive:"Independent adaptive wait",shared:"Independent shared memory",pipe:"Independent pipe",stream:"Tracked · streaming stores"};
-const setNames={notifyidle:"Read signals · 250 ms idle",notifywarm:"Read signals · warm",earlywarm:"Earlier registration · warm",windowwarm:"Owned copy · warm",windowidle:"Owned copy · 250 ms idle",linesafter:"SIMD line spans · warm",linesbefore:"4 KiB control · warm",pollafter:"Direct poll · warm",idleafter:"Direct poll · 250 ms idle",pollbefore:"Direct poll control",after:"Event probe · warm",before:"Event probe control",policy:"Open policy · warm",pages:"Original · warm",matrix:"Coarse pages · warm",idleservice:"Original · 250 ms idle",delta:"Warm · delta",idle:"Delta · 250 ms idle",reuse:"Earlier build",control:"Control",confirm:"Confirmation",idletiming:"250 ms · instrumented"};
+const setNames={dualidle:"Both clocks · 250 ms idle",dualwarm:"Both clocks · warm",notifyidle:"Read signals · 250 ms idle",notifywarm:"Read signals · warm",earlywarm:"Earlier registration · warm",windowwarm:"Owned copy · warm",windowidle:"Owned copy · 250 ms idle",linesafter:"SIMD line spans · warm",linesbefore:"4 KiB control · warm",pollafter:"Direct poll · warm",idleafter:"Direct poll · 250 ms idle",pollbefore:"Direct poll control",after:"Event probe · warm",before:"Event probe control",policy:"Open policy · warm",pages:"Original · warm",matrix:"Coarse pages · warm",idleservice:"Original · 250 ms idle",delta:"Warm · delta",idle:"Delta · 250 ms idle",reuse:"Earlier build",control:"Control",confirm:"Confirmation",idletiming:"250 ms · instrumented"};
 const runs=[...new Set(data.edits.map(r=>r.trial+"/"+r.arm))].sort((a,b)=>Object.keys(setNames).indexOf(a.split("/")[0])-Object.keys(setNames).indexOf(b.split("/")[0]));
 for(const id of runs){
  const [series,arm]=id.split("/");
  el("run").add(new Option((setNames[series]||series)+" / "+modes[arm],id));
 }
-el("run").value=runs.includes("notifyidle/signal")?"notifyidle/signal":runs.includes("windowwarm/window")?"windowwarm/window":runs.includes("linesafter/overlap")?"linesafter/overlap":runs.includes("pollafter/overlap")?"pollafter/overlap":runs.includes("pages/overlap")?"pages/overlap":runs[0];
+el("run").value=runs.includes("dualidle/signal")?"dualidle/signal":runs.includes("notifyidle/signal")?"notifyidle/signal":runs.includes("windowwarm/window")?"windowwarm/window":runs.includes("linesafter/overlap")?"linesafter/overlap":runs.includes("pollafter/overlap")?"pollafter/overlap":runs.includes("pages/overlap")?"pages/overlap":runs[0];
 function draw(){
  const run=el("run").value, field=el("metric").value;
- const rows=data.edits.filter(r=>r.trial+"/"+r.arm===run&&r.query===el("pattern").value);
+ const hasClocks=run.startsWith("dual");
+ const clock=el("clock");
+ clock.disabled=!hasClocks;
+ if(!hasClocks||!clock.value)clock.value="full";
+ const span=clock.value;
+ const series=hasClocks?data.clocks:data.edits;
+ const subset=series.filter(r=>r.trial===run.split("/")[0]&&r.query===el("pattern").value&&(!hasClocks||r.clock===span));
+ const rows=subset.filter(r=>r.arm===run.split("/")[1]);
+ el("title").textContent=span==="full"?"From file close to full reply":span==="transaction"?"From save start to full reply":"Time to write and close the file";
+ el("scope").textContent=span==="transaction"?"Includes the write, close, search and full client copy.":span==="write_close"?"Only the file save is timed here. The query runs after this clock stops.":hasClocks?"Includes search and the complete private copy. Select Save → reply to include the write.":"Excludes the save. This earlier run recorded only post-close latency.";
  const peak=Math.max(120,...rows.map(r=>+r[field]));
  const pass=rows.filter(r=>+r[field]<100).length;
  el("result").textContent=pass+" of "+rows.length+" workloads below 100 µs · "+el("metric").selectedOptions[0].text;
+ if(hasClocks){
+  const paired=subset.filter(r=>r.arm!==rows[0].arm);
+  const faster=rows.filter(r=>+r[field]<+paired.find(s=>s.tree===r.tree&&s.case===r.case)[field]).length;
+  el("result").textContent+=" · Faster in "+faster+"/9 vs "+(rows[0].arm==="signal"?"directory only":"read signals");
+ }
  el("cells").replaceChildren();
  for(const t in trees)for(const r of rows.filter(r=>r.tree===t)){
   const v=+r[field],tone=v<100?"pass":"miss";
@@ -85,7 +101,7 @@ function draw(){
  const arm=rows[0].arm;
  el("notes").textContent=arm==="signal"?"Independent service with retained readers, optional early signals and a movable private copy. The host reads the saved file after receiving the request.":arm==="window"?"Independent service with a fresh contiguous client copy. The start of the private answer can shift to preserve more pages. The same 600 µs polling budget applies.":(arm==="shared"||arm==="adaptive"||arm==="overlap"||arm==="strict")?"Independent host with a shared mailbox. Includes delivery of changes and a fresh full client copy. Overlap and adaptive wait can poll for 600 µs before parking.":arm==="pipe"?"Persistent independent process with retained handles and three registered patterns. Includes the request write and all pipe delivery.":arm==="direct"?"Embedded Rust. Fresh lookup for a precompiled pattern on every request.":"Embedded Rust. Three registered answers are incrementally updated. The caller receives a complete private copy.";
 }
-for(const id of ["run","pattern","metric"])el(id).onchange=draw;
+for(const id of ["run","pattern","metric","clock"])el(id).onchange=draw;
 draw();
 function row(table,values){
  const tr=el(table).insertRow();
@@ -117,6 +133,7 @@ def render(root):
 
         mixed[t] = group("mixed")[7:10] + [group("pair")[9]]
     payload = {
+        "clocks": [],
         "edits": read(root / "edits.csv"),
         "restart": read(root / "restart.csv"),
         "mixed": mixed,
@@ -145,6 +162,14 @@ def render(root):
             for entry in read(path):
                 entry["trial"] = prefix + entry["trial"]
                 payload["edits"].append(entry)
+    for folder in ("warm", "idle"):
+        path = root / "clocks" / folder / "clocks.csv"
+        if path.is_file():
+            for entry in read(path):
+                entry["trial"] = "dual" + entry["trial"]
+                payload["clocks"].append(entry)
+                if entry["clock"] == "full":
+                    payload["edits"].append(entry)
     return PAGE.replace("PAYLOAD", json.dumps(payload).replace("<", r"\u003c"))
 
 

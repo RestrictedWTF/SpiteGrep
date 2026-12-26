@@ -87,3 +87,5 @@ The [read preparation trials](../research/b32/prepare/README.md) show the cost o
 The [early read experiment](../research/b32/early/README.md) rejected blocking file work in the wake callback. Preserve the early notification benefit while avoiding synchronous I/O before the request. Check both clocks and keep the automatic directory watcher as a fallback.
 
 The [read signal comparison](../research/b32/notify/README.md#profiling-the-save-and-reply-together) reduced post-close dispatch time. Keep the option explicit for compatible writers. Evaluate read and comparison together, preserve both file checks, and keep the service interruptible during prefetch. Record both clocks in future release comparisons. Require full answer bytes, same-size edits and all nine per-workload distributions.
+
+The [release driver now measures both clocks](../research/b32/clocks/README.md). Keep these paired measurements for future changes and distinguish any work moved into the save. The parked service target starts at file close and includes the client's entire owned result. A separate save-through-reply claim requires evidence about the writer as well.
