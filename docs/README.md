@@ -13,3 +13,5 @@
 - [Measurement launcher](tools/lab/measure.md)
 - [Disassembly export](tools/lab/assembly.md)
 - [Statistics](tools/lab/summary.md)
+- [Reproduction guide](tools/lab/README.md)
+- [Run manifest](research/i7-14650hx/manifest.md)

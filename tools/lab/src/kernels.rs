@@ -172,6 +172,13 @@ pub fn arms(mode: usize) -> Vec<(&'static str, Kernel)> {
         .into_iter()
         .map(|(label, k)| (label, k[mode]))
         .collect::<Vec<_>>();
+    if mode == 2 {
+        v.extend([
+            ("rust_zip", rust_zip as Kernel),
+            ("archmage_zip", archmage_zip as Kernel),
+            ("fearless_zip", fearless_zip as Kernel),
+        ]);
+    }
     if mode < 3 {
         v.extend([("scalar", scalar as Kernel), ("auto", auto_loop as Kernel)]);
     }
@@ -181,3 +188,63 @@ pub fn arms(mode: usize) -> Vec<(&'static str, Kernel)> {
     v.push(("control", [rust_r as Kernel, rust_f, rust_p, rust_m][mode]));
     v
 }
+
+#[inline(always)]
+fn pair_native(a: &[u8; 32], b: &[u8; 32]) -> u32 {
+    unsafe {
+        let x = _mm256_loadu_si256(a.as_ptr().cast());
+        let y = _mm256_loadu_si256(b.as_ptr().cast());
+        let sign = _mm256_cmpeq_epi8(x, _mm256_set1_epi8(61));
+        let digit = _mm256_cmpeq_epi8(
+            _mm256_and_si256(y, _mm256_set1_epi8(-2)),
+            _mm256_set1_epi8(56),
+        );
+        _mm256_movemask_epi8(_mm256_and_si256(sign, digit)) as u32
+    }
+}
+
+#[attune(v3, import_intrinsics)]
+fn pair_mage(a: &[u8; 32], b: &[u8; 32]) -> u32 {
+    let _token = X64V3Token::from_context();
+    let x = _mm256_loadu_si256(a);
+    let y = _mm256_loadu_si256(b);
+    let sign = _mm256_cmpeq_epi8(x, _mm256_set1_epi8(61));
+    let digit = _mm256_cmpeq_epi8(
+        _mm256_and_si256(y, _mm256_set1_epi8(-2)),
+        _mm256_set1_epi8(56),
+    );
+    _mm256_movemask_epi8(_mm256_and_si256(sign, digit)) as u32
+}
+
+#[inline(always)]
+fn pair_fearless(a: &[u8; 32], b: &[u8; 32]) -> u32 {
+    let s = fearless_simd::Level::baseline().as_avx2().unwrap();
+    let x = u8x32::from_slice(s, a);
+    let y = u8x32::from_slice(s, b);
+    (x.simd_eq(61) & (y & 254u8).simd_eq(56)).to_bitmask() as u32
+}
+
+macro_rules! paired {
+    ($name:ident, $classify:ident) => {
+        #[unsafe(no_mangle)]
+        #[inline(never)]
+        unsafe extern "C" fn $name(data: *const u8, len: i32, _: *mut u64, _: u32) -> u64 {
+            let src = unsafe { std::slice::from_raw_parts(data, len as usize + 1) };
+            let left = src.as_chunks::<32>().0;
+            let right = src[1..].as_chunks::<32>().0;
+            left.iter()
+                .zip(right)
+                .map(|(a, b)| $classify(a, b).count_ones() as u64)
+                .sum()
+        }
+    };
+}
+
+#[inline(always)]
+fn mate(a: &[u8; 32], b: &[u8; 32]) -> u32 {
+    unsafe { pair_mage(a, b) }
+}
+
+paired!(rust_zip, pair_native);
+paired!(archmage_zip, mate);
+paired!(fearless_zip, pair_fearless);

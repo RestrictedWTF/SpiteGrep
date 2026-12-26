@@ -49,5 +49,7 @@ def summarize(bench):
                 rows.writerow([*case, arm, label, *(f'{n:.5f}' for n in numbers)])
 
 
-summarize('b0')
+if (root / 'b0.csv').exists():
+    summarize('b0')
+rng.seed(2226)
 summarize('b1')

@@ -15,7 +15,7 @@ symbols = {}
 for name, addr in re.findall(r'^\s*0001:\w+\s+(\S+)\s+([0-9a-fA-F]+)\s+f\s+', table, re.M):
     symbols[name] = int(addr, 16)
 names = [f'{name}_{kind}' for name in ['rust', 'archmage', 'fearless', 'ispc', 'highway']
-         for kind in 'rfpm'] + ['scalar', 'auto_loop', 'library']
+         for kind in 'rfpm'] + ['scalar', 'auto_loop', 'library', 'rust_zip', 'archmage_zip', 'fearless_zip']
 binary_id = hashlib.sha256(binary.read_bytes()).hexdigest()
 print('lab.exe', binary_id)
 with (out / 'index.csv').open('w', newline='') as index:
