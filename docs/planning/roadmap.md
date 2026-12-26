@@ -50,3 +50,7 @@ Measure parameter binding, first-use costs and steady-state counts with equal-si
 ## B28 · Profile-guided compilation
 
 Train an instrumented binary on an independent corpus, confirm full output behavior and compare both builds with the same third-party packages across four passes. Recheck the retained SDK separately. See the [decision](../decisions/0028-profile.md) and [evidence](../research/b28/README.md).
+
+## B29 · Persistent archives
+
+Validate a mapped generation, benchmark transposed trigram rows and compare exact source reconciliation with snapshot queries. Keep archive creation opt-in. See the [report](../research/b29/README.md).

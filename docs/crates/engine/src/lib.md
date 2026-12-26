@@ -17,3 +17,7 @@ If the earlier plans fail and a [required literal](plan.md) exists, use a [SIMD 
 ## B25
 
 Automatic plain literals accept lengths 1–256. Exact counts choose the [short counter](../../scan/src/brief.md) when a one KiB prefix has at least two occurrences in a block of at least four KiB. Trigrams remain limited to lengths 3–64. The [case guard](case.md) allows the [folded probe plan](../../scan/src/fold.md) for simple case-insensitive literals on eligible blocks. The callback emits at most one line per hit line and returns the next eligible position.
+
+## B29
+
+Export [Requirement](index.md#b29) for use by separate candidate filters. Existing automatic search and explicit strategy selection continue to verify matching lines.

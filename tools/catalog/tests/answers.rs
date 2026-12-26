@@ -1,0 +1,210 @@
+use catalog::{Document, Mapping, create};
+use engine::{Backend, Query, Strategy};
+use std::{fs, path::PathBuf};
+
+struct Fixture(PathBuf);
+
+impl Fixture {
+    fn new(label: &str) -> Self {
+        let root = std::env::temp_dir().join(format!("sg-catalog-{}-{label}", std::process::id()));
+        fs::create_dir(&root).unwrap();
+        Self(root)
+    }
+}
+impl Drop for Fixture {
+    fn drop(&mut self) {
+        fs::remove_dir_all(&self.0).unwrap();
+    }
+}
+
+fn doc(id: usize, data: &[u8]) -> Document {
+    Document {
+        name: format!("files/{id:06}.rs"),
+        data: data.to_vec(),
+    }
+}
+
+fn check(view: &catalog::View, docs: &[Document]) {
+    for pattern in [
+        "",
+        "a",
+        "aa",
+        "β",
+        "Foo",
+        "bar|Foo",
+        "(?i)foo",
+        "Kilo",
+        "^start",
+        "XYZ|no-such-thing",
+        "abc.*xyz",
+        r"abc[A-Z][0-9].*xyz[0-9]",
+        "(?i)kilo",
+        "(?-u)\\xFF",
+        "A[1-8]",
+        "archiveNEW",
+        "changedABC",
+        "step_273",
+    ] {
+        let q = Query::new(pattern, Backend::default(), Strategy::Auto).unwrap();
+        let verifier = Query::new(pattern, Backend::Scalar, Strategy::Reference).unwrap();
+        let mut bytes = Vec::new();
+        let mut n = 0;
+        let mut selected = vec![];
+        for (i, d) in docs.iter().enumerate() {
+            let found = verifier
+                .search(&d.data, |line| {
+                    bytes.extend_from_slice(d.name.as_bytes());
+                    bytes.push(b':');
+                    bytes.extend_from_slice(line);
+                    bytes.push(10);
+                    Ok(())
+                })
+                .unwrap();
+            n += found;
+            if found != 0 {
+                selected.push(i);
+            }
+        }
+        let mut ids = vec![];
+        assert_eq!(view.count(&q, &mut ids).unwrap(), n, "{pattern}");
+        assert!(ids.windows(2).all(|p| p[0] < p[1]));
+        assert!(selected.iter().all(|i| ids.binary_search(i).is_ok()));
+        let mut actual = vec![];
+        assert_eq!(view.lines(&q, &mut ids, &mut actual).unwrap(), n);
+        assert_eq!(actual, bytes, "{pattern}");
+    }
+}
+
+#[test]
+fn snapshot_and_changed_ordinals() {
+    let f = Fixture::new("edits");
+    let mut seed = 0x3141592u32;
+    for size in [0, 1, 2, 63, 64, 65, 127, 128, 129, 313] {
+        let make = |seed: &mut u32| {
+            (0..size)
+                .map(|i| {
+                    let mut bytes = Vec::new();
+                    for _ in 0..i % 99 {
+                        *seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
+                        bytes.push((*seed >> 24) as u8);
+                    }
+                    if i % 7 == 0 {
+                        bytes.extend_from_slice("abcC1..xyz3\nKilo β\nstart Foo".as_bytes());
+                    }
+                    if i % 5 == 0 {
+                        bytes.extend_from_slice(b"\xff\0bar\n");
+                    }
+                    bytes.extend_from_slice(format!("\nstep_{i}").as_bytes());
+                    doc(2 * i, &bytes)
+                })
+                .collect::<Vec<_>>()
+        };
+        let mut again = seed;
+        let path = f.0.join(size.to_string());
+        create(&path, make(&mut seed), 10).unwrap();
+        let map = Mapping::open(&path).unwrap();
+        let index = map.validate().unwrap();
+        let mut live = make(&mut again);
+        check(&index.snapshot(), &live);
+        let same = index.reconcile(&live).unwrap();
+        assert_eq!(same.unindexed(), 0);
+        check(&same, &live);
+        live.retain(|d| !d.name.ends_with("2.rs"));
+        for d in live.iter_mut().step_by(5) {
+            d.data = b"changedABC\nFoo".to_vec();
+        }
+        live.push(doc(1, b"archiveNEW\nFoo"));
+        live.sort_unstable_by(|a, b| a.name.cmp(&b.name));
+        let changed = index.reconcile(&live).unwrap();
+        assert!(changed.unindexed() > 0);
+        check(&changed, &live);
+        check(&index.reconcile(&[]).unwrap(), &[]);
+    }
+}
+
+#[test]
+fn corruption_and_same_size_rewrite() {
+    let f = Fixture::new("validation");
+    let path = f.0.join("test.sgx");
+    assert!(create(&path, vec![doc(1, b""), doc(1, b"abc")], 16).is_err());
+    assert!(create(&path, vec![], 9).is_err());
+    create(&path, vec![doc(0, b"abc")], 14).unwrap();
+    assert!(create(&path, vec![], 14).is_err());
+    let original = fs::read(&path).unwrap();
+    {
+        let map = Mapping::open(&path).unwrap();
+        assert!(fs::OpenOptions::new().write(true).open(&path).is_err());
+        let index = map.validate().unwrap();
+        let q = Query::new("Foo", Backend::default(), Strategy::Auto).unwrap();
+        assert_eq!(index.snapshot().count(&q, &mut vec![]).unwrap(), 0);
+        let live = [doc(0, b"Foo")];
+        assert_eq!(
+            index
+                .reconcile(&live)
+                .unwrap()
+                .count(&q, &mut vec![])
+                .unwrap(),
+            1
+        );
+        assert!(index.reconcile(&[doc(2, b""), doc(1, b"")]).is_err());
+    }
+    for n in [0, 1, 16, 17, original.len() - 1] {
+        fs::write(&path, &original[..n]).unwrap();
+        if let Ok(m) = Mapping::open(&path) {
+            assert!(m.validate().is_err());
+        }
+    }
+    let mut corrupt = original;
+    corrupt[34] ^= 1;
+    fs::write(&path, &corrupt).unwrap();
+    assert!(Mapping::open(&path).unwrap().validate().is_err());
+    let mut bogus = vec![0u8; 128];
+    bogus.extend_from_slice(&xxhash_rust::xxh3::xxh3_128(&bogus).to_le_bytes());
+    fs::write(&path, &bogus).unwrap();
+    assert!(Mapping::open(&path).unwrap().validate().is_err());
+}
+
+#[test]
+fn cli_live_and_saved_are_distinct() {
+    use std::process::Command;
+    let f = Fixture::new("commands");
+    let cwd = &f.0;
+    let input = cwd.join("input");
+    fs::create_dir(&input).unwrap();
+    fs::write(input.join("x"), b"Foo\n").unwrap();
+    fs::write(input.join("z"), b"Bar\n").unwrap();
+    let run = |args: &[&str]| {
+        Command::new(env!("CARGO_BIN_EXE_catalog"))
+            .current_dir(cwd)
+            .args(args)
+            .output()
+            .unwrap()
+    };
+    assert!(!run(&["build", "input", "input/bad"]).status.success());
+    assert!(run(&["build", "input", "save.sgx"]).status.success());
+    assert!(!run(&["build", "input", "save.sgx"]).status.success());
+    let stamp = fs::metadata(input.join("x")).unwrap().modified().unwrap();
+    fs::write(input.join("x"), b"Bar\n").unwrap();
+    fs::File::options()
+        .write(true)
+        .open(input.join("x"))
+        .unwrap()
+        .set_modified(stamp)
+        .unwrap();
+    fs::remove_file(input.join("z")).unwrap();
+    fs::write(input.join("a"), b"Bar\nBar\n").unwrap();
+    for (args, expected) in [
+        (vec!["snapshot-count", "save.sgx", "Bar"], &b"1\n"[..]),
+        (vec!["snapshot-lines", "save.sgx", "Bar"], b"z:Bar\n"),
+        (vec!["live-count", "save.sgx", "Bar", "input"], b"3\n"),
+        (
+            vec!["live-lines", "save.sgx", "Bar", "input"],
+            b"a:Bar\na:Bar\nx:Bar\n",
+        ),
+        (vec!["live-count", "save.sgx", "Foo", "input"], b"0\n"),
+    ] {
+        let out = run(&args);
+        assert!(out.status.success(), "{:?}", out.stderr);
+        assert_eq!(out.stdout, expected);
+    }
+}

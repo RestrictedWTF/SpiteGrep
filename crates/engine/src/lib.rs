@@ -1,7 +1,7 @@
 mod case;
 mod index;
 mod plan;
-pub use index::Signature;
+pub use index::{Requirement, Signature};
 
 use memchr::{memchr, memchr_iter, memrchr};
 use plan::{Check, Plan};

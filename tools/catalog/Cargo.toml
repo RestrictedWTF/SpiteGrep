@@ -1,0 +1,17 @@
+[workspace]
+
+[package]
+name = "catalog"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+engine = { path = "../../crates/engine" }
+scan = { path = "../../crates/scan" }
+memmap2 = "=0.9.12"
+rkyv = "=0.8.18"
+xxhash-rust = { version = "=0.8.19", features = ["xxh3"] }
+
+[profile.release]
+codegen-units = 1

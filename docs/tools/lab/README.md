@@ -635,3 +635,26 @@ python tools/lab/b28host.py target/b28 $bg $rg14 $rg16
 ```
 
 To recompute summaries from archived data, use `python tools/lab/b28.py docs/research/b28` and `python tools/lab/b22.py docs/research/b28/session`.
+
+## B29
+
+Use the B10 CPython and Blood fixtures. Run the catalog in an isolated build directory. The measure example creates archives with complete source bytes. Choose new output directories on reruns and keep the archives private.
+
+```powershell
+$env:RUSTFLAGS = '-C target-cpu=x86-64-v3'
+$env:CARGO_TARGET_DIR = "$PWD/target/catalog"
+$m = 'tools/catalog/Cargo.toml'
+cargo test --locked --release --manifest-path $m
+cargo build --locked --release --manifest-path $m --bins --examples
+foreach ($bits in 16,12,18) {
+    foreach ($tree in 'cpython','blood') {
+        ./target/catalog/release/examples/measure.exe target/b10/$tree target/b29/$tree-$bits $bits 32
+        if ($LASTEXITCODE) { throw 'catalog trial failed' }
+    }
+}
+python tools/lab/b29.py target/b29
+./target/catalog/release/catalog.exe snapshot-count target/b29/cpython-16/index.sgx PyErr_SetString
+./target/catalog/release/catalog.exe live-count target/b29/cpython-16/index.sgx PyErr_SetString target/b10/cpython
+```
+
+For another directory, use `catalog build ROOT ARCHIVE [BITS]` once. The two count commands also support snapshot-lines and live-lines. To reproduce the archived tables offline, use `python tools/lab/b29.py docs/research/b29`.

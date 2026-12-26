@@ -1,5 +1,29 @@
 use super::{Check, Query};
 
+#[derive(Clone, Copy, Debug)]
+pub enum Requirement<'a> {
+    All,
+    Literal(&'a [u8]),
+    Either(&'a [u8], &'a [u8]),
+    Both(&'a [u8], &'a [u8]),
+}
+
+impl Query {
+    pub fn requirement(&self) -> Requirement<'_> {
+        if let Some(anchor) = &self.required {
+            return Requirement::Literal(anchor.finder.needle());
+        }
+        match self.plan.as_ref().map(|p| &p.check) {
+            Some(Check::Literals(a, b)) => Requirement::Either(a, b),
+            Some(Check::Ordered(order)) => {
+                let [a, b] = order.prefixes();
+                Requirement::Both(a, b)
+            }
+            None => Requirement::All,
+        }
+    }
+}
+
 pub struct Signature {
     bits: Box<[u64]>,
     shift: u32,
@@ -24,13 +48,11 @@ impl Signature {
     }
 
     pub fn candidate(&self, q: &Query) -> bool {
-        if let Some(anchor) = &q.required {
-            return self.admits(anchor.finder.needle());
-        }
-        match q.plan.as_ref().map(|p| &p.check) {
-            Some(Check::Literals(a, b)) => self.admits(a) || self.admits(b),
-            Some(Check::Ordered(order)) => order.prefixes().into_iter().all(|s| self.admits(s)),
-            None => true,
+        match q.requirement() {
+            Requirement::All => true,
+            Requirement::Literal(s) => self.admits(s),
+            Requirement::Either(a, b) => self.admits(a) || self.admits(b),
+            Requirement::Both(a, b) => self.admits(a) && self.admits(b),
         }
     }
 }

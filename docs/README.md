@@ -187,3 +187,7 @@
 ## B28
 
 - [Decision](decisions/0028-profile.md), [build](tools/lab/b28build.md), [training](tools/lab/b28train.md), [validation](tools/lab/b28.md), [host checks](tools/lab/b28host.md), [commands](tools/lab/README.md#b28) and [measurements](research/b28/README.md)
+
+## B29
+
+- [Decision](decisions/0029-catalog.md), [required literals](crates/engine/src/index.md#b29), [archive](tools/catalog/src/lib.md), [commands](tools/catalog/src/main.md), [tests](tools/catalog/tests/answers.md), [measurements](tools/catalog/examples/measure.md), [summaries](tools/lab/b29.md), [reproduction](tools/lab/README.md#b29) and [results](research/b29/README.md)
