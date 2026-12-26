@@ -1167,3 +1167,36 @@ Regenerate reports from the [archived rows](../../research/b32/intent/README.md)
 ```powershell
 python tools/lab/b32intent.py docs/research/b32/intent
 ```
+
+## B32 source and scratch prefetch
+
+Use separate copies of f829ee9 and git apply --unidiff-zero with [buffers.diff](../../research/b32/buffers/buffers.diff) or [order.diff](../../research/b32/buffers/order.diff), one patch per checkout. With x86-64-v3 release flags set, run this build command in each.
+
+```powershell
+cargo build --offline --locked --release --manifest-path tools/catalog/Cargo.toml --features phases --bin catalog --example edits --target-dir target/catalog
+```
+
+From the lab checkout with its three disposable trees run the [collector](b32buffers.md). INPUT_RELEASE and ORDER_RELEASE point to the respective target/catalog/release directories. Choose unused capture paths ending in inputs and order. Collection is serial and includes about 15 minutes of parked saves per build.
+
+```powershell
+python tools/lab/b32buffers.py target/b32/buffers/inputs $INPUT_RELEASE
+python tools/lab/b32buffers.py target/b32/buffers/order $ORDER_RELEASE
+```
+
+The archived rows support a separate offline check.
+
+```powershell
+python tools/lab/b32buffers.py docs/research/b32/buffers/inputs
+python tools/lab/b32buffers.py docs/research/b32/buffers/order
+```
+
+For the release check use a clean f829ee9 and a second copy with [reverse.diff](../../research/b32/buffers/reverse.diff) applied using git apply --unidiff-zero. Build --bins --examples in both with phases disabled. FORWARD and REVERSE are their release directories. Collect with the same unmodified client.
+
+```powershell
+foreach ($mode in 'warm','idle') {
+    python tools/lab/b32pair.py "target/b32/buffers/release/$mode" $mode prime "$FORWARD/examples/edits.exe" "$FORWARD/catalog.exe" "$REVERSE/catalog.exe"
+    if ($LASTEXITCODE) { throw $mode }
+}
+```
+
+For existing runs call python tools/lab/b32pair.py with only the path to each archived release directory, warm or idle.

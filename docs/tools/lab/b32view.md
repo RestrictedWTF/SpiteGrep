@@ -19,3 +19,5 @@ The [parked preparation runs](../../research/b32/gate/README.md) add regular rel
 The [request storage comparison](../../research/b32/frame/README.md) adds paired warm, reverse and short idle trials. The two Request reuse release entries report a separate full-length run after rebuilding both programs. The viewer opens on the longer parked trial. Its three clocks remain selectable. Its table omits the comparator because that trial measured only one build.
 
 Load the [repeated notification trials](../../research/b32/duplicate/README.md) alongside the other dual-clock pairs. Both hosts use prime. Map before to the control and after to the watcher shortcut. Prefer the idle comparison when available. The three clock choices use the same matched inputs.
+
+The [page order comparison](../../research/b32/buffers/README.md#release-check) shows the uninstrumented forward and reverse hosts. Default to the parked forward control when present. Each side uses the fixed client and prime policy. Both the complete answer clock and the two save clocks remain selectable.

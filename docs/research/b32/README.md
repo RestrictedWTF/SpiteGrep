@@ -184,3 +184,5 @@ The [request handoff trace](handoff/README.md) found a 10.1 to 2.8 µs reduction
 The [thread profiling study](cycles/README.md) split staging, reply observation and applying changes. In the second parked pass no client entered the answer event wait. In 28 of 32 misses neither the client search nor the service handler had a recorded context switch. The earlier handoff remains a separate interval. These diagnostic runs include counter overhead.
 
 The [write prefetch trial](intent/README.md) reached 107 of the 108 largest parked edits. Their median paired transfer took 0.7 µs longer. The unchanged read hints remain in the service.
+
+[Separating the two prefetch inputs](buffers/README.md) cut the largest file group's parked misses from 29 without hints to two with both. In a separate release comparison, [reversing page order](buffers/README.md#release-check) lowered pooled parked p99 from 108.4 to 100.2 µs and raised warm p99 from 87.0 to 107.2 µs. Keep forward order.

@@ -1,0 +1,11 @@
+diff --git a/tools/catalog/src/live.rs b/tools/catalog/src/live.rs
+index 80caba5..85bd0ac 100644
+--- a/tools/catalog/src/live.rs
++++ b/tools/catalog/src/live.rs
+@@ -451 +451 @@ impl<'a> Watched<'a> {
+-        for page in 0..source
++        for page in (0..source
+@@ -455 +455,2 @@ impl<'a> Watched<'a> {
+-            .div_ceil(4096)
++            .div_ceil(4096))
++            .rev()

@@ -1,0 +1,70 @@
+diff --git a/tools/catalog/src/live.rs b/tools/catalog/src/live.rs
+index 80caba5..72bbc69 100644
+--- a/tools/catalog/src/live.rs
++++ b/tools/catalog/src/live.rs
+@@ -450,0 +451,9 @@ impl<'a> Watched<'a> {
++        #[cfg(feature = "phases")]
++        let hints = sample.hints;
++        #[cfg(not(feature = "phases"))]
++        let hints = 3;
++        if hints == 0 {
++            return;
++        }
++        let source = if hints & 1 != 0 { source } else { &[] };
++        let buffer = if hints & 2 != 0 { buffer } else { &[] };
+@@ -460 +469 @@ impl<'a> Watched<'a> {
+-            for bytes in [source, buffer] {
++            for (slot, bytes) in [source, buffer].into_iter().enumerate() {
+@@ -462 +471,8 @@ impl<'a> Watched<'a> {
+-                    for line in data[..data.len().min(4096)].chunks(64) {
++                    let part = &data[..data.len().min(4096)];
++                    #[cfg(feature = "phases")]
++                    {
++                        sample.visited[slot] += part.len();
++                    }
++                    #[cfg(not(feature = "phases"))]
++                    let _ = slot;
++                    for line in part.chunks(64) {
+@@ -517 +533,10 @@ impl<'a> Watched<'a> {
+-        let mut sample = Sample::default();
++        let offset = std::env::var("SPITE_HINT_PASS")
++            .ok()
++            .map(|v| v.parse::<u64>().unwrap());
++        #[cfg(feature = "phases")]
++        let next_sample = |n: u64| Sample {
++            hints: offset.map_or(3, |pass| ((n + (n >> 2) + pass) & 3) as u8),
++            ..Sample::default()
++        };
++        #[cfg(feature = "phases")]
++        let mut sample = next_sample(0);
+@@ -657 +682 @@ impl<'a> Watched<'a> {
+-                trace.push(std::mem::take(&mut sample));
++                trace.push(std::mem::replace(&mut sample, next_sample(serial)));
+diff --git a/tools/catalog/src/timeline.rs b/tools/catalog/src/timeline.rs
+index 55ff981..f5bb224 100644
+--- a/tools/catalog/src/timeline.rs
++++ b/tools/catalog/src/timeline.rs
+@@ -112,0 +113,2 @@ pub(crate) struct Sample {
++    pub hints: u8,
++    pub visited: [usize; 2],
+@@ -148 +150 @@ impl Trace {
+-            "serial,wake,collected,callbacks,enter,refreshed,updated,published,host_start,host_end,paths,changed,rescan,drain_ns,read_ns,transfer_ns,armed,signals,wakes,parked_breaks,probe,probed,success,prepared,wait,returned,slot,timeouts,peek,checked,ready,first_ns,last_ns,duplicate_writes,host_cycles,read_cycles,prep_switches,host_switches"
++            "serial,wake,collected,callbacks,enter,refreshed,updated,published,host_start,host_end,paths,changed,rescan,drain_ns,read_ns,transfer_ns,armed,signals,wakes,parked_breaks,probe,probed,success,prepared,wait,returned,slot,timeouts,peek,checked,ready,first_ns,last_ns,duplicate_writes,host_cycles,read_cycles,prep_switches,host_switches,hints,source_bytes,scratch_bytes"
+@@ -155 +157 @@ impl Trace {
+-                "{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{}",
++                "{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{}",
+@@ -193 +195,4 @@ impl Trace {
+-                s.host_switches
++                s.host_switches,
++                s.hints,
++                s.visited[0],
++                s.visited[1]
+diff --git a/tools/catalog/tests/answers.rs b/tools/catalog/tests/answers.rs
+index 5442ad6..8348763 100644
+--- a/tools/catalog/tests/answers.rs
++++ b/tools/catalog/tests/answers.rs
+@@ -795 +795,3 @@ fn shared_protocol(policy: &str) {
+-            assert_eq!(nums.len(), 38);
++            assert_eq!(nums.len(), 41);
++            assert_eq!(nums[38], 3);
++            assert!(nums[39..].iter().all(|n| *n <= 256 * 1024));

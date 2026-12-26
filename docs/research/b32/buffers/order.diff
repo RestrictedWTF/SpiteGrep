@@ -1,0 +1,98 @@
+diff --git a/tools/catalog/src/live.rs b/tools/catalog/src/live.rs
+index 80caba5..5c244c7 100644
+--- a/tools/catalog/src/live.rs
++++ b/tools/catalog/src/live.rs
+@@ -451 +451,5 @@ impl<'a> Watched<'a> {
+-        for page in 0..source
++        #[cfg(feature = "phases")]
++        let hints = sample.hints;
++        #[cfg(not(feature = "phases"))]
++        let hints = 7;
++        let pages = source
+@@ -455,4 +459,13 @@ impl<'a> Watched<'a> {
+-            .div_ceil(4096)
+-        {
+-            if interrupted() {
+-                break;
++            .div_ceil(4096);
++        let mut visit = |slot: usize, page: usize| {
++            if let Some(data) = [source, buffer][slot].get(page * 4096..) {
++                let part = &data[..data.len().min(4096)];
++                #[cfg(feature = "phases")]
++                {
++                    sample.visited[slot] += part.len();
++                }
++                for line in part.chunks(64) {
++                    unsafe {
++                        _mm_prefetch::<_MM_HINT_T0>(line.as_ptr().cast());
++                    }
++                }
+@@ -460,6 +473,7 @@ impl<'a> Watched<'a> {
+-            for bytes in [source, buffer] {
+-                if let Some(data) = bytes.get(page * 4096..) {
+-                    for line in data[..data.len().min(4096)].chunks(64) {
+-                        unsafe {
+-                            _mm_prefetch::<_MM_HINT_T0>(line.as_ptr().cast());
+-                        }
++        };
++        if matches!(hints, 4 | 5) {
++            let first = usize::from(hints == 5);
++            for slot in [first, first ^ 1] {
++                for page in 0..pages {
++                    if interrupted() {
++                        return;
+@@ -466,0 +481 @@ impl<'a> Watched<'a> {
++                    visit(slot, page);
+@@ -468,0 +484,9 @@ impl<'a> Watched<'a> {
++        } else {
++            for i in 0..pages {
++                if interrupted() {
++                    break;
++                }
++                let page = if hints == 6 { pages - 1 - i } else { i };
++                visit(0, page);
++                visit(1, page);
++            }
+@@ -517 +541,10 @@ impl<'a> Watched<'a> {
+-        let mut sample = Sample::default();
++        let offset = std::env::var("SPITE_HINT_PASS")
++            .ok()
++            .map(|v| v.parse::<u64>().unwrap());
++        #[cfg(feature = "phases")]
++        let next_sample = |n: u64| Sample {
++            hints: offset.map_or(7, |pass| 4 + ((n + (n >> 2) + pass) & 3) as u8),
++            ..Sample::default()
++        };
++        #[cfg(feature = "phases")]
++        let mut sample = next_sample(0);
+@@ -657 +690 @@ impl<'a> Watched<'a> {
+-                trace.push(std::mem::take(&mut sample));
++                trace.push(std::mem::replace(&mut sample, next_sample(serial)));
+diff --git a/tools/catalog/src/timeline.rs b/tools/catalog/src/timeline.rs
+index 55ff981..f5bb224 100644
+--- a/tools/catalog/src/timeline.rs
++++ b/tools/catalog/src/timeline.rs
+@@ -112,0 +113,2 @@ pub(crate) struct Sample {
++    pub hints: u8,
++    pub visited: [usize; 2],
+@@ -148 +150 @@ impl Trace {
+-            "serial,wake,collected,callbacks,enter,refreshed,updated,published,host_start,host_end,paths,changed,rescan,drain_ns,read_ns,transfer_ns,armed,signals,wakes,parked_breaks,probe,probed,success,prepared,wait,returned,slot,timeouts,peek,checked,ready,first_ns,last_ns,duplicate_writes,host_cycles,read_cycles,prep_switches,host_switches"
++            "serial,wake,collected,callbacks,enter,refreshed,updated,published,host_start,host_end,paths,changed,rescan,drain_ns,read_ns,transfer_ns,armed,signals,wakes,parked_breaks,probe,probed,success,prepared,wait,returned,slot,timeouts,peek,checked,ready,first_ns,last_ns,duplicate_writes,host_cycles,read_cycles,prep_switches,host_switches,hints,source_bytes,scratch_bytes"
+@@ -155 +157 @@ impl Trace {
+-                "{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{}",
++                "{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{}",
+@@ -193 +195,4 @@ impl Trace {
+-                s.host_switches
++                s.host_switches,
++                s.hints,
++                s.visited[0],
++                s.visited[1]
+diff --git a/tools/catalog/tests/answers.rs b/tools/catalog/tests/answers.rs
+index 5442ad6..a49ee81 100644
+--- a/tools/catalog/tests/answers.rs
++++ b/tools/catalog/tests/answers.rs
+@@ -795 +795,3 @@ fn shared_protocol(policy: &str) {
+-            assert_eq!(nums.len(), 38);
++            assert_eq!(nums.len(), 41);
++            assert_eq!(nums[38], 7);
++            assert!(nums[39..].iter().all(|n| *n <= 256 * 1024));
