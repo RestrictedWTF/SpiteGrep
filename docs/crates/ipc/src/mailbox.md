@@ -37,3 +37,9 @@ After the callback, use the same compare-exchange as other polling paths to rest
 ## B32
 
 Negotiate overlap-v1 to combine the existing 600 µs adaptive wait for a follow-up request with burst staging and the bounded notification wake path. After the window, use the event wait. This option spends CPU time during a burst. The existing burst-v1 mode still parks immediately after a reply. Neither mode sets scheduler policy.
+
+## Polling the watcher
+
+When the listener explicitly opts in, the client uses overlap and the listener has event handles, check the callback at intervals of at least 8 µs during the existing 600 µs wait. Stop checking the callback after it reports activity or reports an error. Check request readiness throughout. At the end of the budget attempt the normal atomic transition to sleep, preserving a racing request. Idle waits still use Windows events. The callback may poll the kernel for completed requests and must tolerate no work. This avoids an additional wait on all event handles in every iteration.
+
+[Results and rejected event probe](../../../research/b32/dispatch/README.md)

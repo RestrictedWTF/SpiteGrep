@@ -210,3 +210,5 @@
 ### B32 independent service timing
 
 - [Shared clock](tools/catalog/src/timeline.md), [host](tools/catalog/src/live.md), [caller](tools/catalog/examples/edits.md) and [trace analysis](tools/lab/b32trace.md)
+
+- [Dispatch results](research/b32/dispatch/README.md), [polling decision](decisions/0032-postings.md#watcher-polling), [mailbox](crates/ipc/src/mailbox.md#polling-the-watcher), [catalog changes](tools/catalog/src/live.md#preparing-a-read) and [reproduction](tools/lab/README.md#b32-dispatch)

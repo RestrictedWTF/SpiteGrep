@@ -808,3 +808,45 @@ python tools/lab/b32view.py $d "$d/report.html"
 Verify the measured process and host both have the default allowed CPU set. Allow the idle run to finish before analyzing it. The repository includes the raw rows for historical variants. Rebuilding from this revision gives the final algorithm.
 
 For the file sharing comparison, use the pages loop above with `list(itertools.permutations(('strict','overlap'))) * 3` as the order sequence, use policy in place of pages for output directories and omit the retained-arm insertion. The strict arm reopens each target. Both clients use the overlap mailbox. The atomic replacement compatibility check is separate from the in-place save schedule.
+
+## B32 dispatch
+
+Use the same B32 fixture directory, saved index pairs and PowerShell environment. Keep the binaries of each build together. The edits executable locates its sibling catalog.exe one level above the examples directory. Do not run two drivers on a tree at once. Use a compiler target directory outside the watched roots.
+
+Build the release control from c5846a3 and the direct polling version from this revision. From the root of each checkout use a different value of OUT. Retain the native release directories. Set BASE and NEW to their absolute paths from the same PowerShell session.
+
+```powershell
+$env:RUSTFLAGS = '-C target-cpu=x86-64-v3'
+cargo build --offline --release --locked --manifest-path tools/catalog/Cargo.toml --bins --example edits --target-dir $OUT
+```
+
+From the checkout with fresh copies of target/b32, run the following. The two-binary command expects complete trace folders for the final summary. Copy the four trace folders from docs/research/b32/dispatch into the new result directory for an offline control or generate them as described below. For a standalone run the generated before and after folders correspond to pollbefore and pollafter in the published direct-poll comparison. The original before and after folders in the repository hold the event probe comparison.
+
+```powershell
+$PSNativeCommandUseErrorActionPreference = $true
+$d = 'target/b32/dispatch'
+New-Item -ItemType Directory $d
+Copy-Item -Recurse -Path docs/research/b32/dispatch/*trace -Destination $d
+python tools/lab/b32trace.py $d "$BASE/examples/edits.exe" "$NEW/examples/edits.exe"
+New-Item -ItemType Directory "$d/idleafter"
+foreach ($t in 'python','cpython','blood') {
+    & "$NEW/examples/edits.exe" $t overlap 250 > "$d/idleafter/$t-overlap.csv"
+}
+python tools/lab/b32trace.py $d
+```
+
+For the original traces use a separate checkout of ab09968. For the prototype apply [event-probe.diff](../../research/b32/dispatch/event-probe.diff) to another copy of ab09968. Build each with the command above plus `--features phases`. Run the trace commands from the directory that contains the B32 fixtures. Set BIN to the absolute release directory of that instrumented build and use a new result directory for each series. Set tag to hottrace or idletrace for the control, hotprefetchtrace or idleprefetchtrace for the prototype. Use 0 and 120 for the warm pause and rounds, 250 and 36 for the idle ones. Run CPython, Blood, then the smaller Python tree. Reverse the tree order for the prototype idle arm.
+
+```powershell
+New-Item -ItemType Directory "$d/$tag"
+try {
+    foreach ($t in $order) {
+        $env:SPITE_CATALOG_TIMELINE = "$PWD/$d/$tag/$t.host.csv"
+        & "$BIN/examples/edits.exe" $t overlap $pause $rounds > "$d/$tag/$t.client.csv"
+    }
+} finally {
+    Remove-Item Env:SPITE_CATALOG_TIMELINE -ErrorAction SilentlyContinue
+}
+```
+
+For offline verification use `python tools/lab/b32trace.py docs/research/b32/dispatch`. Regenerate the [interactive view](b32view.md) after computing both the original and dispatch summaries.

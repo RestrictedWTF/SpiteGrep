@@ -37,3 +37,9 @@ Send [versioned file records](tracked.md) directly through the existing sink. In
 ## Measuring the independent service
 
 A phases build can collect [shared clock samples](timeline.md) in the server process. Each successful reply records host entry, post-refresh, post-update and post-emission times. Notification collection is separate and can precede dispatch. No clock reads from this feature remain in a normal release.
+
+## Preparing a read
+
+During an overlap client's active wait, poll the queued watcher directly. Refill the request slots after collecting changes. When a single ordinary known path becomes pending, find its archived source and an existing scratch buffer. Issue x86 prefetch hints for cache lines within the first 256 KiB of each initialized slice. Check for interruption between 4 KiB pages. Skip structural changes and notification loss.
+
+Preparation opens no handles and accepts no file data. The query still collects any new events, rereads the file and checks its actual bytes. Receiving a second save between the first notification and the query must therefore return the latest observed contents. The ordinary CLI listener does not opt in. See the [paired trials](../../../research/b32/dispatch/README.md).

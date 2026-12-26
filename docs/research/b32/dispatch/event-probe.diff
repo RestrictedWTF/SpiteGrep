@@ -1,0 +1,135 @@
+--- a/crates/ipc/src/mailbox.rs
++++ b/crates/ipc/src/mailbox.rs
+@@ -150,5 +150,33 @@
+         let request = &self.control().request;
+         let asleep = if let Some(pair) = &self.events {
+-            if parked(&request.state, if self.linger { 600 } else { 0 })? || !self.adaptive {
++            let sleep = if self.linger && self.burst && !event.is_empty() {
++                let start = Instant::now();
++                let mut check = Duration::ZERO;
++                let limit = Duration::from_micros(600);
++                while request.state.load(Acquire) == IDLE {
++                    let elapsed = start.elapsed();
++                    if elapsed >= limit {
++                        break;
++                    }
++                    if elapsed >= check {
++                        check = elapsed + Duration::from_micros(8);
++                        if super::event::pending(event)? {
++                            match idle() {
++                                Some(true) => check = limit,
++                                Some(false) => (),
++                                None => {
++                                    event.clear();
++                                    check = limit;
++                                }
++                            }
++                        }
++                    }
++                    std::hint::spin_loop();
++                }
++                parked(&request.state, 0)?
++            } else {
++                parked(&request.state, if self.linger { 600 } else { 0 })?
++            };
++            if sleep || !self.adaptive {
+                 while pair.wait_io(pipe.get_ref(), event)? {
+                     let polling = self.burst
+--- a/crates/ipc/src/event.rs
++++ b/crates/ipc/src/event.rs
+@@ -85,4 +85,19 @@
+ }
+
++pub(super) fn pending(extra: &[OwnedHandle]) -> io::Result<bool> {
++    if extra.is_empty() || extra.len() >= 64 {
++        return Err(io::ErrorKind::InvalidInput.into());
++    }
++    let mut handles = [null_mut(); 64];
++    for (dst, src) in handles.iter_mut().zip(extra) {
++        *dst = src.as_raw_handle();
++    }
++    match unsafe { WaitForMultipleObjects(extra.len() as u32, handles.as_ptr(), 0, 0) } {
++        WAIT_TIMEOUT => Ok(false),
++        index if (index as usize) < extra.len() => Ok(true),
++        _ => Err(io::Error::last_os_error()),
++    }
++}
++
+ pub(super) struct Pair {
+     send: Event,
+--- a/tools/catalog/src/live.rs
++++ b/tools/catalog/src/live.rs
+@@ -354,4 +354,58 @@
+         Ok(refresh)
+     }
++    fn prepare_read(&self, changes: &Changes, interrupted: &dyn Fn() -> bool) {
++        use std::arch::x86_64::{_MM_HINT_T0, _mm_prefetch};
++        if changes.lost
++            || !changes.structural.is_empty()
++            || changes.paths.len() != 1
++            || interrupted()
++        {
++            return;
++        }
++        let Some(name) = changes.paths.first().and_then(|path| path.to_str()) else {
++            return;
++        };
++        let Ok(rank) = self
++            .view
++            .docs
++            .binary_search_by(|d| d.name.as_ref().cmp(name))
++        else {
++            return;
++        };
++        let Ok(index) = self
++            .index
++            .store
++            .docs
++            .binary_search_by(|d| d.name.as_str().cmp(name))
++        else {
++            return;
++        };
++        let source = self.index.store.docs[index].data.as_slice();
++        let buffer = self
++            .readers
++            .iter()
++            .find(|r| r.rank == rank)
++            .map_or(&[][..], |r| r.bytes.as_slice());
++        for page in 0..source
++            .len()
++            .max(buffer.len())
++            .min(256 * 1024)
++            .div_ceil(4096)
++        {
++            if interrupted() {
++                break;
++            }
++            for bytes in [source, buffer] {
++                if let Some(data) = bytes.get(page * 4096..) {
++                    for line in data[..data.len().min(4096)].chunks(64) {
++                        unsafe {
++                            _mm_prefetch::<_MM_HINT_T0>(line.as_ptr().cast());
++                        }
++                    }
++                }
++            }
++        }
++    }
++
+     pub fn serve(mut self, name: &str, ready: impl FnOnce() -> io::Result<()>) -> io::Result<()> {
+         let listener = ipc::Listener::bind(name)?;
+@@ -370,5 +424,5 @@
+         let mut sample = Sample::default();
+         ready()?;
+-        listener.run_events(events, |request, out| {
++        listener.run_interruptible(events, |request, interrupted, out| {
+             let Some(request) = request else {
+                 #[cfg(feature = "phases")]
+@@ -397,4 +451,7 @@
+                 {
+                     sample.collected = timeline::now();
++                }
++                if pending.paths.len() != count {
++                    self.prepare_read(&pending, interrupted);
+                 }
+                 return Ok(u64::from(pending.paths.len() != count || pending.lost));

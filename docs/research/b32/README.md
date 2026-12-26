@@ -146,3 +146,7 @@ The final catalog host and client used overlap, shared readers and the 16-file p
 The extracted catalog host handled Python os.replace with the default read policy. In retain mode a reader left open after a search prevented replacing the file with Windows error 5. Explicit resync released the reader and the replacement succeeded. Rust's rename replacement also passed the live tests, including the retained configuration. Different Windows save APIs can behave differently. **Use the default policy when a writer saves by replacement.** The watcher's incremental replacement logic applies after a successful save.
 
 The follow-up `policy1` through `policy6` replay compared an independent overlap client with the default reopening policy (strict) and with retained readers (overlap). Alternate the order each pass. The same in-place saves as before ran 1,440 times per case. Reopening gave workload medians of 33.3–39.3 µs and p99 of 96.4–158.5 µs, with 319 misses in 12,960 saves. Retention gave medians of 23.7–29.0 µs and p99 of 105.3–131.4 µs, with 213 misses. The default cleared one case, retention zero. The additional series underlines the variation between runs. It also illustrates why lower medians do not establish a sustainable p99.
+
+## Follow-up on service dispatch
+
+The [paired dispatch study](dispatch/README.md) adds timestamps shared by both processes and compares two ways to collect directory notifications during an active wait. Direct polling brought pooled warm p99 to 88.6 µs. Six of nine individual cases cleared the target.

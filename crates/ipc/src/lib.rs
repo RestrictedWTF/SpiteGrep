@@ -127,7 +127,7 @@ pub fn slices<'a>(bytes: &'a [u8], patch: Option<&Patch>) -> [&'a [u8]; 2] {
 }
 
 pub type Sink<'a> = dyn FnMut(&[u8], Option<Patch>) -> io::Result<()> + 'a;
-pub struct Listener(File);
+pub struct Listener(File, bool);
 
 impl Listener {
     pub fn bind(name: &str) -> io::Result<Self> {
@@ -149,8 +149,13 @@ impl Listener {
             if handle == INVALID_HANDLE_VALUE {
                 return Err(err);
             }
-            Ok(Self(File::from_raw_handle(handle)))
+            Ok(Self(File::from_raw_handle(handle), false))
         }
+    }
+
+    pub fn poll_during_overlap(mut self) -> Self {
+        self.1 = true;
+        self
     }
 
     pub fn run(
@@ -204,7 +209,7 @@ impl Listener {
             let mut split = false;
             let mut mailbox: Option<Mailbox> = None;
             while let Ok(true) = match &mailbox {
-                Some(ctrl) => ctrl.next(&mut reader, &mut line, &mut event, || {
+                Some(ctrl) => ctrl.next(&mut reader, &mut line, &mut event, self.1, || {
                     let activity = handle(None, &|| ctrl.interrupted(), &mut |_, _| Ok(())).ok()?;
                     if activity != 0
                         && split

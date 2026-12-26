@@ -70,3 +70,7 @@ The final build checks remaining destination capacity before a streaming pointer
 ## B32
 
 The opt-in Channel::overlap constructor requests overlap-v1. Both sides must support this negotiation. The blocks-v1 payload is unchanged. The [catalog host](../../../../tools/catalog/README.md#receive-only-changed-results-from-a-separate-process) uses the same listener, sink and client-side result pages. See [wait behavior](mailbox.md#b32).
+
+## B32 follow-up
+
+[Listener::poll_during_overlap](mailbox.md#polling-the-watcher) opts the server into extra idle callbacks while an overlap client is active. The callback must handle a poll with no new events and must return promptly. It may run before an event is signaled. The catalog opts in during serve. Existing listeners keep their prior behavior by default.

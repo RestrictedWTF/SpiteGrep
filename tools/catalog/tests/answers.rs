@@ -602,6 +602,7 @@ fn shared_tracks_versions_and_resets() {
     let name = format!("catalog-test-{}", std::process::id());
     let mut child = Command::new(env!("CARGO_BIN_EXE_catalog"))
         .arg("serve")
+        .env("SPITE_CATALOG_TIMELINE", f.0.join("host.csv"))
         .arg(&source)
         .arg(&posts)
         .arg(&root)
@@ -675,6 +676,17 @@ fn shared_tracks_versions_and_resets() {
         assert!(lines.transferred() > 16);
         lines.copy_into(&mut output);
         assert_eq!(output, b"a:Aaa!\n");
+        let until = std::time::Instant::now() + std::time::Duration::from_secs(3);
+        while !overlap.server_sleeping() {
+            assert!(std::time::Instant::now() < until, "listener failed to park");
+            std::thread::sleep(std::time::Duration::from_millis(1));
+        }
+        fs::write(root.join("y"), b"Aaa\nmiddle").unwrap();
+        std::thread::sleep(std::time::Duration::from_millis(5));
+        fs::write(root.join("y"), b"Aaa\nAaa\n").unwrap();
+        assert_eq!(overlap.update_lines("Aaa", &mut lines).unwrap(), 3);
+        lines.copy_into(&mut output);
+        assert_eq!(output, b"a:Aaa!\ny:Aaa\ny:Aaa\n");
     });
     if let Err(e) = result {
         let _ = child.kill();
@@ -683,4 +695,21 @@ fn shared_tracks_versions_and_resets() {
     }
     ipc::request(&name, "stop", std::io::sink()).unwrap();
     assert!(child.wait().unwrap().success());
+    let path = f.0.join("host.csv");
+    #[cfg(not(feature = "phases"))]
+    assert!(!path.exists());
+    #[cfg(feature = "phases")]
+    {
+        let csv = fs::read_to_string(path).unwrap();
+        assert!(csv.lines().count() > 65);
+        for (i, row) in csv.lines().skip(1).enumerate() {
+            let nums = row
+                .split(',')
+                .map(|v| v.parse::<u64>().unwrap())
+                .collect::<Vec<_>>();
+            assert_eq!(nums.len(), 16);
+            assert_eq!(nums[0], i as u64 + 1);
+            assert!(nums[4] > 0 && nums[4..8].is_sorted());
+        }
+    }
 }

@@ -17,3 +17,9 @@ Allow callers to register a bounded working set explicitly in the pipe host. Eac
 ## Independent delivery
 
 Reuse the existing versioned IPC line protocol. Keep the initial query result private to each process, send replacements relative to a confirmed version and have the client finish a separate vector on every call. Space file keys by 64 so a page holds at most 16 ranks. Make overlap an explicit [negotiated option](../crates/ipc/src/mailbox.md#b32) to preserve the original adaptive and burst behaviors. The bounded adaptive wait trades CPU time during bursts for fewer scheduler transitions. It ends when there is no further work.
+
+## Watcher polling
+
+A wait on the shared request word alone leaves directory completions queued throughout a busy interval. Polling event handles separately helped medians but added a Windows wait to every check. Instead, give interested listeners an opt-in callback to poll their queued requests in the existing overlap window. The ordinary search listener keeps the old behavior.
+
+Use an early notification only to collect names and warm memory. A writer may still be changing the file. Preserve the read and validation boundary at request time. Never extend the 600 µs polling interval to wait for a future save. Keep traces and release comparisons separate. [Paired measurements](../research/b32/dispatch/README.md) show why the tail remains an open issue.

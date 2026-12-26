@@ -145,11 +145,38 @@ impl Mailbox {
         pipe: &mut BufReader<&File>,
         line: &mut String,
         event: &mut Vec<std::os::windows::io::OwnedHandle>,
+        poll: bool,
         mut idle: impl FnMut() -> Option<bool>,
     ) -> io::Result<bool> {
         let request = &self.control().request;
         let asleep = if let Some(pair) = &self.events {
-            if parked(&request.state, if self.linger { 600 } else { 0 })? || !self.adaptive {
+            let sleep = if poll && self.linger && self.burst && !event.is_empty() {
+                let start = Instant::now();
+                let mut check = Duration::ZERO;
+                let limit = Duration::from_micros(600);
+                while request.state.load(Acquire) == IDLE {
+                    let elapsed = start.elapsed();
+                    if elapsed >= limit {
+                        break;
+                    }
+                    if elapsed >= check {
+                        check = elapsed + Duration::from_micros(8);
+                        match idle() {
+                            Some(true) => check = limit,
+                            Some(false) => (),
+                            None => {
+                                event.clear();
+                                check = limit;
+                            }
+                        }
+                    }
+                    std::hint::spin_loop();
+                }
+                parked(&request.state, 0)?
+            } else {
+                parked(&request.state, if self.linger { 600 } else { 0 })?
+            };
+            if sleep || !self.adaptive {
                 while pair.wait_io(pipe.get_ref(), event)? {
                     let polling = self.burst
                         && request

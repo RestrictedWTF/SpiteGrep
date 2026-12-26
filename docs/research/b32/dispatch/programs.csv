@@ -1,0 +1,5 @@
+path,bytes,sha256
+target/catalog/release/catalog.exe,1955328,ac38d8aac34199d5c473afe852068ed225c4e16743210ba3484b4b644565db56
+target/catalog/release/examples/edits.exe,1975296,8e1f6249360542ec1e1ff167b7ee4654efc59342fa104663b520617f0d53df33
+target/b32/trace/release/catalog.exe,1957888,783c2315f3244f3d39769ee6d057461db823cf5ccc6d5ee049cd4cd1919fc423
+target/b32/trace/release/examples/edits.exe,1975296,b196c4164353d39980f62c31a51df03b89e28e734528c29c2f4419dabb222a32

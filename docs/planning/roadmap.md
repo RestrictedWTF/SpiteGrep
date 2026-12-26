@@ -75,3 +75,5 @@ Measure the cost of compiling two literal alternatives, rerun the same distinct 
 ## B32 · Saved occurrence tables and watched edits
 
 Open validated arrays directly, reconcile edits made offline and consume filesystem events on demand. Measure reconstruction, uncached lookup and explicitly tracked results separately. See the [decision](../decisions/0032-postings.md) and [report](../research/b32/README.md).
+
+The [B32 dispatch comparison](../research/b32/dispatch/README.md) follows notifications through the caller's complete private copy using one Windows clock. Keep the post-close timer alongside the time from the start of the save.

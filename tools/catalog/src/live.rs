@@ -353,8 +353,62 @@ impl<'a> Watched<'a> {
         self.retry = false;
         Ok(refresh)
     }
+    fn prepare_read(&self, changes: &Changes, interrupted: &dyn Fn() -> bool) {
+        use std::arch::x86_64::{_MM_HINT_T0, _mm_prefetch};
+        if changes.lost
+            || !changes.structural.is_empty()
+            || changes.paths.len() != 1
+            || interrupted()
+        {
+            return;
+        }
+        let Some(name) = changes.paths.first().and_then(|path| path.to_str()) else {
+            return;
+        };
+        let Ok(rank) = self
+            .view
+            .docs
+            .binary_search_by(|d| d.name.as_ref().cmp(name))
+        else {
+            return;
+        };
+        let Ok(index) = self
+            .index
+            .store
+            .docs
+            .binary_search_by(|d| d.name.as_str().cmp(name))
+        else {
+            return;
+        };
+        let source = self.index.store.docs[index].data.as_slice();
+        let buffer = self
+            .readers
+            .iter()
+            .find(|r| r.rank == rank)
+            .map_or(&[][..], |r| r.bytes.as_slice());
+        for page in 0..source
+            .len()
+            .max(buffer.len())
+            .min(256 * 1024)
+            .div_ceil(4096)
+        {
+            if interrupted() {
+                break;
+            }
+            for bytes in [source, buffer] {
+                if let Some(data) = bytes.get(page * 4096..) {
+                    for line in data[..data.len().min(4096)].chunks(64) {
+                        unsafe {
+                            _mm_prefetch::<_MM_HINT_T0>(line.as_ptr().cast());
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     pub fn serve(mut self, name: &str, ready: impl FnOnce() -> io::Result<()>) -> io::Result<()> {
-        let listener = ipc::Listener::bind(name)?;
+        let listener = ipc::Listener::bind(name)?.poll_during_overlap();
         let events = self.watch.events()?;
         self.clear_tracked();
         let mut ids = std::collections::HashMap::new();
@@ -369,15 +423,10 @@ impl<'a> Watched<'a> {
         #[cfg(feature = "phases")]
         let mut sample = Sample::default();
         ready()?;
-        listener.run_events(events, |request, out| {
+        listener.run_interruptible(events, |request, interrupted, out| {
             let Some(request) = request else {
                 #[cfg(feature = "phases")]
-                {
-                    if sample.callbacks == 0 {
-                        sample.wake = timeline::now();
-                    }
-                    sample.callbacks = sample.callbacks.saturating_add(1);
-                }
+                let wake = timeline::now();
                 let count = pending.paths.len();
                 if let Err(e) = self
                     .watch
@@ -393,9 +442,16 @@ impl<'a> Watched<'a> {
                         ..Default::default()
                     };
                 }
-                #[cfg(feature = "phases")]
-                {
-                    sample.collected = timeline::now();
+                if pending.paths.len() != count {
+                    #[cfg(feature = "phases")]
+                    {
+                        if sample.callbacks == 0 {
+                            sample.wake = wake;
+                        }
+                        sample.callbacks = sample.callbacks.saturating_add(1);
+                        sample.collected = timeline::now();
+                    }
+                    self.prepare_read(&pending, interrupted);
                 }
                 return Ok(u64::from(pending.paths.len() != count || pending.lost));
             };
