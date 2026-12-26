@@ -1,0 +1,199 @@
+mod plan;
+
+use memchr::{memchr, memchr_iter, memrchr};
+use plan::{Check, Plan};
+use regex::bytes::Regex;
+pub use scan::Backend;
+use scan::{TILE, classify};
+use std::io::{self, Read};
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Strategy {
+    Sparse,
+    Fused,
+    Filtered,
+    Reference,
+}
+
+pub struct Query {
+    regex: Regex,
+    plan: Option<Plan>,
+    backend: Backend,
+    strategy: Strategy,
+}
+
+impl Query {
+    pub fn new(pattern: &str, backend: Backend, strategy: Strategy) -> Result<Self, regex::Error> {
+        let regex = Regex::new(pattern)?;
+        let plan = if strategy == Strategy::Reference {
+            None
+        } else {
+            plan::compile(pattern)
+        };
+        Ok(Self {
+            regex,
+            plan,
+            backend,
+            strategy,
+        })
+    }
+
+    pub fn kind(&self) -> &'static str {
+        match &self.plan {
+            None => "regex",
+            Some(_) if self.strategy == Strategy::Filtered => "filtered",
+            Some(p) => match p.check {
+                Check::Literals(..) => "literals",
+                Check::Ordered(_) => "ordered",
+            },
+        }
+    }
+
+    pub fn search(
+        &self,
+        src: &[u8],
+        mut emit: impl FnMut(&[u8]) -> io::Result<()>,
+    ) -> io::Result<u64> {
+        if let Some(plan) = &self.plan {
+            return if self.strategy == Strategy::Fused {
+                self.fast::<true>(plan, src, emit)
+            } else {
+                self.fast::<false>(plan, src, emit)
+            };
+        }
+        let mut begin = 0;
+        let mut total = 0;
+        for end in memchr_iter(10, src).chain(std::iter::once(src.len())) {
+            if begin >= src.len() {
+                break;
+            }
+            if self.regex.is_match(&src[begin..end]) {
+                total += 1;
+                emit(&src[begin..end])?;
+            }
+            begin = end + 1;
+        }
+        Ok(total)
+    }
+
+    fn fast<const F: bool>(
+        &self,
+        plan: &Plan,
+        src: &[u8],
+        mut emit: impl FnMut(&[u8]) -> io::Result<()>,
+    ) -> io::Result<u64> {
+        let mut storage = [0u64; TILE / 32];
+        let mut count = 0;
+        let mut floor = 0;
+        for base in (0..src.len()).step_by(TILE) {
+            let limit = (base + TILE).min(src.len());
+            if floor >= limit {
+                continue;
+            }
+            let part = &src[base..(limit + 1).min(src.len())];
+            let masks = &mut storage[..(limit - base).div_ceil(32)];
+            classify::<F>(self.backend, part, masks, plan.key);
+            for (block, &bits) in masks.iter().enumerate() {
+                let mut hits = bits as u32;
+                while hits != 0 {
+                    let at = base + 32 * block + hits.trailing_zeros() as usize;
+                    hits &= hits - 1;
+                    if at < floor {
+                        continue;
+                    }
+                    let (start, end) = if F {
+                        bounds(src, base, masks, at)
+                    } else {
+                        let start = memrchr(10, &src[floor..at]).map_or(floor, |i| floor + i + 1);
+                        let end = memchr(10, &src[at..]).map_or(src.len(), |i| at + i);
+                        (start, end)
+                    };
+                    let line = &src[start..end];
+                    let hit = at - start;
+                    let ok = if self.strategy == Strategy::Filtered {
+                        self.regex.is_match(line)
+                    } else {
+                        match &plan.check {
+                            Check::Literals(a, b) => {
+                                let tail = &line[hit..];
+                                if tail.starts_with(a) || tail.starts_with(b) {
+                                    true
+                                } else {
+                                    self.regex.is_match(line)
+                                }
+                            }
+                            Check::Ordered(order) if line.is_ascii() => order.matches(line, hit),
+                            Check::Ordered(_) => self.regex.is_match(line),
+                        }
+                    };
+                    if ok {
+                        count += 1;
+                        emit(line)?;
+                    }
+                    floor = end + 1;
+                }
+            }
+        }
+        Ok(count)
+    }
+
+    pub fn stream(
+        &self,
+        mut reader: impl Read,
+        mut emit: impl FnMut(&[u8]) -> io::Result<()>,
+    ) -> io::Result<u64> {
+        let mut buf = vec![0; 256 * 1024];
+        let mut held = 0;
+        let mut count = 0;
+        loop {
+            if held == buf.len() {
+                buf.resize(held * 2, 0);
+            }
+            let n = match reader.read(&mut buf[held..]) {
+                Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
+                other => other?,
+            };
+            if n == 0 {
+                return Ok(count + self.search(&buf[..held], emit)?);
+            }
+            let end = held + n;
+            let Some(last) = memrchr(10, &buf[held..end]) else {
+                held = end;
+                continue;
+            };
+            let cut = held + last + 1;
+            count += self.search(&buf[..cut], &mut emit)?;
+            buf.copy_within(cut..end, 0);
+            held = end - cut;
+        }
+    }
+}
+
+fn bounds(src: &[u8], base: usize, masks: &[u64], at: usize) -> (usize, usize) {
+    let idx = (at - base) / 32;
+    let before = (1u32 << ((at - base) % 32)) - 1;
+    let mut i = idx;
+    let mut prev = (masks[i] >> 32) as u32 & before;
+    while prev == 0 && i > 0 {
+        i -= 1;
+        prev = (masks[i] >> 32) as u32;
+    }
+    let start = if prev == 0 {
+        memrchr(10, &src[..base]).map_or(0, |p| p + 1)
+    } else {
+        base + 32 * (i + 1) - prev.leading_zeros() as usize
+    };
+    let mut j = idx;
+    let mut next = (masks[j] >> 32) as u32 & !before;
+    while next == 0 && j + 1 < masks.len() {
+        j += 1;
+        next = (masks[j] >> 32) as u32;
+    }
+    let end = if next == 0 {
+        let limit = (base + TILE).min(src.len());
+        memchr(10, &src[limit..]).map_or(src.len(), |p| limit + p)
+    } else {
+        base + 32 * j + next.trailing_zeros() as usize
+    };
+    (start, end)
+}

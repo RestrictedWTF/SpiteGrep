@@ -20,9 +20,9 @@ git clone --depth 1 --branch 1.4.0 https://github.com/google/highway.git target/
 $env:HIGHWAY_DIR = (Resolve-Path target/highway).Path
 $env:RUSTFLAGS = '-C target-cpu=x86-64-v3'
 cargo fmt --all --check
-cargo clippy --locked --release --all-targets -- -D warnings
-cargo test --locked --release
-cargo build --locked --release
+cargo clippy -p lab --locked --release --all-targets -- -D warnings
+cargo test -p lab --locked --release
+cargo build -p lab --locked --release
 python tools/lab/measure.py
 python tools/lab/assembly.py
 python tools/lab/summary.py
@@ -31,3 +31,23 @@ python tools/lab/summary.py
 Stop on any error. Close other intensive programs before timing. The scripts overwrite files under target. The summary step needs both b0.csv and b1.csv. It writes two summary CSVs. The assembly step writes the linked entry listings and their index to target/asm. Compare the loop bodies and branch targets. Rebuilds can change addresses.
 
 Use a release build with the target flags shown. This experiment selects the CPU target at build time. It is unsuitable for a portable binary. No install or system power setting change is required.
+
+## B2
+
+Use the reference tool variables and processor selection above. Set HIGHWAY_DIR, ISPC and RUSTFLAGS as for B1. Make llvm-lib available on PATH. The B2 launcher regenerates and checks the B0 log. Use the same order for the reference programs to reproduce the shuffle.
+
+```powershell
+cargo fmt --all --check
+cargo clippy --workspace --locked --release --all-targets --all-features -- -D warnings
+cargo test --workspace --locked --release --all-features
+cargo build --locked --release --features native
+cargo build --locked --release --features native --example measure
+python tools/lab/b2.py "rg15=$rg15" "rg16=$rg16" "blood=$bgrep" "v3=$v3"
+python tools/lab/compare.py
+python tools/lab/b2.py --verification --skip-memory --out target/b2/verification
+python tools/lab/compare.py target/b2/verification --verification
+```
+
+Check target/b2 for [raw data](b2.md) and [summaries](compare.md). Verify the programs.csv fingerprints against the expected reference tools. To recalculate statistics from the published CSVs, pass docs/research/b2 to compare.py and docs/research/b2/verification with --verification for the second comparison. No search executable is needed to recompute the statistics.
+
+For ordinary single-file use, start in a clean shell without the lab flags. Run `cargo build --locked --release` for the Rust-only command. Use `cargo test --release --locked` for Rust-only checks. The default workspace selection excludes the external B1 lab.

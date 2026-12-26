@@ -1,5 +1,6 @@
 [workspace]
-members = ["tools/lab"]
+members = ["tools/lab", "crates/scan", "crates/engine", "crates/cli"]
+default-members = ["crates/cli", "crates/engine", "crates/scan"]
 resolver = "3"
 
 [workspace.package]

@@ -1,0 +1,9 @@
+# Query planning
+
+[Source](../../../../crates/engine/src/plan.rs)
+
+Parse the regex to regex-syntax HIR. Compilation inspects structure and never checks for a specific benchmark string. A two-literal alternation with at least two LF-free bytes per branch gives two prefix probes. Other candidates for specialization must be a concatenation of two fixed-width fields separated by the ordinary greedy `.*`.
+
+Each field has a common nonempty literal prefix. Expand captures, concatenation, short fixed repetition and equal-width alternatives into at most eight rows of 64 ASCII byte ranges per field. A repeat count must be 1 through 16. Require one suffix row on the right and a first variable range of at most two byte values. Pair the last prefix byte with each value. This produces a necessary condition for a match. Unsupported structures return no plan.
+
+Test the first complete left field. Its end leaves the largest possible suffix for the right field. Check the candidate at the implied offset, then search the eligible suffix if that candidate failed or came too early. Restrict this path to ASCII records so dot and character semantics are preserved. The result only indicates whether a line matches. It does not expose captures.

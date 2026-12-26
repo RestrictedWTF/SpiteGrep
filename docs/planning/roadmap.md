@@ -2,11 +2,9 @@
 
 | Stage | Deliverable |
 |---|---|
-| B0 | Establish process times for reference programs on a hash-checked log. |
-| B1 | Compare byte classification, mask output and generated instructions on one performance core. |
-| B2 | Verify complete literals and regexes. Count each matching line once. Compare sparse and fused newline recovery. |
-| B3 | Measure the CLI, I/O, scaling and ordered output. |
+| [B0](../research/i7-14650hx/README.md) | Establish process times for reference programs on a hash-checked log. |
+| [B1](../research/i7-14650hx/README.md) | Compare byte classification, mask output and generated instructions on one performance core. |
+| [B2](../research/b2/README.md) | Verify literals and regexes, count each matching line once and compare sparse and fused line recovery. Measure a minimal one-file command alongside reference programs. |
+| B3 | Separate startup, I/O and output costs. Measure scaling and ordered output. |
 
-B0 and B1 live in `tools/lab`. Future crates will use short names. `scan` will own byte primitives and CPU dispatch. `engine` will own query planning and verification. `cli` will own command options and output. Add syntax and persistent indexing only as separate comparisons.
-
-For B2, retain exact reference matchers. Test adversarial densities, several positives per line, long lines, missing terminators, split reads and fields in reverse order. Keep preloaded-buffer results separate from process timings.
+B2 adds scan for byte primitives and CPU selection, engine for query planning and verification, and cli for the command. Keep the measurement lab opt-in. Test changes against both B0 patterns and additional inputs with common prefixes, low and high match rates, and varying line lengths before changing the default verifier. Track file and resident results separately. Evaluate syntax and persistent indexing as separate comparisons.

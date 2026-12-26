@@ -16,3 +16,13 @@
 - [Reproduction guide](tools/lab/README.md)
 - [Run manifest](research/i7-14650hx/manifest.md)
 - [B0 and B1 results](research/i7-14650hx/README.md)
+
+## B2
+
+- [Search decision](decisions/0002-search.md)
+- [Pair classifier](crates/scan/src/lib.md) and [mask tests](crates/scan/tests/masks.md)
+- [Native build](crates/scan/build.md), [ISPC](crates/scan/native/lanes.md) and [Highway](crates/scan/native/pairs.md)
+- [Query plans](crates/engine/src/plan.md), [line search](crates/engine/src/lib.md) and [parity tests](crates/engine/tests/parity.md)
+- [Command](crates/cli/src/main.md) and [process tests](crates/cli/tests/process.md)
+- [Resident driver](crates/engine/examples/measure.md), [launcher](tools/lab/b2.md) and [analysis](tools/lab/compare.md)
+- [B2 results and raw samples](research/b2/README.md)

@@ -1,21 +1,29 @@
 # SpiteGrep
 
-Rust text search research. The workspace contains an executable benchmark lab. The search CLI is planned for B3.
+An experimental Rust search command for a single LF-delimited file or stdin. Archmage handles SIMD filtering by default. ISPC and Google Highway are optional comparison backends.
 
-**First result on an i7-14650HX.** Rust intrinsics, Archmage and Fearless SIMD produced the same normalized instruction listings for all four original kernels. ISPC generated native byte masks. The largest difference in the 1 MiB count tests appeared when comparing adjacent bytes. Changing how Rust presents overlapping windows changed the generated loop.
+On an i7-14650HX, SpiteGrep counted matches for a service and latency regex on a 50 MB log in **18.92 ms**. The same run measured **57.52 ms** for ripgrep 16 and **67.29 ms** for bgrep 0.1.9. On the log-level query, SpiteGrep and bgrep were effectively tied. These are warm-file medians on one logical processor.
 
-[Read the benchmark report](docs/research/i7-14650hx/README.md) · [Compare disassembly](docs/research/i7-14650hx/paired/asm/index.csv) · [Reproduce the runs](docs/tools/lab/README.md)
+[Read the B2 comparison](docs/research/b2/README.md) · [Reproduce the runs](docs/tools/lab/README.md) · [B0 and B1](docs/research/i7-14650hx/README.md) · [B1 disassembly](docs/research/i7-14650hx/paired/asm/index.csv)
+
+## Try it
+
+Build on Windows x64 with Rust and the MSVC toolchain. The default workspace build needs no external SIMD compilers.
+
+```powershell
+cargo build --locked --release
+.\target\release\spitegrep.exe -c 'ERROR|WARN' .\app.log
+.\target\release\spitegrep.exe 'svc-(0[0-9]|1[0-5]).*ms=[89][0-9]{2}' .\app.log
+```
+
+The [command](docs/crates/cli/src/main.md) writes each matching line once. It uses the Rust bytes regex engine for patterns without a specialized search plan. Directory traversal and parallel search are outside the current scope.
 
 ## Project structure
 
 | Path | Content |
 |---|---|
-| [tools/lab](tools/lab) | Rust harness, native backends, B0 process driver and analysis tools |
-| [docs/tools/lab](docs/tools/lab) | Source mirrors and contracts |
-| [docs/decisions](docs/decisions) | Architecture decisions |
-| [docs/planning](docs/planning) | Implementation sequence |
-| [docs/research](docs/research) | Measurements, raw samples, tool fingerprints and instruction listings |
-
-The current lab targets Windows x64 with x86-64-v3, AES and PCLMUL. It uses the MSVC linker, Rust, Python, LLVM, ISPC and Google Highway. Keep the data generation, tool selection and processor affinity consistent when comparing results.
-
-B0 times existing command-line searches. B1 times preloaded byte operations. Kernel throughput does not measure regex matching or file search speed.
+| [crates/scan](crates/scan) | CPU selection and paired-byte classification |
+| [crates/engine](crates/engine) | Query planning, verification and streaming |
+| [crates/cli](crates/cli) | Single-file command and output |
+| [tools/lab](tools/lab) | Opt-in benchmark harness and analysis |
+| [docs](docs/README.md) | Source mirrors, decisions, research and raw data |
