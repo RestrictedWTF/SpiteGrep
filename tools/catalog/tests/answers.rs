@@ -687,6 +687,31 @@ fn shared_tracks_versions_and_resets() {
         assert_eq!(overlap.update_lines("Aaa", &mut lines).unwrap(), 3);
         lines.copy_into(&mut output);
         assert_eq!(output, b"a:Aaa!\ny:Aaa\ny:Aaa\n");
+        let y = root.join("y");
+        for i in 0..48 {
+            if i % 8 == 0 {
+                let deadline = std::time::Instant::now() + std::time::Duration::from_secs(3);
+                while !overlap.server_sleeping() {
+                    assert!(
+                        std::time::Instant::now() < deadline,
+                        "watcher failed to repark"
+                    );
+                    std::thread::sleep(std::time::Duration::from_millis(1));
+                }
+            }
+            if i % 7 == 0 {
+                for j in 0..12 {
+                    fs::write(&y, format!("Aaa tmp{j}")).unwrap();
+                }
+            }
+            let last = format!("Aaa {i:02}\n");
+            fs::write(&y, &last).unwrap();
+            output.clear();
+            let stage = overlap.stage_copy("Aaa", &mut lines, output).unwrap();
+            assert_eq!(stage.matches(), 2);
+            output = stage.finish().bytes;
+            assert_eq!(output, format!("a:Aaa!\ny:{last}").as_bytes());
+        }
     });
     if let Err(e) = result {
         let _ = child.kill();

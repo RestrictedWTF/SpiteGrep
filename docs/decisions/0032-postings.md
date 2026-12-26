@@ -23,3 +23,9 @@ Reuse the existing versioned IPC line protocol. Keep the initial query result pr
 A wait on the shared request word alone leaves directory completions queued throughout a busy interval. Polling event handles separately helped medians but added a Windows wait to every check. Instead, give interested listeners an opt-in callback to poll their queued requests in the existing overlap window. The ordinary search listener keeps the old behavior.
 
 Use an early notification only to collect names and warm memory. A writer may still be changing the file. Preserve the read and validation boundary at request time. Never extend the 600 µs polling interval to wait for a future save. Keep traces and release comparisons separate. [Paired measurements](../research/b32/dispatch/README.md) show why the tail remains an open issue.
+
+## Notification ownership
+
+Keep one listener responsible for receiving directory completions and rearming the queue. In the [parked watcher study](../research/b32/wake/README.md) a preliminary design that moved this work freely between two waiters could return stale bytes at the right length and count. The follow-up designs preserved the observed answers but added work and missed the tail target. Retain the direct polling path and keep the experimental changes outside the compiled crates.
+
+Require an exact byte comparison immediately after each save. A retry can help diagnose a failure but cannot replace the failed sample. Separate placement at handler entry from uninterrupted residency when interpreting the traces.

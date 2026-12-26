@@ -212,3 +212,7 @@
 - [Shared clock](tools/catalog/src/timeline.md), [host](tools/catalog/src/live.md), [caller](tools/catalog/examples/edits.md) and [trace analysis](tools/lab/b32trace.md)
 
 - [Dispatch results](research/b32/dispatch/README.md), [polling decision](decisions/0032-postings.md#watcher-polling), [mailbox](crates/ipc/src/mailbox.md#polling-the-watcher), [catalog changes](tools/catalog/src/live.md#preparing-a-read) and [reproduction](tools/lab/README.md#b32-dispatch)
+
+### B32 parked watcher experiments
+
+- [Results and discarded alternatives](research/b32/wake/README.md), [CPU grouping](tools/lab/b32cores.md), [interactive timelines](tools/lab/b32wake.md), [commands](tools/lab/README.md#b32-parked-watchers) and [fixed-size edit checks](tools/catalog/tests/answers.md#b32)

@@ -1,0 +1,45 @@
+--- a/tools/catalog/src/live.rs
++++ b/tools/catalog/src/live.rs
+@@ -271,11 +271,15 @@
+
+     pub fn refresh(&mut self) -> io::Result<Refresh> {
+-        self.refresh_from(Changes::default())
+-    }
+-    fn refresh_from(&mut self, mut changes: Changes) -> io::Result<Refresh> {
++        self.refresh_from(Changes::default(), false)
++    }
++    fn refresh_from(&mut self, mut changes: Changes, defer: bool) -> io::Result<Refresh> {
+         let retry = std::mem::replace(&mut self.retry, true);
+         #[cfg(feature = "phases")]
+         let start = Instant::now();
+-        self.watch.drain(&mut changes)?;
++        if defer {
++            self.watch.collect(&mut changes)?;
++        } else {
++            self.watch.drain(&mut changes)?;
++        }
+         let mut refresh = Refresh {
+             #[cfg(feature = "phases")]
+@@ -429,9 +433,10 @@
+                 let wake = timeline::now();
+                 let count = pending.paths.len();
+-                if let Err(e) = self
+-                    .watch
+-                    .collect(&mut pending)
+-                    .and_then(|_| self.watch.fill())
+-                {
++                if let Err(e) = self.watch.collect(&mut pending).and_then(|_| {
++                    if pending.paths.len() == count && self.watch.needs_refill() && !interrupted() {
++                        self.watch.fill()?;
++                    }
++                    Ok(())
++                }) {
+                     self.retry = true;
+                     return Err(e);
+@@ -472,5 +477,5 @@
+                 .parse::<u64>()
+                 .map_err(|_| io::ErrorKind::InvalidInput)?;
+-            let _report = self.refresh_from(std::mem::take(&mut pending))?;
++            let _report = self.refresh_from(std::mem::take(&mut pending), true)?;
+             #[cfg(feature = "phases")]
+             {

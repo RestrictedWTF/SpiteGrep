@@ -850,3 +850,32 @@ try {
 ```
 
 For offline verification use `python tools/lab/b32trace.py docs/research/b32/dispatch`. Regenerate the [interactive view](b32view.md) after computing both the original and dispatch summaries.
+
+## B32 parked watchers
+
+Use the same scratch trees and x86-64-v3 settings as [B32 dispatch](#b32-dispatch). Use commit b47fa8a as the direct-poll control. For an experimental host start from a separate clean copy of that commit and apply exactly one research diff from [the wake directory](../../research/b32/wake/README.md) with git apply. These patches are isolated experiments. Keep the control and each variant in separate target directories. Build the host and client with the same feature set.
+
+```powershell
+$PSNativeCommandUseErrorActionPreference = $true
+$env:RUSTFLAGS = '-C target-cpu=x86-64-v3'
+cargo build --offline --release --locked --manifest-path tools/catalog/Cargo.toml --bins --example edits --features phases --target-dir $OUT
+```
+
+From the measurement checkout set D to a fresh output directory and capture its CPU topology once. In each trial set BIN to the absolute path of that trial's release folder. Use the tree order and tag from the report. Keep both programs from that same build. Run one driver at a time. Each driver checks that the server has parked and compares all bytes and counts, including resets. If any invocation fails, retain the diagnostic separately and exclude the incomplete trial.
+
+```powershell
+New-Item -ItemType Directory $D
+python tools/lab/b32cores.py $D --capture
+New-Item -ItemType Directory "$D/$tag"
+try {
+    foreach ($t in $order) {
+        $env:SPITE_CATALOG_TIMELINE = "$D/$tag/$t.host.csv"
+        & "$BIN/examples/edits.exe" $t overlap 250 36 > "$D/$tag/$t.client.csv"
+    }
+} finally {
+    Remove-Item Env:SPITE_CATALOG_TIMELINE -ErrorAction SilentlyContinue
+}
+python tools/lab/b32cores.py $D
+```
+
+For offline verification run `python tools/lab/b32cores.py docs/research/b32/wake` without the capture switch.

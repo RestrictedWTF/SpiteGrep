@@ -1,0 +1,639 @@
+--- a/crates/ipc/src/event.rs
++++ b/crates/ipc/src/event.rs
+@@ -92,4 +92,7 @@
+
+ impl Pair {
++    pub(super) fn receiver(&self) -> io::Result<OwnedHandle> {
++        self.receive.0.try_clone()
++    }
+     pub(super) fn new(id: &str, client: bool) -> io::Result<Self> {
+         let request = Event::new(&format!("{id}-request"), !client, true)?;
+--- a/crates/ipc/src/lib.rs
++++ b/crates/ipc/src/lib.rs
+@@ -5,4 +5,5 @@
+ mod event;
+ mod mailbox;
++mod waiters;
+ use mailbox::Mailbox;
+ mod shared;
+@@ -184,7 +185,31 @@
+     pub fn run_interruptible(
+         &self,
++        event: Vec<OwnedHandle>,
++        handle: impl FnMut(Option<&str>, &dyn Fn() -> bool, &mut Sink<'_>) -> io::Result<u64>,
++    ) -> io::Result<()> {
++        self.run_inner(event, handle, None)
++    }
++
++    pub fn run_paired(
++        &self,
++        event: Vec<OwnedHandle>,
++        arm: &waiters::Arm<'_>,
++        handle: impl FnMut(Option<&str>, &dyn Fn() -> bool, &mut Sink<'_>) -> io::Result<u64> + Send,
++    ) -> io::Result<()> {
++        self.run_inner(event, handle, Some((arm, waiters::serve)))
++    }
++
++    fn run_inner<H>(
++        &self,
+         mut event: Vec<OwnedHandle>,
+-        mut handle: impl FnMut(Option<&str>, &dyn Fn() -> bool, &mut Sink<'_>) -> io::Result<u64>,
+-    ) -> io::Result<()> {
++        mut handle: H,
++        paired: Option<(
++            &waiters::Arm<'_>,
++            fn(waiters::Connection<'_, '_>, &mut H) -> io::Result<()>,
++        )>,
++    ) -> io::Result<()>
++    where
++        H: FnMut(Option<&str>, &dyn Fn() -> bool, &mut Sink<'_>) -> io::Result<u64>,
++    {
+         let raw = self.0.as_raw_handle();
+         loop {
+@@ -267,4 +292,22 @@
+                         break;
+                     }
++                    if let Some((arm, run)) = paired
++                        && line == "overlap-v1"
++                        && !event.is_empty()
++                        && event.len() <= 62
++                    {
++                        let _ = run(
++                            waiters::Connection {
++                                ctrl: mailbox.as_mut().unwrap(),
++                                view: region.as_mut().unwrap(),
++                                reader: &mut reader,
++                                out: &mut out,
++                                events: &event,
++                                arm,
++                            },
++                            &mut handle,
++                        );
++                        break;
++                    }
+                     persistent = true;
+                     continue;
+@@ -275,85 +318,15 @@
+                     break;
+                 }
+-                let mut len = 0;
+-                let mut mapped = region.as_mut();
+-                let mut offset = 0;
+-                let mut patched = false;
+-                let mut gap = 0..0;
+-                let result = handle(Some(&line), &|| false, &mut |bytes, patch| {
+-                    if let Some(view) = mapped.as_mut() {
+-                        if patched {
+-                            return Err(io::Error::other("unexpected data after cached answer"));
+-                        }
+-                        if len == 0
+-                            && bytes.len() <= CAP
+-                            && let Some(change) = patch.as_ref()
+-                        {
+-                            gap = change.gap.clone();
+-                            (offset, len) = view.patch(bytes, change, split);
+-                            patched = true;
+-                            return Ok(());
+-                        }
+-                    }
+-                    if patch.is_some()
+-                        && let Some(view) = mapped.as_mut()
+-                    {
+-                        view.clear();
+-                    }
+-                    for bytes in slices(bytes, patch.as_ref()) {
+-                        if bytes.is_empty() {
+-                            continue;
+-                        }
+-                        if let Some(view) = mapped.as_mut() {
+-                            if len == 0 {
+-                                view.clear();
+-                            }
+-                            if bytes.len() <= CAP - len {
+-                                view.write(len, bytes);
+-                                len += bytes.len();
+-                                continue;
+-                            }
+-                            if let Some(ctrl) = &mailbox {
+-                                ctrl.frames()?;
+-                            }
+-                            frames(&mut out, view.bytes(0, len))?;
+-                            mapped = None;
+-                        }
+-                        frames(&mut out, bytes)?;
+-                    }
+-                    Ok(())
+-                });
+-                if result.is_err()
+-                    && mapped.is_some()
+-                    && let Some(ctrl) = &mailbox
+-                    && ctrl.frames().is_err()
++                if respond(
++                    &line,
++                    region.as_mut(),
++                    mailbox.as_ref(),
++                    split,
++                    &mut out,
++                    &mut handle,
++                )
++                .is_err()
++                    || !persistent
+                 {
+-                    break;
+-                }
+-                let response = match result {
+-                    Ok(n) => {
+-                        if let Some(view) = mapped {
+-                            if split {
+-                                view.set_gap(gap);
+-                            }
+-                            view.publish();
+-                            if let Some(ctrl) = &mailbox {
+-                                match ctrl.publish(n, offset, len) {
+-                                    Ok(true) => continue,
+-                                    Ok(false) => (),
+-                                    Err(_) => break,
+-                                }
+-                            }
+-                            writeln!(out, "view\t{n}\t{offset}\t{len}")
+-                        } else {
+-                            writeln!(out, "ok\t{n}")
+-                        }
+-                    }
+-                    Err(e) => writeln!(
+-                        out,
+-                        "error\t{}",
+-                        e.to_string().replace(['\r', '\n', '\t'], " ")
+-                    ),
+-                };
+-                if response.and_then(|_| out.flush()).is_err() || !persistent {
+                     break;
+                 }
+@@ -373,4 +346,92 @@
+         }
+     }
++}
++
++fn respond(
++    line: &str,
++    region: Option<&mut Region>,
++    mailbox: Option<&Mailbox>,
++    split: bool,
++    out: &mut BufWriter<&File>,
++    handle: &mut impl FnMut(Option<&str>, &dyn Fn() -> bool, &mut Sink<'_>) -> io::Result<u64>,
++) -> io::Result<()> {
++    let mut len = 0;
++    let mut mapped = region;
++    let mut offset = 0;
++    let mut patched = false;
++    let mut gap = 0..0;
++    let result = handle(Some(line), &|| false, &mut |bytes, patch| {
++        if let Some(view) = mapped.as_mut() {
++            if patched {
++                return Err(io::Error::other("unexpected data after cached answer"));
++            }
++            if len == 0
++                && bytes.len() <= CAP
++                && let Some(change) = patch.as_ref()
++            {
++                gap = change.gap.clone();
++                (offset, len) = view.patch(bytes, change, split);
++                patched = true;
++                return Ok(());
++            }
++        }
++        if patch.is_some()
++            && let Some(view) = mapped.as_mut()
++        {
++            view.clear();
++        }
++        for bytes in slices(bytes, patch.as_ref()) {
++            if bytes.is_empty() {
++                continue;
++            }
++            if let Some(view) = mapped.as_mut() {
++                if len == 0 {
++                    view.clear();
++                }
++                if bytes.len() <= CAP - len {
++                    view.write(len, bytes);
++                    len += bytes.len();
++                    continue;
++                }
++                if let Some(ctrl) = mailbox {
++                    ctrl.frames()?;
++                }
++                frames(out, view.bytes(0, len))?;
++                mapped = None;
++            }
++            frames(out, bytes)?;
++        }
++        Ok(())
++    });
++    if result.is_err()
++        && mapped.is_some()
++        && let Some(ctrl) = mailbox
++    {
++        ctrl.frames()?;
++    }
++    let response = match result {
++        Ok(n) => {
++            if let Some(view) = mapped {
++                if split {
++                    view.set_gap(gap);
++                }
++                view.publish();
++                if let Some(ctrl) = mailbox {
++                    if ctrl.publish(n, offset, len)? {
++                        return Ok(());
++                    }
++                }
++                writeln!(out, "view\t{n}\t{offset}\t{len}")
++            } else {
++                writeln!(out, "ok\t{n}")
++            }
++        }
++        Err(e) => writeln!(
++            out,
++            "error\t{}",
++            e.to_string().replace(['\r', '\n', '\t'], " ")
++        ),
++    };
++    response.and_then(|_| out.flush())
+ }
+
+--- a/crates/ipc/src/mailbox.rs
++++ b/crates/ipc/src/mailbox.rs
+@@ -141,4 +141,53 @@
+     }
+
++    pub(super) fn signal_handle(&self) -> io::Result<std::os::windows::io::OwnedHandle> {
++        self.events.as_ref().unwrap().receiver()
++    }
++
++    pub(super) fn claim(&self) -> bool {
++        self.control()
++            .request
++            .state
++            .compare_exchange(SLEEP, IDLE, AcqRel, Acquire)
++            .is_ok()
++    }
++
++    pub(super) fn park_after_change(&self, active: bool) -> io::Result<bool> {
++        parked(&self.control().request.state, if active { 300 } else { 0 })
++    }
++
++    pub(super) fn wait_active(
++        &self,
++        poll: bool,
++        mut idle: impl FnMut() -> Option<bool>,
++    ) -> io::Result<bool> {
++        let request = &self.control().request;
++        Ok(if poll && self.linger && self.burst {
++            let start = Instant::now();
++            let mut check = Duration::ZERO;
++            let limit = Duration::from_micros(600);
++            while request.state.load(Acquire) == IDLE {
++                let elapsed = start.elapsed();
++                if elapsed >= limit {
++                    break;
++                }
++                if elapsed >= check {
++                    check = elapsed + Duration::from_micros(8);
++                    match idle() {
++                        Some(true) => check = limit,
++                        Some(false) => (),
++                        None => {
++                            check = limit;
++                        }
++                    }
++                }
++                std::hint::spin_loop();
++            }
++            parked(&request.state, 0)?
++        } else {
++            parked(&request.state, if self.linger { 600 } else { 0 })?
++        })
++    }
++
+     pub(super) fn next(
+         &self,
+@@ -151,30 +200,10 @@
+         let request = &self.control().request;
+         let asleep = if let Some(pair) = &self.events {
+-            let sleep = if poll && self.linger && self.burst && !event.is_empty() {
+-                let start = Instant::now();
+-                let mut check = Duration::ZERO;
+-                let limit = Duration::from_micros(600);
+-                while request.state.load(Acquire) == IDLE {
+-                    let elapsed = start.elapsed();
+-                    if elapsed >= limit {
+-                        break;
+-                    }
+-                    if elapsed >= check {
+-                        check = elapsed + Duration::from_micros(8);
+-                        match idle() {
+-                            Some(true) => check = limit,
+-                            Some(false) => (),
+-                            None => {
+-                                event.clear();
+-                                check = limit;
+-                            }
+-                        }
+-                    }
+-                    std::hint::spin_loop();
+-                }
+-                parked(&request.state, 0)?
+-            } else {
+-                parked(&request.state, if self.linger { 600 } else { 0 })?
+-            };
++            let sleep = self.wait_active(poll && !event.is_empty(), || {
++                idle().or_else(|| {
++                    event.clear();
++                    None
++                })
++            })?;
+             if sleep || !self.adaptive {
+                 while pair.wait_io(pipe.get_ref(), event)? {
+@@ -204,4 +233,17 @@
+             parked(&request.state, 600)?
+         };
++        self.take_line(pipe, line, asleep)
++    }
++
++    pub(super) fn take_line(
++        &self,
++        pipe: &mut BufReader<&File>,
++        line: &mut String,
++        asleep: bool,
++    ) -> io::Result<bool> {
++        let request = &self.control().request;
++        if request.state.load(Acquire) == CLOSED {
++            return Ok(false);
++        }
+         if asleep && !read_line(pipe, line, LIMIT)? {
+             return Ok(false);
+--- a/crates/ipc/src/shared.rs
++++ b/crates/ipc/src/shared.rs
+@@ -36,4 +36,6 @@
+     _handle: OwnedHandle,
+ }
++
++unsafe impl Send for Mapping {}
+
+ impl Mapping {
+--- /dev/null
++++ b/crates/ipc/src/waiters.rs
+@@ -0,0 +1,144 @@
++use super::{Mailbox, Region, Sink, respond};
++use std::{
++    fs::File,
++    io::{self, BufReader, BufWriter},
++    os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle},
++    ptr::{null, null_mut},
++    sync::Mutex,
++    thread,
++};
++use windows_sys::Win32::{
++    Foundation::{WAIT_OBJECT_0, WAIT_TIMEOUT},
++    System::{
++        Pipes::PeekNamedPipe,
++        Threading::{CreateEventW, SetEvent, WaitForMultipleObjects},
++    },
++};
++
++pub type Arm<'a> = dyn Fn(bool) -> io::Result<Vec<OwnedHandle>> + Sync + 'a;
++pub(super) struct Connection<'a, 'b> {
++    pub arm: &'a Arm<'a>,
++    pub ctrl: &'a mut Mailbox,
++    pub view: &'a mut Region,
++    pub reader: &'a mut BufReader<&'b File>,
++    pub out: &'a mut BufWriter<&'b File>,
++    pub events: &'a [OwnedHandle],
++}
++
++struct Stop<'a>(&'a OwnedHandle);
++impl Drop for Stop<'_> {
++    fn drop(&mut self) {
++        unsafe {
++            SetEvent(self.0.as_raw_handle());
++        }
++    }
++}
++
++pub(super) fn serve(
++    conn: Connection<'_, '_>,
++    handle: &mut (impl FnMut(Option<&str>, &dyn Fn() -> bool, &mut Sink<'_>) -> io::Result<u64> + Send),
++) -> io::Result<()> {
++    let Connection {
++        ctrl,
++        view,
++        reader,
++        out,
++        events,
++        arm,
++    } = conn;
++    let pipe = *reader.get_ref();
++    let request = ctrl.signal_handle()?;
++    let stop = unsafe { CreateEventW(null(), 1, 0, null()) };
++    if stop.is_null() {
++        return Err(io::Error::last_os_error());
++    }
++    let stop = unsafe { OwnedHandle::from_raw_handle(stop) };
++    let mut line = String::new();
++    let mut turn = move |wake: u32| -> io::Result<bool> {
++        let mut collect =
++            || handle(None, &|| ctrl.interrupted(), &mut |_, _| Ok(())).map(|n| n != 0);
++        if wake == 0 {
++            if ctrl.wait_active(false, || None)? {
++                return Ok(true);
++            }
++        } else if wake != 1 {
++            if !ctrl.claim() || ctrl.park_after_change(collect()?)? {
++                return Ok(true);
++            }
++        }
++        loop {
++            if !ctrl.take_line(reader, &mut line, false)? {
++                return Ok(false);
++            }
++            respond(&line, Some(view), Some(ctrl), false, out, handle)?;
++            let mut failed = false;
++            let sleep = ctrl.wait_active(true, || {
++                let result = handle(None, &|| ctrl.interrupted(), &mut |_, _| Ok(()));
++                failed = result.is_err();
++                result.ok().map(|n| n != 0)
++            })?;
++            if failed || sleep {
++                return Ok(!failed);
++            }
++        }
++    };
++    if !turn(0)? {
++        return Ok(());
++    }
++    let gate = Mutex::new(Some(turn));
++    let run = |events: &[OwnedHandle]| {
++        let _stop = Stop(&stop);
++        let mut set = [null_mut(); 64];
++        set[0] = stop.as_raw_handle();
++        set[1] = request.as_raw_handle();
++        for (slot, ev) in set[2..].iter_mut().zip(events) {
++            *slot = ev.as_raw_handle();
++        }
++        loop {
++            let index =
++                unsafe { WaitForMultipleObjects(2 + events.len() as u32, set.as_ptr(), 0, 250) };
++            match index {
++                WAIT_OBJECT_0 => return,
++                WAIT_TIMEOUT => {
++                    if unsafe {
++                        PeekNamedPipe(
++                            pipe.as_raw_handle(),
++                            null_mut(),
++                            0,
++                            null_mut(),
++                            null_mut(),
++                            null_mut(),
++                        )
++                    } == 0
++                    {
++                        return;
++                    }
++                }
++                i if i <= 1 + events.len() as u32 => {
++                    let mut lock = gate.lock().unwrap();
++                    let Some(action) = lock.as_mut() else {
++                        return;
++                    };
++                    if !matches!(action(i), Ok(true)) {
++                        *lock = None;
++                        return;
++                    }
++                }
++                _ => return,
++            }
++        }
++    };
++    thread::scope(|s| {
++        s.spawn(|| {
++            if let Ok(extra) = arm(true)
++                && !extra.is_empty()
++                && extra.len() <= 62
++            {
++                run(&extra);
++            }
++            let _ = arm(false);
++        });
++        run(events);
++    });
++    Ok(())
++}
+--- a/crates/watch/src/lib.rs
++++ b/crates/watch/src/lib.rs
+@@ -136,4 +136,5 @@
+     dir: File,
+     requests: Vec<Request>,
++    issuer: std::thread::ThreadId,
+ }
+
+@@ -144,4 +145,6 @@
+     pending: bool,
+ }
++
++unsafe impl Send for Request {}
+
+ impl Request {
+@@ -232,4 +235,5 @@
+             dir,
+             requests: Vec::with_capacity(depth),
++            issuer: std::thread::current().id(),
+         };
+         for _ in 0..depth {
+@@ -321,4 +325,7 @@
+
+     pub fn fill(&mut self) -> io::Result<()> {
++        if std::thread::current().id() != self.issuer {
++            return Ok(());
++        }
+         for r in &mut self.requests {
+             if !r.pending {
+@@ -342,4 +349,7 @@
+             if active > 0 {
+                 return Ok(());
++            }
++            if std::thread::current().id() != self.issuer {
++                break;
+             }
+             self.fill()?;
+--- a/tools/catalog/examples/edits.rs
++++ b/tools/catalog/examples/edits.rs
+@@ -412,5 +412,21 @@
+         let watch = watch.map(|v| v.to_string()).unwrap_or_default();
+         let expected = &answers[q][mask];
+-        assert!(count == expected.0 && out == expected.1, "mismatch {row}");
++        if count != expected.0 || out != expected.1 {
++            eprintln!(
++                "mismatch {row} hits {count}/{} bytes {}/{} first {:?} traffic {:?}",
++                expected.0,
++                out.len(),
++                expected.1.len(),
++                out.iter().zip(&expected.1).position(|(a, b)| a != b),
++                remote.as_ref().map(|r| r.traffic)
++            );
++            if let Some(mut host) = remote.take() {
++                let n = host.search(q, &queries, &mut out)?;
++                eprintln!("retry {n} equal {}", out == expected.1);
++                host.finish()?;
++            }
++            io::stdout().write_all(&bytes)?;
++            panic!("mismatch");
++        }
+         let reply_bytes = out.len();
+         let traffic = remote.as_ref().map(|client| client.traffic);
+--- a/tools/catalog/src/live.rs
++++ b/tools/catalog/src/live.rs
+@@ -94,5 +94,5 @@
+     pub fn watch(self, root: &Path) -> io::Result<Watched<'a>> {
+         let root = root.canonicalize()?;
+-        let watch = Watch::queued(&root, 5)?;
++        let watch = Watch::queued(&root, 16)?;
+         let view = Catalog {
+             digest: self.digest,
+@@ -424,9 +424,27 @@
+         let mut sample = Sample::default();
+         ready()?;
+-        listener.run_interruptible(events, |request, interrupted, out| {
++        let aux = std::sync::Mutex::new(None);
++        let root = self.root.clone();
++        let arm = |start: bool| {
++            let mut slot = aux.lock().unwrap();
++            if start {
++                let w = Watch::queued(&root, 16)?;
++                let signals = w.events()?;
++                *slot = Some(w);
++                Ok(signals)
++            } else {
++                *slot = None;
++                Ok(vec![])
++            }
++        };
++        listener.run_paired(events, &arm, |request, interrupted, out| {
+             let Some(request) = request else {
+                 #[cfg(feature = "phases")]
+                 let wake = timeline::now();
+                 let count = pending.paths.len();
++                if let Some(w) = aux.lock().unwrap().as_mut() {
++                    w.collect(&mut pending)?;
++                    w.fill()?;
++                }
+                 if let Err(e) = self
+                     .watch
+@@ -472,4 +490,7 @@
+                 .parse::<u64>()
+                 .map_err(|_| io::ErrorKind::InvalidInput)?;
++            if let Some(w) = aux.lock().unwrap().as_mut() {
++                w.drain(&mut pending)?;
++            }
+             let _report = self.refresh_from(std::mem::take(&mut pending))?;
+             #[cfg(feature = "phases")]
