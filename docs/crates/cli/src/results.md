@@ -13,3 +13,7 @@ Both modes share a least-recently-used budget, by default 16 MiB. Charge allocat
 Assign each answer a distinct process-local ID. Coalesce changes across sorted dirty files into a byte interval. A same-length edit changes just its segment. A size change also shifts the suffix, so extend the range through the new end. Clamp to the final length after shrinkage. Emit the range once alongside the complete cached answer. A clean hit carries an empty range. A fresh result after eviction has a new ID. The [shared channel](../../ipc/src/shared.md) uses IDs and intervals to avoid recopying unchanged bytes.
 
 B11 updates a surviving equal-size part in place. Compare that slice before copying. If its contents are identical, leave the pending patch unchanged. A changed matching-line count still updates the total.
+
+## Block invalidation
+
+B15 tracks an ordered map of document numbers to dirty block masks per answer. Repeated edits OR their masks, even if the query was inactive during an edit. For full-line results the ordered part key is document index × 64 + slot. Counts retain one part per file and always scan the document on invalidation. When only counts are cached, skip block comparison. Cache accounting for parts includes every populated slot. Dirty metadata and source buffers are separate from the output budget.

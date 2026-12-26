@@ -7,6 +7,8 @@ macro_rules! phase {
         super::phase::mark(super::phase::Phase::$name);
     };
 }
+mod blocks;
+pub mod editor;
 mod input;
 mod results;
 mod session;
@@ -38,6 +40,28 @@ impl Default for Options {
     }
 }
 
+impl Options {
+    fn tree(self) -> io::Result<tree::Options> {
+        let options = self;
+        if !(1..=64).contains(&options.workers) || !(1..=64).contains(&options.query_capacity) {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "workers and query capacity must be in 1..=64",
+            ));
+        }
+        Ok(tree::Options {
+            workers: options.workers,
+            mapping: false,
+            balanced: true,
+            index: options.trigram_index,
+            counts: options.cache_bytes != 0,
+            lines: options.cache_bytes != 0,
+            limit: options.cache_bytes,
+            watch: true,
+        })
+    }
+}
+
 pub struct Searcher {
     tree: tree::Tree,
     queries: session::Queries,
@@ -48,25 +72,7 @@ impl Searcher {
         Self::with_options(root, Options::default())
     }
     pub fn with_options(root: impl AsRef<Path>, options: Options) -> io::Result<Self> {
-        if !(1..=64).contains(&options.workers) || !(1..=64).contains(&options.query_capacity) {
-            return Err(io::Error::new(
-                io::ErrorKind::InvalidInput,
-                "workers and query capacity must be in 1..=64",
-            ));
-        }
-        let tree = tree::Tree::open(
-            root.as_ref(),
-            tree::Options {
-                workers: options.workers,
-                mapping: false,
-                balanced: true,
-                index: options.trigram_index,
-                counts: options.cache_bytes != 0,
-                lines: options.cache_bytes != 0,
-                limit: options.cache_bytes,
-                watch: true,
-            },
-        )?;
+        let tree = tree::Tree::open(root.as_ref(), options.tree()?)?;
         Ok(Self {
             tree,
             queries: session::Queries::new(

@@ -1,3 +1,5 @@
+mod edit;
+pub use edit::{Edit, edit_lines, parse_edits};
 mod event;
 mod mailbox;
 use mailbox::Mailbox;

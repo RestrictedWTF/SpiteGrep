@@ -17,3 +17,9 @@ B13 adds `mailbox` and `idle`. Both use an independent service and a persistent 
 B14 adds `park`, `idle-park` and `idle-shared`. Idle runs request a 2 ms pause before each edit. Set `SPITE_OBSERVE_PARK` to record the elapsed pause interval and the server's protocol sleep indication just before the write. The write and pause are excluded from both latency endpoints. No client delay, retry or manual refresh occurs after close.
 
 `adaptive` and `idle-adaptive` select the same adaptive channel. The latter adds the pause before the write. Neither option changes the query, output ownership or validation.
+
+## B15
+
+`idle-editor` and `idle-diff` use the parked transport with a separate editor server. Both still sleep and write the fixture. The former prepares both directions of each edit in advance. The latter computes the batch inside the timer from the two resident source buffers. Compare 1 KiB chunks, retain the first-to-last differing span within each changed chunk and append a length adjustment at EOF. Both time serialization, expected revision, server update and search, delivery and copying. Cold queries and simultaneous multi-document writes are outside these modes.
+
+Use the initial revision zero for the first warmup and advance once per compound request. Repeats query the same snapshot without edits. Compare both the mapped bytes and owned bytes against the precomputed reference after the timestamps. The unassisted modes continue to send the query alone.

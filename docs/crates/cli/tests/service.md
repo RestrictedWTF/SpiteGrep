@@ -13,3 +13,5 @@ B13 runs the mapped boundary cases over the mailbox too. Exercise idle wakeup, a
 B14 extends boundary, error and reconnect coverage to the blocking event transport. Kill a disposable session client after its handshake. Confirm the server releases the wait, accepts another client, advertises sleep, answers a query and then permits an ordinary pipe-controlled client.
 
 For adaptive delivery, mix bursts and explicitly observed sleeps, rotate through edits and interleave invalid queries, count requests and full-line responses. Repeat the arena overflow and large request cases over this transport too.
+
+The editor test opens an independent event-based connection. It checks that invalid operations, unknown paths, bad patterns, a late invalid range and a repeated revision preserve the expected state. A compound request inserts a second line, returns both complete lines, advances once and leaves the on-disk file untouched.

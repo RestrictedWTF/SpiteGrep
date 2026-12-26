@@ -7,6 +7,7 @@ use std::{
 };
 
 struct Edit {
+    relative: String,
     path: PathBuf,
     contents: [Vec<u8>; 2],
 }
@@ -51,6 +52,7 @@ impl Work {
             let modified = fs::read(oracle.join(format!("file{i}")))?;
             require(original != modified && original.len() == modified.len())?;
             edits.push(Edit {
+                relative: p.to_owned(),
                 path,
                 contents: [original, modified],
             });
@@ -163,6 +165,35 @@ fn schedule(lab: &mut Lab, case: &str) -> Vec<(usize, usize)> {
     jobs
 }
 
+fn difference(old: &[u8], new: &[u8]) -> Vec<ipc::Edit> {
+    let common = old.len().min(new.len());
+    let mut edits = vec![];
+    for (i, (a, b)) in old[..common]
+        .chunks(1024)
+        .zip(new[..common].chunks(1024))
+        .enumerate()
+    {
+        if a == b {
+            continue;
+        }
+        let first = a.iter().zip(b).position(|(x, y)| x != y).unwrap();
+        let end = a.iter().zip(b).rposition(|(x, y)| x != y).unwrap() + 1;
+        edits.push(ipc::Edit {
+            offset: i * 1024 + first,
+            remove: end - first,
+            insert: b[first..end].to_vec(),
+        });
+    }
+    if old.len() != new.len() {
+        edits.push(ipc::Edit {
+            offset: common,
+            remove: old.len() - common,
+            insert: new[common..].to_vec(),
+        });
+    }
+    edits
+}
+
 pub(super) fn run(lab: &mut Lab, exe: &str, tree: &str, arm: &str, case: &str) -> io::Result<()> {
     require(
         matches!(
@@ -177,6 +208,8 @@ pub(super) fn run(lab: &mut Lab, exe: &str, tree: &str, arm: &str, case: &str) -
                 | "adaptive"
                 | "idle-adaptive"
                 | "idle-park"
+                | "idle-editor"
+                | "idle-diff"
                 | "page"
                 | "indexed"
                 | "trigram"
@@ -192,12 +225,35 @@ pub(super) fn run(lab: &mut Lab, exe: &str, tree: &str, arm: &str, case: &str) -
             edit.contents[1].extend_from_slice(&[b'\n'; 4][..=i]);
         }
     }
+    let editor = matches!(arm, "idle-editor" | "idle-diff");
+    if editor {
+        require(matches!(case, "hot" | "mixed" | "resize"))?;
+        for query in &mut work.commands {
+            *query = query.strip_prefix("auto\t").unwrap().to_string();
+        }
+    }
+    let deltas = if arm == "idle-editor" {
+        work.edits
+            .iter()
+            .map(|e| {
+                [
+                    difference(&e.contents[1], &e.contents[0]),
+                    difference(&e.contents[0], &e.contents[1]),
+                ]
+            })
+            .collect::<Vec<_>>()
+    } else {
+        vec![]
+    };
     let name = format!("b10-{}", std::process::id());
     let mut cmd = Command::new(exe);
     cmd.arg(format!("--serve={name}"))
         .arg(format!("-j{}", lab.cpu.count_ones()))
         .arg("--cache-lines")
         .stdin(Stdio::null());
+    if editor {
+        cmd.arg("--editor");
+    }
     if arm == "indexed" {
         cmd.arg("--trigram-index");
     }
@@ -216,23 +272,24 @@ pub(super) fn run(lab: &mut Lab, exe: &str, tree: &str, arm: &str, case: &str) -
         if std::env::var_os("SPITE_REPORT_LOAD").is_some() {
             eprintln!("{}", lab.ns(start - launch));
         }
-        let mapped = matches!(
-            arm,
-            "park"
-                | "adaptive"
-                | "idle-adaptive"
-                | "idle-park"
-                | "idle-shared"
-                | "idle"
-                | "mailbox"
-                | "shared"
-                | "page"
-                | "indexed"
-                | "trigram"
-        );
+        let mapped = editor
+            || matches!(
+                arm,
+                "park"
+                    | "adaptive"
+                    | "idle-adaptive"
+                    | "idle-park"
+                    | "idle-shared"
+                    | "idle"
+                    | "mailbox"
+                    | "shared"
+                    | "page"
+                    | "indexed"
+                    | "trigram"
+            );
         let channel = if matches!(arm, "adaptive" | "idle-adaptive") {
             Some(ipc::Channel::adaptive(&name)?)
-        } else if matches!(arm, "park" | "idle-park") {
+        } else if editor || matches!(arm, "park" | "idle-park") {
             Some(ipc::Channel::parked(&name)?)
         } else if matches!(arm, "idle" | "mailbox") {
             Some(ipc::Channel::mailbox(&name)?)
@@ -289,7 +346,29 @@ pub(super) fn run(lab: &mut Lab, exe: &str, tree: &str, arm: &str, case: &str) -
             let before = now();
             let size = work.write(bits, state)?;
             let close = now();
-            let (ready, owned) = client.check(query, answer, close)?;
+            let command;
+            let first = if editor {
+                let slot = bits.trailing_zeros() as usize;
+                let side = (state >> slot) & 1;
+                let edit = &work.edits[slot];
+                let computed;
+                let batch = if arm == "idle-diff" {
+                    computed = difference(&edit.contents[1 - side], &edit.contents[side]);
+                    &computed
+                } else {
+                    &deltas[slot][side]
+                };
+                command = ipc::edit_lines(
+                    (round + 12) as u64,
+                    &edit.relative,
+                    batch,
+                    query.strip_prefix("lines\t").unwrap(),
+                )?;
+                &command
+            } else {
+                query
+            };
+            let (ready, owned) = client.check(first, answer, close)?;
             let (repeat, _) = client.check(query, answer, now())?;
             let parking = if observe {
                 format!(",{},{}", lab.ns(before - pause), u8::from(sleeping))

@@ -1,6 +1,6 @@
 use engine::Query;
 use std::{
-    collections::{BTreeSet, VecDeque},
+    collections::{BTreeMap, VecDeque},
     sync::{Arc, Weak},
 };
 
@@ -15,7 +15,7 @@ pub struct ResultSet {
     id: u64,
     change: Option<std::ops::Range<usize>>,
     count: bool,
-    pub dirty: BTreeSet<usize>,
+    pub dirty: BTreeMap<usize, u64>,
     parts: Vec<Part>,
     pub bytes: Vec<u8>,
     pub total: u64,
@@ -31,7 +31,7 @@ impl ResultSet {
             key: Arc::downgrade(q),
             count,
             parts: vec![],
-            dirty: BTreeSet::new(),
+            dirty: BTreeMap::new(),
             bytes: vec![],
             total: 0,
         }
@@ -124,9 +124,18 @@ impl ResultSet {
 pub struct Results(VecDeque<ResultSet>);
 
 impl Results {
-    pub fn mark(&mut self, index: usize) {
-        for set in &mut self.0 {
-            set.dirty.insert(index);
+    pub fn changes(&mut self, index: usize, old: &[u8], new: &[u8]) {
+        if self.0.iter().any(|set| !set.count) {
+            self.mark(index, super::blocks::changed(old, new));
+        } else {
+            self.mark(index, 1);
+        }
+    }
+    pub fn mark(&mut self, index: usize, blocks: u64) {
+        if blocks != 0 {
+            for set in &mut self.0 {
+                *set.dirty.entry(index).or_default() |= if set.count { 1 } else { blocks };
+            }
         }
     }
 

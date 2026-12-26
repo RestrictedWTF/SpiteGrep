@@ -48,12 +48,6 @@ def plan(arms):
 
 
 def measure(root, arms):
-    root.mkdir(parents=True, exist_ok=True)
-    b10.verify()
-    if (b10.ROOT / "fixtures.csv").read_text() != Path(
-        "docs/research/b10/fixtures.csv"
-    ).read_text():
-        raise ValueError("B10 fixture manifest")
     programs = {
         "B13": ROOT / "spitegrep.exe",
         "B13profile": ROOT / "b13-profile.exe",
@@ -63,10 +57,21 @@ def measure(root, arms):
     }
     if arms is ADAPTIVE:
         programs = {k: v for k, v in programs.items() if not k.startswith("B13")}
+    versions = {k: "0.13.0" if k.startswith("B13") else "0.14.0" for k in programs}
+    campaign(root, arms, programs, versions, plan)
+
+
+def campaign(root, arms, programs, versions, schedule):
+    root.mkdir(parents=True, exist_ok=True)
+    b10.verify()
+    if (b10.ROOT / "fixtures.csv").read_text() != Path(
+        "docs/research/b10/fixtures.csv"
+    ).read_text():
+        raise ValueError("B10 fixture manifest")
     for role, path in programs.items():
         if role == "launcher":
             continue
-        expected = "0.13.0" if role.startswith("B13") else "0.14.0"
+        expected = versions[role]
         if (
             subprocess.check_output([path, "--version"], text=True).strip()
             != f"spitegrep {expected}"
@@ -89,7 +94,7 @@ def measure(root, arms):
             f, [*KEYS, "pause_ns", "sleeping", *PHASES], lineterminator="\n"
         )
         writer.writeheader()
-        for tree, case, arm, seed in plan(arms):
+        for tree, case, arm, seed in schedule(arms):
             env = os.environ.copy()
             env.pop("SPITE_PHASES", None)
             env.pop("SPITE_REPORT_LOAD", None)

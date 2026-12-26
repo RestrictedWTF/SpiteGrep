@@ -1,4 +1,5 @@
 use super::{
+    blocks,
     input::collect,
     results::{Part, ResultSet, Results},
     session::Mapping,
@@ -98,8 +99,13 @@ impl Document {
             .get_or_init(|| engine::Signature::build(self.bytes()))
     }
 
-    fn search(&self, query: &Arc<Query>, count: bool, out: &mut Vec<u8>) -> io::Result<u64> {
-        let bytes = self.bytes();
+    fn search(
+        &self,
+        bytes: &[u8],
+        query: &Arc<Query>,
+        count: bool,
+        out: &mut Vec<u8>,
+    ) -> io::Result<u64> {
         if count {
             let n = query.count(bytes)?;
             if n != 0 {
@@ -333,15 +339,27 @@ impl Worker {
                     if indexed && !docs[index].document.index().candidate(&query) {
                         return Ok(n);
                     }
-                    let matches = docs[index].document.search(&query, count, &mut out)?;
-                    if capture && matches != 0 {
-                        parts.push(Part {
-                            index,
-                            matches,
-                            end: out.len(),
-                        });
+                    let doc = &docs[index].document;
+                    let bytes = doc.bytes();
+                    let mut total = n;
+                    let mut scan = |slot, data: &[u8]| -> io::Result<()> {
+                        let matches = doc.search(data, &query, count, &mut out)?;
+                        if capture && matches != 0 {
+                            parts.push(Part {
+                                index: blocks::key(index, slot),
+                                matches,
+                                end: out.len(),
+                            });
+                        }
+                        total += matches;
+                        Ok(())
+                    };
+                    if capture && !count {
+                        blocks::visit(bytes, blocks::active(bytes), &mut scan)?;
+                    } else {
+                        scan(0, bytes)?;
                     }
-                    Ok(n + matches)
+                    Ok(total)
                 });
                 drop(docs);
                 if tx.send(n.map(|n| (n, out, parts))).is_err() {
@@ -549,6 +567,74 @@ impl Tree {
         self.reconcile(&Changes::default())
     }
 
+    pub(super) fn editor_files(&self) -> io::Result<std::collections::HashMap<PathBuf, usize>> {
+        self.docs
+            .iter()
+            .enumerate()
+            .map(|(index, entry)| {
+                let relative = entry
+                    .path
+                    .strip_prefix(&self.root)
+                    .map_err(io::Error::other)?;
+                Ok((relative.to_owned(), index))
+            })
+            .collect()
+    }
+
+    pub(super) fn edit(&mut self, index: usize, changes: &[ipc::Edit]) -> io::Result<()> {
+        let invalid = || io::Error::new(io::ErrorKind::InvalidInput, "invalid edit batch");
+        if changes.is_empty() {
+            return Err(invalid());
+        }
+        phase!(Resolve);
+        let docs = Arc::get_mut(&mut self.docs).ok_or_else(|| io::Error::other("busy snapshot"))?;
+        let doc = Arc::get_mut(&mut docs[index].document)
+            .ok_or_else(|| io::Error::other("busy document"))?;
+        let Contents::Owned(bytes) = &mut doc.contents else {
+            return Err(invalid());
+        };
+        let mut previous = 0;
+        let mut extra = 0usize;
+        let mut dirty = 0;
+        for change in changes {
+            let end = change
+                .offset
+                .checked_add(change.remove)
+                .ok_or_else(invalid)?;
+            if change.offset < previous || end > bytes.len() {
+                return Err(invalid());
+            }
+            previous = end;
+            extra = extra
+                .checked_add(change.insert.len().saturating_sub(change.remove))
+                .ok_or_else(invalid)?;
+            dirty |= blocks::affected(bytes, change);
+        }
+        let active = blocks::active(bytes);
+        if extra != 0 {
+            bytes.try_reserve(extra).map_err(io::Error::other)?;
+        }
+        for change in changes.iter().rev() {
+            let range = change.offset..change.offset + change.remove;
+            if change.insert.len() == change.remove {
+                bytes[range].copy_from_slice(&change.insert);
+            } else {
+                bytes.splice(range, change.insert.iter().copied());
+            }
+        }
+        doc.signature.take();
+        let len = bytes.len() as u64;
+        self.results
+            .mark(index, dirty & (active | blocks::active(bytes)));
+        if self.resize(index, len) {
+            Arc::get_mut(&mut self.docs).unwrap()[index].stamp.len = len;
+            let docs = self.docs.clone();
+            self.rebalance(&docs);
+        }
+        phase!(Commit);
+        Ok(())
+    }
+
     fn update(&mut self, known: &[(usize, &Path)]) -> io::Result<(usize, usize, u64)> {
         phase!(Resolve);
         let mut batch = Vec::with_capacity(known.len());
@@ -588,6 +674,8 @@ impl Tree {
         }
         let docs = Arc::make_mut(&mut self.docs);
         for (i, document, stamp) in batch {
+            self.results
+                .changes(i, docs[i].document.bytes(), document.bytes());
             let old = std::mem::replace(&mut docs[i].document, document);
             if self.spare.len() < 4
                 && let Ok(Document {
@@ -599,7 +687,6 @@ impl Tree {
                 self.spare.push((i, bytes));
             }
             docs[i].stamp = stamp;
-            self.results.mark(i);
         }
         if resized {
             let updated = Arc::clone(&self.docs);
@@ -687,7 +774,11 @@ impl Tree {
                 self.results = Results::default();
             } else {
                 for index in dirty {
-                    self.results.mark(index);
+                    self.results.changes(
+                        index,
+                        self.docs[index].document.bytes(),
+                        next[index].document.bytes(),
+                    );
                 }
             }
             self.docs = Arc::new(next);
@@ -718,18 +809,27 @@ impl Tree {
         if enabled && let Some(mut set) = self.results.take(q, count) {
             phase!(Lookup);
             let mut fits = true;
-            for index in std::mem::take(&mut set.dirty) {
-                self.scratch.clear();
-                let n = self.docs[index]
-                    .document
-                    .search(q, count, &mut self.scratch)?;
-                phase!(Scan);
-                if !set.replace(index, n, &self.scratch, limit) {
+            for (index, mask) in std::mem::take(&mut set.dirty) {
+                let document = &self.docs[index].document;
+                let mut scan = |slot, data: &[u8]| -> io::Result<()> {
+                    if fits {
+                        self.scratch.clear();
+                        let n = document.search(data, q, count, &mut self.scratch)?;
+                        phase!(Scan);
+                        fits = set.replace(blocks::key(index, slot), n, &self.scratch, limit);
+                        phase!(Patch);
+                    }
+                    Ok(())
+                };
+                if count {
+                    scan(0, document.bytes())?;
+                } else {
+                    blocks::visit(document.bytes(), mask, &mut scan)?;
+                }
+                if !fits {
                     self.scratch = vec![];
-                    fits = false;
                     break;
                 }
-                phase!(Patch);
             }
             if fits {
                 let patch = set.patch();

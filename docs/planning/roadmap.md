@@ -17,6 +17,7 @@
 | [B12](../research/b12/README.md) | Trace automatic edits by phase, add numbered output, compare Blood site workloads and measure literal tails. |
 | [B13](../research/b13/README.md) | Expose the Rust library, compare mailbox and pipe control, and quantify idle wakeups and per-file buffer reuse. |
 | [B14](../research/b14/README.md) | Measure event wakeup, post-idle full search, complete result copying and quiet CPU use separately. |
-| Next | Reduce the full wake-to-copy tail after a pause and measure longer interactive edit intervals. Test dense literals on other machines and measure index break-even on interactive traces. |
+| [B15](../research/b15/README.md) | Compare watched and revisioned edits through full ownership after a pause in each of nine cases. |
+| Next | Reduce the unassisted disk refresh tail, test longer interactive pauses and measure cross-core delivery. Test dense literals on other machines and measure index break-even on interactive traces. |
 
 B2 adds scan for byte primitives and CPU selection, engine for query planning and verification, and cli for the command. Keep the measurement lab opt-in. Test changes against both B0 patterns and additional inputs with common prefixes, low and high match rates, and varying line lengths before changing the default verifier. Track file and resident results separately. Evaluate syntax and persistent indexing as separate comparisons.

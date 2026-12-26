@@ -456,3 +456,42 @@ fn adaptive_wakes_across_poll_boundary() {
         assert_eq!(channel.request("auto\tcount\trow").unwrap().matches, 1);
     }
 }
+
+#[test]
+fn editor_transactions_validate_before_commit() {
+    let server = Server::with_options("editor", &["--editor", "--cache-lines"]);
+    let mut channel = ipc::Channel::parked(&server.name).unwrap();
+    for request in [
+        "auto\tlines\ta",
+        "changed\ta\tlines\ta",
+        "edit\t0\t..\\a\t0:1:62\tlines\tb",
+        "edit\t0\ta\t0:1:62\tlines\t[",
+        "edit\t0\ta\t0:1:62,3:0:78\tlines\tb",
+        "edit\t0\ta\t0:1:ff\tunknown\tb",
+    ] {
+        assert!(channel.request(request).is_err());
+        assert_eq!(channel.request("revision").unwrap().matches, 0);
+        assert_eq!(channel.request("lines\ta").unwrap().matches, 1);
+    }
+    let cmd = ipc::edit_lines(
+        0,
+        "a",
+        &[ipc::Edit {
+            offset: 0,
+            remove: 1,
+            insert: b"b\nb".to_vec(),
+        }],
+        "b",
+    )
+    .unwrap();
+    let row = format!("{}:b\n", server.path.join("a").display());
+    assert_eq!(
+        channel.request(&cmd).unwrap().bytes,
+        row.repeat(2).as_bytes()
+    );
+    assert!(channel.request(&cmd).is_err());
+    assert_eq!(channel.request("revision").unwrap().matches, 1);
+    assert_eq!(channel.request("count\tb").unwrap().matches, 2);
+    assert_eq!(channel.request("lines\ta").unwrap().matches, 0);
+    assert_eq!(fs::read(server.path.join("a")).unwrap(), b"a\n");
+}

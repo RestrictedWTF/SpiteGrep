@@ -33,3 +33,7 @@ Use `--connect=NAME --mailbox --session` to keep the client open with [mailbox d
 Use `--connect=NAME --park --session` for an immediate event wait on both sides. `--park`, `--mailbox` and `--shared` are mutually exclusive client transport flags. Omit the flag for `--stop`. A parked client works with the usual `--serve` command.
 
 `--adaptive` is a fourth, mutually exclusive client transport. It negotiates event-based waits with bounded polling. Use the same flag throughout the session. The server does not need separate configuration.
+
+## Editor service
+
+`spitegrep --serve=NAME --editor --cache-lines DIR` opens a host-controlled snapshot. It rejects watch flags and inherits the service restrictions on session and file mapping options. Choose `--connect=NAME --cached` to read the snapshot from the CLI or use the [edit protocol](../../ipc/src/edit.md) from a resident client. A regular `auto` request fails on this service to avoid silently returning an outdated disk view. Both services share listener startup, tracing and shutdown.

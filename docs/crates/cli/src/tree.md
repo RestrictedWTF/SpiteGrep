@@ -27,3 +27,9 @@ With `--trigram-index`, build [signatures](../../engine/src/index.md) alongside 
 B13 tags each spare with its previous document index. Prefer an exact match. At four spares repurpose the oldest on a miss. Drop the spares after lost notifications or a membership change. These entries supply storage only. Always resize to the current length and reread the entire document before committing a new version.
 
 B14 requests FileNetworkOpenInformation on synchronous handles opened through the watcher. It supplies size, creation and write timestamps together with file attributes. Validate the returned structure length, size and attributes, falling back to ordinary file metadata when necessary. Check the stamp on the same guarded handle both before and after the full read. Initial inventory still uses the regular metadata path.
+
+## Incremental line results
+
+Cached line searches preserve document order and collect a part per nonempty [block](blocks.md). A hit visits only dirty slots, including previously populated slots beyond a new EOF. Uncached output and counts use whole documents. On a successful disk refresh, compare each staged document against the previous snapshot before recycling old storage. Structural changes still discard answers.
+
+For [editor](editor.md) snapshots, build a fixed relative path table at open. Validate the entire batch and reserve growth before touching bytes. Compute dirty regions in old coordinates, apply edits from back to front, discard stale trigram signatures and recalculate range weights on length changes. Exclusive access requires the worker references to have been released. Only the editor uses these mutation methods.

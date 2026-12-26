@@ -109,3 +109,9 @@
 - [Events](crates/ipc/src/event.md), [mailbox](crates/ipc/src/mailbox.md), [channels](crates/ipc/src/lib.md) and [launcher](tools/bench/src/delivery.md)
 - [Experiments](tools/lab/b14.md), [CPU sampling](tools/lab/b14cpu.md), [analysis](tools/lab/b12stats.md) and [results](research/b14/README.md)
 - [Adaptive event comparison](research/b14/adaptive/README.md) and [raw measurements](research/b14/adaptive/edits.csv)
+
+## B15
+
+- [Decision](decisions/0015-editor.md), [Rust API](crates/cli/src/lib.md), [editor](crates/cli/src/editor.md), [tree](crates/cli/src/tree.md), [blocks](crates/cli/src/blocks.md) and [results](crates/cli/src/results.md)
+- [Service command](crates/cli/src/command.md), [IPC](crates/ipc/src/lib.md), [wire format](crates/ipc/src/edit.md), [editor tests](crates/cli/tests/editor.md) and [process tests](crates/cli/tests/service.md)
+- [Launcher](tools/bench/src/delivery.md), [runner](tools/lab/b14.md), [matrix](tools/lab/b15.md), [reproduction](tools/lab/README.md#b15) and [measurements](research/b15/README.md)

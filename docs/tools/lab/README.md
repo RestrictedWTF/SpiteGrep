@@ -378,3 +378,19 @@ if ($LASTEXITCODE) { throw 'quiet CPU samples' }
 Run sequentially from the root on a quiet host. The [service driver](b14.md) and [idle check](b14cpu.md) write to `target/b14`. Run `python tools/lab/b14.py docs/research/b14` to audit the archived samples and regenerate latency summaries.
 
 The original event comparison used commit `23e9ace`. To reproduce the adaptive follow-up on the final B14 sources, repeat the build steps above, then run `python tools/lab/b14.py adaptive` and `python tools/lab/b14cpu.py adaptive`. The latter checks the executable against the adaptive manifest. Use `python tools/lab/b14.py docs/research/b14/adaptive` for offline reanalysis.
+
+## B15
+
+Prepare the B10 fixtures, B14 toolchain, `ISPC`, `HIGHWAY_DIR` and `$env:RUSTFLAGS = '-C target-cpu=x86-64-v3'`. Build the previous native release from `bae031a` in a separate checkout with the same flags. Copy its `target/release/spitegrep.exe` into `target/b15/spitegrep.exe` in this checkout. Use the i7 topology in [the matrix](b15.md). Run sequentially from the repository root. No other process should modify the fixtures.
+
+```powershell
+cargo build --release --locked -p spitegrep -p bench --features native,phases
+if ($LASTEXITCODE) { throw 'profile build' }
+Copy-Item target/release/spitegrep.exe target/b15/newprofile.exe
+cargo build --release --locked -p spitegrep -p bench --features native
+if ($LASTEXITCODE) { throw 'release build' }
+python tools/lab/b15.py run
+if ($LASTEXITCODE) { throw 'B15 measurement' }
+```
+
+Outputs go to `target/b15`. Use `python tools/lab/b15.py docs/research/b15` from the root with Python 3.11 or later for offline validation and summary regeneration. Use `cells.csv` for full post-idle latency and `ownership.csv` for phase means selected by that end point.

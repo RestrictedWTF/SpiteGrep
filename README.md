@@ -2,6 +2,8 @@
 
 An experimental Rust search library and command for LF-delimited files, source trees and stdin on Windows x64. Archmage handles SIMD filtering by default. ISPC and Google Highway are optional comparison backends.
 
+[B15](docs/research/b15/README.md) adds [editor-owned snapshots](crates/cli/README.md#editor-owned-buffers) and incremental line blocks. On an i7-14650HX, a parked service with editor-supplied changes reached **66.1–87.3 µs p95** from file close through the full client copy after a short pause. All nine combinations passed in both orders with one worker and both processes on logical CPU 14. Automatic filesystem refresh took **121.8–154.2 µs p95** on the same CPU.
+
 [B14](docs/research/b14/README.md) adds Windows event waits and an adaptive transport. On the i7-14650HX, [adaptive mode](docs/research/b14/adaptive/README.md) reached **48–73 µs p95** from file close to handler entry after a pause and **68–93 µs p95** through a complete client copy during bursts. The entire first search and copy after a pause took **233–275 µs p95**.
 
 [B13](docs/research/b13/README.md) exposes a [Rust library](crates/cli/README.md) and adds opt-in mailbox IPC. The independent four-worker service reached **68.0 / 82.3 / 90.1 µs p95** after same-file, mixed and resizing edits during bursts on an i7-14650HX. With an idle pause, p95 rose to **277–295 µs**. Timings start after the file closes and end when the client can read the mapped answer.
