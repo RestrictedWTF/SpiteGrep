@@ -69,3 +69,9 @@
 - [Refresh and service decision](decisions/0008-refresh.md), [worker scheduling and counts](crates/cli/src/tree.md), [session commands](crates/cli/src/session.md) and [local IPC](crates/ipc/src/lib.md)
 - [CLI](crates/cli/src/main.md), [session tests](crates/cli/tests/session.md) and [independent clients](crates/cli/tests/service.md)
 - [Edit fixtures](tools/lab/b8.md), [Rust benchmark](tools/bench/src/edit.md), [statistics](tools/lab/b8stats.md) and [results](research/b8/README.md)
+
+## B9
+
+- [Watch and cache decision](decisions/0009-watch.md), [notifications](crates/cli/src/watch.md), [result reuse](crates/cli/src/results.md) and [tree updates](crates/cli/src/tree.md)
+- [CLI](crates/cli/src/main.md), [session](crates/cli/src/session.md), [pipe client](crates/ipc/src/lib.md) and [service tests](crates/cli/tests/service.md)
+- [Fixtures](tools/lab/b9.md), [native launcher](tools/bench/src/watch.md), [statistics](tools/lab/b9stats.md) and [measurements](research/b9/README.md)

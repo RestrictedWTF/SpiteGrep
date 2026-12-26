@@ -15,12 +15,17 @@ struct Server {
 
 impl Server {
     fn start() -> Self {
-        let name = format!("b8-test-{}", std::process::id());
+        Self::with_options("base", &[])
+    }
+
+    fn with_options(tag: &str, options: &[&str]) -> Self {
+        let name = format!("b9-{tag}-{}", std::process::id());
         let path = std::env::temp_dir().join(&name);
         fs::create_dir(&path).unwrap();
         fs::write(path.join("a"), b"a\n").unwrap();
         let mut child = Command::new(EXE)
             .args([&format!("--serve={name}"), "--cache-counts", "-j4"])
+            .args(options)
             .arg(&path)
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
@@ -116,6 +121,11 @@ fn invalid_service_flags() {
     for args in [
         vec!["--connect=bad/name", "x"],
         vec!["--cached", "x"],
+        vec!["--cache-lines", "x"],
+        vec!["--watch", "x"],
+        vec!["--session", "--tree", "--mmap", "--watch", "."],
+        vec!["--serve=test", "--cache-lines", "--cache-mib=0", "."],
+        vec!["--serve=test", "--cache-mib=12", "."],
         vec!["--cache-counts", "x"],
         vec!["--schedule=bytes", "x"],
         vec!["--serve=test", "--mmap", "."],
@@ -124,5 +134,88 @@ fn invalid_service_flags() {
         let out = Command::new(EXE).args(args).output().unwrap();
         assert_eq!(out.status.code(), Some(2));
         assert!(out.stdout.is_empty());
+    }
+}
+
+#[test]
+fn watch_tracks_contents_membership_and_retries() {
+    use std::os::windows::fs::OpenOptionsExt;
+    let server = Server::with_options("events", &["--cache-lines"]);
+    let a = server.path.join("a");
+    let b = server.path.join("b");
+    let nested = server.path.join("sub");
+    let c = nested.join("c");
+    let ask = |request: &str, expected: &[(&PathBuf, &str)]| {
+        let mut out = vec![];
+        let n = ipc::request(&server.name, request, &mut out).unwrap();
+        let bytes = expected
+            .iter()
+            .map(|(p, text)| format!("{}:{text}\n", p.display()))
+            .collect::<String>();
+        assert_eq!(out, bytes.as_bytes());
+        assert_eq!(n, expected.len() as u64);
+    };
+    let lines = "auto\tlines\t[axy]";
+    ask(lines, &[(&a, "a")]);
+    let stamp = fs::metadata(&a).unwrap().modified().unwrap();
+    fs::write(&a, b"x\n").unwrap();
+    fs::File::options()
+        .write(true)
+        .open(&a)
+        .unwrap()
+        .set_modified(stamp)
+        .unwrap();
+    ask("lines\t[axy]", &[(&a, "a")]);
+    ask(lines, &[(&a, "x")]);
+    ask("auto\tcount\tx", &[(&a, "1")]);
+    fs::write(&b, b"y\n").unwrap();
+    fs::rename(&b, &a).unwrap();
+    ask(lines, &[(&a, "y")]);
+    ask("auto\tcount\tx", &[]);
+    fs::create_dir(&nested).unwrap();
+    fs::write(&c, b"ax\n").unwrap();
+    fs::write(&b, b"b\n").unwrap();
+    ask(lines, &[(&a, "y"), (&c, "ax")]);
+    fs::write(&a, b"z").unwrap();
+    fs::write(&b, b"xxy\n").unwrap();
+    ask(lines, &[(&b, "xxy"), (&c, "ax")]);
+    fs::write(&a, b"ay\n").unwrap();
+    let guard = fs::File::options()
+        .read(true)
+        .share_mode(0)
+        .open(&a)
+        .unwrap();
+    assert!(ipc::request(&server.name, lines, Vec::new()).is_err());
+    ask("lines\t[axy]", &[(&b, "xxy"), (&c, "ax")]);
+    drop(guard);
+    ask(lines, &[(&a, "ay"), (&b, "xxy"), (&c, "ax")]);
+    fs::remove_file(&b).unwrap();
+    fs::rename(&c, &b).unwrap();
+    fs::remove_dir(&nested).unwrap();
+    ask(lines, &[(&a, "ay"), (&b, "ax")]);
+    fs::remove_file(&a).unwrap();
+    fs::remove_file(&b).unwrap();
+    ask(lines, &[]);
+}
+
+#[test]
+fn oversized_lines_remain_complete() {
+    let server = Server::with_options("large", &["--cache-lines", "--cache-mib=1"]);
+    let path = server.path.join("a");
+    for size in [5, 1_100_000, 1_100_000, 7] {
+        let bytes = vec![b'a'; size];
+        fs::write(&path, &bytes).unwrap();
+        let mut expected = format!("{}:", path.display()).into_bytes();
+        expected.extend(bytes);
+        expected.push(10);
+        for _ in 0..2 {
+            let mut data = vec![];
+            assert_eq!(
+                ipc::request(&server.name, "auto\tlines\ta", &mut data).unwrap(),
+                1
+            );
+            assert_eq!(data.len(), expected.len());
+            assert!(data == expected);
+        }
     }
 }

@@ -13,3 +13,5 @@ Build `cargo build -p bench --release --locked`. The `launch` executable takes a
 B7 accepts comma-separated CPU indices for a shared child mask. [`tree EXE NAME`](tree.md) uses one worker per selected CPU. [`tail ENTRY [LOG]`](tail.md) compares wait and parent-affinity choices with the B6 entry marker. Run tail with a single CPU.
 
 B8 adds [`edit B7 B8` and `burst B8`](edit.md) for shuffled post-edit controls and isolated service timing. Both write only to the prepared private fixture copy in target/b8.
+
+B9 adds [`watch EXE TREE ARM`](watch.md) to time the first automatic reply and repeat after a save. Each run starts one foreground service.

@@ -16,6 +16,8 @@ The default `--schedule=bytes` computes cumulative lengths in sorted order and p
 
 Each worker receives the shared entries, a range, the shared query, the count flag and its previous output allocation. Drop the snapshot reference before signaling completion. Receive in group order and drain all outstanding replies on errors. Workers buffer their entire group's output. Limit peak memory by sizing the tree and number of workers appropriately.
 
-## Optional count cache
+## Automatic refresh and incremental results
 
-With `--cache-counts`, each document keeps up to eight counts keyed by weak references to compiled queries. A weak reference keeps the allocation identity distinct even after eviction. Prune expired entries on misses. A newly loaded document starts empty. Moving unchanged documents across workers preserves their counts. Rebuild path-prefixed count output each time. New patterns and all `lines` requests search the file bytes. The default keeps only compiled queries.
+Open a [watch](watch.md) before inventory when configured. Drain pending events on automatic queries and retain the batch if publication fails. A single tracked edit, including a replacement accompanied by vanished temporary files and parent metadata, uses the direct update. Check ancestor components, open the final file with FILE_FLAG_OPEN_REPARSE_POINT and verify the file type, length and timestamps on its guarded handle. Other batches reconcile the inventory. A lost batch forces every document to reload. The equal-stamp loss test exercises this fallback even when ordinary metadata comparison finds no differences.
+
+Workers can report matching document indices, totals and byte offsets alongside output. The coordinator stores [complete results](results.md) when requested. Mark every affected index dirty in each stored answer after a successful update. Recompute these segments on demand. Clear indexed answers when the membership changes or notifications are lost. This replaces the B8 per-file count mutexes. New queries still use the parallel worker ranges.

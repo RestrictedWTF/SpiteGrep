@@ -252,3 +252,21 @@ python tools/lab/b8stats.py
 ```
 
 Keep target/b8/python idle during the tests. Each run alternates two equal-size versions and restores the original generated file on normal completion. The final verification should report 725 files. The Rust launcher prints the two worker layouts on stderr and writes only timings and receipts on stdout. The burst order is fixed. Use `python tools/lab/b8stats.py docs/research/b8` to reproduce summaries from the archived CSVs without launching services or touching a source tree.
+
+## B9
+
+Use the B8 native environment, including `RUSTFLAGS=-C target-cpu=x86-64-v3`, the original B5 CPython tree and a checkout containing CPython revision `ebf955df7a89ed0c7968f79faec1de49f61ed7cb`. Preserve the B8 native executable built at `33b9c71` as `target/b9/b8.exe` before building B9. Run from the repository root. Use a private local target directory with no junctions or linked source files.
+
+```powershell
+New-Item -ItemType Directory -Force target/b9 | Out-Null
+curl.exe -fsSL --retry 2 -o target/b9/blood.zip https://codeload.github.com/anomalyco/blood/zip/103c292fdff467dcdb331371a9d7494658125627
+if ($LASTEXITCODE) { throw 'archive' }
+cargo build --release --locked --features native -p spitegrep -p bench
+if ($LASTEXITCODE) { throw 'build' }
+python tools/lab/b9.py target/cpython
+if ($LASTEXITCODE) { throw 'fixture' }
+python tools/lab/b9stats.py run
+if ($LASTEXITCODE) { throw 'measurement' }
+```
+
+Compare target/b9/fixtures.csv with the [reference](../../research/b9/fixtures.csv) before comparing performance. Keep these generated trees idle during the run. The [runner](b9stats.md) checks the restored trees after the last service exits. To analyze the archived samples without starting a service, run `python tools/lab/b9stats.py docs/research/b9`. To run one arm after fixture preparation, use `target/release/launch.exe 8,10,12,14 600 911 watch target/release/spitegrep.exe cpython watch`.

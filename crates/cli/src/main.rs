@@ -1,6 +1,8 @@
 mod input;
+mod results;
 mod session;
 mod tree;
+mod watch;
 use engine::{Backend, Query, Strategy};
 use std::{
     env,
@@ -18,6 +20,9 @@ fn run() -> Result<bool, Box<dyn std::error::Error>> {
     let mut changed = None;
     let mut cached = false;
     let mut cache = false;
+    let mut lines = false;
+    let mut watch = None;
+    let mut limit = None;
     let mut stop = false;
     let mut schedule = None;
     let mut tree = false;
@@ -43,6 +48,16 @@ fn run() -> Result<bool, Box<dyn std::error::Error>> {
                 "--schedule=files" => schedule = Some(false),
                 "--cached" => cached = true,
                 "--cache-counts" => cache = true,
+                "--cache-lines" => lines = true,
+                "--watch" => watch = Some(true),
+                "--no-watch" => watch = Some(false),
+                flag if flag.starts_with("--cache-mib=") => {
+                    let mib = flag[12..].parse::<usize>()?;
+                    if !(1..=4096).contains(&mib) {
+                        return Err("cache must be 1..4096 MiB".into());
+                    }
+                    limit = Some(mib * 1024 * 1024);
+                }
                 "--stop" => stop = true,
                 flag if flag.starts_with("--serve=") => server = Some(flag[8..].to_owned()),
                 flag if flag.starts_with("--connect=") => client = Some(flag[10..].to_owned()),
@@ -76,7 +91,7 @@ fn run() -> Result<bool, Box<dyn std::error::Error>> {
                 }
                 "-h" | "--help" => {
                     println!(
-                        "spitegrep [-c] [-jN] [--schedule=queue|static] [--buffer-kib=N] [--mmap] [--backend=archmage|scalar|ispc|highway] [--strategy=auto|first|sparse|fused|filtered|regex] PATTERN [PATH|-]\nspitegrep --session [--no-mmap] FILE\nspitegrep --session --tree [-jN] [--mmap] [--cache-counts] DIR\nspitegrep --serve=NAME [-jN] [--cache-counts] DIR\nspitegrep --connect=NAME [-c] [--changed=RELATIVE_FILE|--cached] PATTERN\nspitegrep --connect=NAME --stop\nTree snapshots accept refresh or refresh<TAB>FILE. Scheduling: --schedule=bytes (default) or --schedule=files. Clients check tree metadata unless given a changed file or --cached.\nTree mode snapshots regular files in memory. Use refresh to pick up edits. --mmap holds read handles on stable tree files.\nSingle-file mode maps a stable file and holds a read lock. Send count<TAB>regex, lines<TAB>regex, release, reload or quit. --no-mmap reopens the file per request.\nLF text search. Directories skip dot entries and reparse points, with no ignore processing. Use --mmap only with stable files. Single-file mapping requires -j1. ISPC and Highway require a native build."
+                        "spitegrep [-c] [-jN] [--schedule=queue|static] [--buffer-kib=N] [--mmap] [--backend=archmage|scalar|ispc|highway] [--strategy=auto|first|sparse|fused|filtered|regex] PATTERN [PATH|-]\nspitegrep --session [--no-mmap] FILE\nspitegrep --session --tree [-jN] [--mmap] [--cache-counts] [--cache-lines] [--cache-mib=N] [--watch|--no-watch] DIR\nspitegrep --serve=NAME [-jN] [--cache-counts] [--cache-lines] [--cache-mib=N] [--watch|--no-watch] DIR\nspitegrep --connect=NAME [-c] [--changed=RELATIVE_FILE|--cached] PATTERN\nspitegrep --connect=NAME --stop\nTree snapshots accept refresh or refresh<TAB>FILE. Scheduling: --schedule=bytes (default) or --schedule=files. Services watch by default. Use --no-watch for metadata checks. Tree sessions use auto<TAB>count|lines<TAB>regex to refresh. Result caches share a 16 MiB default budget.\nTree mode snapshots regular files in memory. Use refresh to pick up edits. --mmap holds read handles on stable tree files.\nSingle-file mode maps a stable file and holds a read lock. Send count<TAB>regex, lines<TAB>regex, release, reload or quit. --no-mmap reopens the file per request.\nLF text search. Directories skip dot entries and reparse points, with no ignore processing. Use --mmap only with stable files. Single-file mapping requires -j1. ISPC and Highway require a native build."
                     );
                     return Ok(true);
                 }
@@ -108,6 +123,9 @@ fn run() -> Result<bool, Box<dyn std::error::Error>> {
             || mapping
             || stream
             || cache
+            || lines
+            || watch.is_some()
+            || limit.is_some()
             || schedule.is_some()
             || workers != 1
             || cached && changed.is_some()
@@ -154,20 +172,29 @@ fn run() -> Result<bool, Box<dyn std::error::Error>> {
     if tree && !session && server.is_none() {
         return Err("--tree requires --session".into());
     }
-    if !tree && (schedule.is_some() || cache) {
-        return Err("tree scheduling and count caching require a tree session or service".into());
+    if watch == Some(true) && mapping {
+        return Err("watch requires an owned tree".into());
+    }
+    if limit.is_some() && !(cache || lines) {
+        return Err("cache limit requires a cache mode".into());
+    }
+    if !tree && (schedule.is_some() || cache || lines || watch.is_some()) {
+        return Err("tree options require a tree session or service".into());
     }
     if session || server.is_some() {
         if args.len() != 1 || args[0] == "-" || (!tree && workers != 1) || count {
             return Err("session needs one path and queries on the request channel".into());
         }
         let mode = if tree {
-            session::Mode::Tree {
+            session::Mode::Tree(tree::Options {
                 workers,
                 mapping,
                 balanced: schedule.unwrap_or(true),
-                cache,
-            }
+                counts: cache,
+                lines,
+                limit: limit.unwrap_or(16 * 1024 * 1024),
+                watch: watch.unwrap_or(server.is_some()),
+            })
         } else if stream {
             session::Mode::Live
         } else {

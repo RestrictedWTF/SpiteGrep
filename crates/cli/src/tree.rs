@@ -1,4 +1,9 @@
-use super::{input::collect, session::Mapping};
+use super::{
+    input::collect,
+    results::{Part, ResultSet, Results},
+    session::Mapping,
+    watch::{Changes, Watch},
+};
 use engine::Query;
 use std::{
     fs::{self, File, Metadata},
@@ -7,7 +12,7 @@ use std::{
     os::windows::fs::{MetadataExt, OpenOptionsExt},
     path::{Path, PathBuf},
     sync::{
-        Arc, Mutex, Weak,
+        Arc,
         mpsc::{self, Receiver, Sender},
     },
     thread::{self, JoinHandle},
@@ -18,57 +23,54 @@ enum Contents {
     Mapped(Mapping),
 }
 
-#[derive(Default)]
-struct Counts(Mutex<Vec<(Weak<Query>, u64)>>);
-
-impl Counts {
-    fn get(&self, query: &Arc<Query>, data: &[u8]) -> io::Result<u64> {
-        let mut values = self
-            .0
-            .lock()
-            .map_err(|_| io::Error::other("count cache unavailable"))?;
-        if let Some((_, n)) = values
-            .iter()
-            .find(|(key, _)| key.as_ptr() == Arc::as_ptr(query))
-        {
-            return Ok(*n);
-        }
-        values.retain(|(key, _)| key.strong_count() != 0);
-        let n = query.count(data)?;
-        if values.len() == 8 {
-            values.swap_remove(0);
-        }
-        values.push((Arc::downgrade(query), n));
-        Ok(n)
-    }
-}
-
 struct Document {
-    counts: Option<Counts>,
     prefix: String,
     contents: Contents,
 }
 
 impl Document {
-    fn load(path: &Path, stamp: Stamp, mapping: bool, cache: bool) -> io::Result<Self> {
-        let contents = if mapping {
-            Contents::Mapped(Mapping::open(path)?)
-        } else {
-            let mut file = File::options().read(true).share_mode(1).open(path)?;
-            let mut bytes = Vec::with_capacity(stamp.len.try_into().map_err(io::Error::other)?);
-            file.read_to_end(&mut bytes)?;
-            if bytes.len() as u64 != stamp.len || Stamp::from(&file.metadata()?) != stamp {
-                return Err(io::Error::other(
-                    "file changed while loading, retry refresh",
-                ));
-            }
-            Contents::Owned(bytes)
-        };
-        Ok(Self {
-            counts: cache.then(Counts::default),
-            prefix: format!("{}:", path.display()),
-            contents,
-        })
+    fn read(path: &Path) -> io::Result<(Self, Stamp)> {
+        use windows_sys::Win32::Storage::FileSystem::FILE_FLAG_OPEN_REPARSE_POINT;
+        let mut file = File::options()
+            .read(true)
+            .share_mode(1)
+            .custom_flags(FILE_FLAG_OPEN_REPARSE_POINT)
+            .open(path)?;
+        let meta = file.metadata()?;
+        if !meta.is_file() || meta.file_attributes() & 0x400 != 0 {
+            return Err(io::Error::other("expected a regular file, use refresh"));
+        }
+        let stamp = Stamp::from(&meta);
+        let mut bytes = vec![0; stamp.len.try_into().map_err(io::Error::other)?];
+        file.read_exact(&mut bytes)?;
+        if Stamp::from(&file.metadata()?) != stamp {
+            return Err(io::Error::other(
+                "file changed while loading, retry refresh",
+            ));
+        }
+        Ok((
+            Self {
+                prefix: format!("{}:", path.display()),
+                contents: Contents::Owned(bytes),
+            },
+            stamp,
+        ))
+    }
+
+    fn load(path: &Path, stamp: Stamp, mapping: bool) -> io::Result<Self> {
+        if mapping {
+            return Ok(Self {
+                prefix: format!("{}:", path.display()),
+                contents: Contents::Mapped(Mapping::open(path)?),
+            });
+        }
+        let (document, loaded) = Self::read(path)?;
+        if loaded != stamp {
+            return Err(io::Error::other(
+                "file changed while loading, retry refresh",
+            ));
+        }
+        Ok(document)
     }
 
     fn search(&self, query: &Arc<Query>, count: bool, out: &mut Vec<u8>) -> io::Result<u64> {
@@ -77,10 +79,7 @@ impl Document {
             Contents::Mapped(m) => m.data(),
         };
         if count {
-            let n = match &self.counts {
-                Some(cache) => cache.get(query, bytes)?,
-                None => query.count(bytes)?,
-            };
+            let n = query.count(bytes)?;
             if n != 0 {
                 writeln!(out, "{}{n}", self.prefix)?;
             }
@@ -176,10 +175,11 @@ struct Request {
     range: Range<usize>,
     query: Arc<Query>,
     count: bool,
+    capture: bool,
     out: Vec<u8>,
 }
 
-type Reply = io::Result<(u64, Vec<u8>)>;
+type Reply = io::Result<(u64, Vec<u8>, Vec<Part>)>;
 
 struct Worker {
     requests: Option<Sender<Request>>,
@@ -199,18 +199,28 @@ impl Worker {
         let handle = thread::Builder::new().spawn(move || {
             for Request {
                 docs,
-                range,
+                mut range,
                 query,
                 count,
+                capture,
                 mut out,
             } in rx
             {
                 out.clear();
-                let n = docs[range].iter().try_fold(0u64, |n, e| {
-                    e.document.search(&query, count, &mut out).map(|k| n + k)
+                let mut parts = vec![];
+                let n = range.try_fold(0u64, |n, index| -> io::Result<_> {
+                    let matches = docs[index].document.search(&query, count, &mut out)?;
+                    if capture && matches != 0 {
+                        parts.push(Part {
+                            index,
+                            matches,
+                            end: out.len(),
+                        });
+                    }
+                    Ok(n + matches)
                 });
                 drop(docs);
-                if tx.send(n.map(|n| (n, out))).is_err() {
+                if tx.send(n.map(|n| (n, out, parts))).is_err() {
                     break;
                 }
             }
@@ -233,25 +243,38 @@ impl Drop for Worker {
     }
 }
 
+#[derive(Clone, Copy)]
+pub struct Options {
+    pub workers: usize,
+    pub mapping: bool,
+    pub balanced: bool,
+    pub counts: bool,
+    pub lines: bool,
+    pub limit: usize,
+    pub watch: bool,
+}
+
 pub struct Tree {
     root: PathBuf,
-    cache: bool,
-    mapping: bool,
-    balanced: bool,
-    workers: usize,
+    options: Options,
+    watch: Option<Watch>,
+    pending: Changes,
+    results: Results,
+    scratch: Vec<u8>,
     pool: Vec<Worker>,
     docs: Arc<Vec<Entry>>,
     ranges: Vec<Range<usize>>,
 }
 
 impl Tree {
-    pub fn open(
-        root: &Path,
-        workers: usize,
-        mapping: bool,
-        balanced: bool,
-        cache: bool,
-    ) -> io::Result<Self> {
+    pub fn open(root: &Path, options: Options) -> io::Result<Self> {
+        let Options {
+            workers,
+            mapping,
+            balanced,
+            ..
+        } = options;
+        let watch = options.watch.then(|| Watch::open(root)).transpose()?;
         let files = inventory(root)?;
         let ranges = partition(files.iter().map(|e| e.1.len), workers, balanced);
         let docs = thread::scope(|scope| -> io::Result<Vec<Entry>> {
@@ -263,7 +286,7 @@ impl Tree {
                         .iter()
                         .map(|(path, stamp)| {
                             Ok(Entry {
-                                document: Arc::new(Document::load(path, *stamp, mapping, cache)?),
+                                document: Arc::new(Document::load(path, *stamp, mapping)?),
                                 path: path.clone(),
                                 stamp: *stamp,
                             })
@@ -282,10 +305,11 @@ impl Tree {
             .collect::<io::Result<_>>()?;
         Ok(Self {
             root: root.into(),
-            cache,
-            mapping,
-            balanced,
-            workers,
+            options,
+            watch,
+            pending: Changes::default(),
+            results: Results::default(),
+            scratch: vec![],
             pool,
             docs: Arc::new(docs),
             ranges,
@@ -295,13 +319,80 @@ impl Tree {
     fn ranges(&self, docs: &[Entry]) -> Vec<Range<usize>> {
         partition(
             docs.iter().map(|e| e.stamp.len),
-            self.workers,
-            self.balanced,
+            self.options.workers,
+            self.options.balanced,
         )
     }
 
+    pub fn automatic(&mut self) -> io::Result<()> {
+        if let Some(watch) = self.watch.as_mut() {
+            if let Err(e) = watch.drain(&mut self.pending) {
+                eprintln!("spitegrep: watch failed ({e}), switching to metadata refresh");
+                self.watch = None;
+                self.pending.lost = true;
+            }
+        } else if !self.pending.lost {
+            return self.refresh(None).map(drop);
+        }
+        if self.pending.lost || !self.pending.paths.is_empty() {
+            let changes = std::mem::take(&mut self.pending);
+            if let Err(e) = self.apply(&changes) {
+                self.pending = changes;
+                return Err(e);
+            }
+        }
+        Ok(())
+    }
+
+    fn apply(&mut self, changes: &Changes) -> io::Result<()> {
+        if changes.lost {
+            return self.reconcile(changes).map(drop);
+        }
+        let mut known = None;
+        let mut parents = vec![];
+        for path in &changes.paths {
+            let full = self.root.join(path);
+            match self.docs.binary_search_by(|e| e.path.cmp(&full)) {
+                Ok(_) if known.is_none() => known = Some(path),
+                Err(pos)
+                    if self
+                        .docs
+                        .get(pos)
+                        .is_some_and(|e| e.path.starts_with(&full))
+                        && !changes.structural.contains(path) =>
+                {
+                    parents.push(path)
+                }
+                Err(pos)
+                    if changes.structural.contains(path)
+                        && !self
+                            .docs
+                            .get(pos)
+                            .is_some_and(|e| e.path.starts_with(&full))
+                        && fs::symlink_metadata(&full)
+                            .is_err_and(|e| e.kind() == io::ErrorKind::NotFound) => {}
+                _ => return self.reconcile(changes).map(drop),
+            }
+        }
+        if let Some(path) = known
+            && parents.iter().all(|dir| path.starts_with(dir))
+        {
+            match self.refresh(Some(path)) {
+                Ok(_) => return Ok(()),
+                Err(e)
+                    if e.raw_os_error()
+                        == Some(windows_sys::Win32::Foundation::ERROR_SHARING_VIOLATION as i32) =>
+                {
+                    return Err(e);
+                }
+                Err(_) => (),
+            }
+        }
+        self.reconcile(changes).map(drop)
+    }
+
     pub fn refresh(&mut self, known: Option<&Path>) -> io::Result<(usize, usize, u64)> {
-        if self.mapping {
+        if self.options.mapping {
             return Err(io::Error::other("refresh needs an owned tree snapshot"));
         }
         if let Some(relative) = known {
@@ -318,14 +409,14 @@ impl Tree {
                 .binary_search_by(|e| e.path.cmp(&path))
                 .map_err(|_| io::Error::other("unknown file, use refresh"))?;
             let mut current = self.root.clone();
-            for part in relative.components() {
+            for part in relative.parent().unwrap().components() {
                 current.push(part);
-                if fs::symlink_metadata(&current)?.file_attributes() & 0x400 != 0 {
+                let meta = fs::symlink_metadata(&current)?;
+                if meta.file_attributes() & 0x400 != 0 {
                     return Err(io::Error::other("reparse point, use refresh"));
                 }
             }
-            let stamp = Stamp::from(&fs::metadata(&path)?);
-            let new = Document::load(&self.docs[i].path, stamp, false, self.cache)?;
+            let (new, stamp) = Document::read(&self.docs[i].path)?;
             let changed = stamp.len != self.docs[i].stamp.len;
             let ranges = if changed {
                 Some(self.ranges_after(i, stamp.len))
@@ -335,12 +426,18 @@ impl Tree {
             let entry = &mut Arc::make_mut(&mut self.docs)[i];
             entry.stamp = stamp;
             entry.document = Arc::new(new);
+            self.results.mark(i);
             if let Some(ranges) = ranges {
                 self.ranges = ranges;
             }
             return Ok((1, 0, stamp.len));
         }
+        self.reconcile(&Changes::default())
+    }
+
+    fn reconcile(&mut self, changes: &Changes) -> io::Result<(usize, usize, u64)> {
         let files = inventory(&self.root)?;
+        let mut dirty = vec![];
         let mut next = Vec::with_capacity(files.len());
         let mut loaded = 0;
         let mut bytes = 0;
@@ -354,10 +451,21 @@ impl Tree {
             if previous.is_some() {
                 retained += 1;
             }
-            let document = if let Some(e) = previous.filter(|e| e.stamp == stamp) {
+            let document = if let Some(e) = previous.filter(|e| {
+                if changes.lost || e.stamp != stamp {
+                    return false;
+                }
+                if changes.paths.is_empty() {
+                    return true;
+                }
+                let relative = path.strip_prefix(&self.root).unwrap();
+                !changes.paths.contains(relative)
+                    && !relative.ancestors().any(|p| changes.structural.contains(p))
+            }) {
                 e.document.clone()
             } else {
-                let doc = Document::load(&path, stamp, false, self.cache)?;
+                let doc = Document::load(&path, stamp, false)?;
+                dirty.push(next.len());
                 loaded += 1;
                 bytes += stamp.len;
                 Arc::new(doc)
@@ -375,6 +483,13 @@ impl Tree {
                 self.pool.push(Worker::start()?);
             }
             self.ranges = ranges;
+            if changes.lost || removed != 0 || retained != next.len() {
+                self.results = Results::default();
+            } else {
+                for index in dirty {
+                    self.results.mark(index);
+                }
+            }
             self.docs = Arc::new(next);
         }
         Ok((loaded, removed, bytes))
@@ -386,8 +501,8 @@ impl Tree {
                 .iter()
                 .enumerate()
                 .map(|(i, e)| if i == index { len } else { e.stamp.len }),
-            self.workers,
-            self.balanced,
+            self.options.workers,
+            self.options.balanced,
         )
     }
 
@@ -409,6 +524,33 @@ impl Tree {
         count: bool,
         mut emit: impl FnMut(&[u8]) -> io::Result<()>,
     ) -> io::Result<u64> {
+        let enabled = if count {
+            self.options.counts
+        } else {
+            self.options.lines
+        };
+        let limit = self.options.limit;
+        if enabled && let Some(mut set) = self.results.take(q, count) {
+            let mut fits = true;
+            for index in std::mem::take(&mut set.dirty) {
+                self.scratch.clear();
+                let n = self.docs[index]
+                    .document
+                    .search(q, count, &mut self.scratch)?;
+                if !set.replace(index, n, &self.scratch, limit) {
+                    self.scratch = vec![];
+                    fits = false;
+                    break;
+                }
+            }
+            if fits {
+                emit(&set.bytes)?;
+                let n = set.total;
+                self.results.save(set, limit);
+                return Ok(n);
+            }
+        }
+        let mut capture = enabled.then(|| ResultSet::new(q, count));
         let mut sent = 0;
         let mut result = Ok(0u64);
         for (worker, range) in self.pool.iter_mut().zip(&self.ranges) {
@@ -417,6 +559,7 @@ impl Tree {
                 range: range.clone(),
                 query: q.clone(),
                 count,
+                capture: enabled,
                 out: std::mem::take(&mut worker.buffer),
             };
             if worker.requests.as_ref().unwrap().send(r).is_err() {
@@ -428,12 +571,76 @@ impl Tree {
         for worker in &mut self.pool[..sent] {
             let response = worker.replies.recv().map_err(|_| closed()).and_then(|v| v);
             result = result.and_then(|total| {
-                let (n, bytes) = response?;
+                let (n, bytes, parts) = response?;
+                if let Some(set) = &mut capture
+                    && !set.append(parts, &bytes, limit)
+                {
+                    capture = None;
+                }
                 worker.buffer = bytes;
                 emit(&worker.buffer)?;
                 Ok(total + n)
             });
         }
+        if result.is_ok()
+            && let Some(set) = capture
+        {
+            self.results.save(set, limit);
+        }
         result
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use engine::{Backend, Strategy};
+    #[test]
+    fn lost_events_replace_equal_stamp_and_cached_bytes() {
+        let root = std::env::temp_dir().join(format!("b9-lost-{}", std::process::id()));
+        fs::create_dir(&root).unwrap();
+        let file = root.join("a");
+        fs::write(&file, b"ab\n").unwrap();
+        let time = fs::metadata(&file).unwrap().modified().unwrap();
+        let mut tree = Tree::open(
+            &root,
+            Options {
+                workers: 1,
+                mapping: false,
+                balanced: true,
+                counts: true,
+                lines: true,
+                limit: 1024,
+                watch: false,
+            },
+        )
+        .unwrap();
+        let query = Arc::new(Query::new("a", Backend::default(), Strategy::Auto).unwrap());
+        let read = |tree: &mut Tree| {
+            let mut out = vec![];
+            assert_eq!(
+                tree.search(&query, false, |b| {
+                    out.extend_from_slice(b);
+                    Ok(())
+                })
+                .unwrap(),
+                1
+            );
+            out
+        };
+        assert!(read(&mut tree).ends_with(b":ab\n"));
+        fs::write(&file, b"ac\n").unwrap();
+        File::options()
+            .write(true)
+            .open(&file)
+            .unwrap()
+            .set_modified(time)
+            .unwrap();
+        assert_eq!(tree.refresh(None).unwrap(), (0, 0, 0));
+        tree.pending.lost = true;
+        tree.automatic().unwrap();
+        assert!(read(&mut tree).ends_with(b":ac\n"));
+        fs::remove_file(&file).unwrap();
+        fs::remove_dir(&root).unwrap();
     }
 }

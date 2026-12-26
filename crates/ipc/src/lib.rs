@@ -203,7 +203,7 @@ pub fn request(name: &str, query: &str, mut out: impl Write) -> io::Result<u64> 
     }
     let mut file = connect(name)?;
     file.write_all(format!("{query}\n").as_bytes())?;
-    let mut reader = BufReader::new(file);
+    let mut reader = BufReader::with_capacity(64 * 1024, file);
     let mut header = String::new();
     loop {
         header.clear();
@@ -219,8 +219,16 @@ pub fn request(name: &str, query: &str, mut out: impl Write) -> io::Result<u64> 
         match key {
             "ok" => return Ok(n),
             "data" if (1..=131072).contains(&n) => {
-                if io::copy(&mut reader.by_ref().take(n), &mut out)? != n {
-                    return Err(io::ErrorKind::UnexpectedEof.into());
+                let mut left = n as usize;
+                while left > 0 {
+                    let bytes = reader.fill_buf()?;
+                    if bytes.is_empty() {
+                        return Err(io::ErrorKind::UnexpectedEof.into());
+                    }
+                    let len = bytes.len().min(left);
+                    out.write_all(&bytes[..len])?;
+                    reader.consume(len);
+                    left -= len;
                 }
             }
             _ => return Err(io::Error::other("invalid reply")),

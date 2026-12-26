@@ -14,6 +14,8 @@ B6 adds [persistent file sessions](docs/crates/cli/src/session.md) and a native 
 
 [B8](docs/research/b8/README.md) adds incremental refresh, byte-balanced workers and a local Windows search service. On that CPython subset, a resident Rust client got a repeated count in **0.221 ms** after saving a known file. This uses the optional per-file count cache. Starting a fresh CLI client for the same operation took **5.3–5.6 ms**.
 
+[B9](docs/research/b9/README.md) watches Windows directories and updates cached full-line results after edits. Across 725-file and 3,196-file CPython trees and 6,228 Blood sources, a resident client received full results after an in-place save in **124.5 µs median, 260.3 µs p95**. Replacing a file by rename took **163.1 µs median, 315.6 µs p95**. Timings start after the save and include the full pipe reply for warm queries.
+
 [B3 results](docs/research/b3/README.md) · [B2 comparison](docs/research/b2/README.md) · [Reproduce the runs](docs/tools/lab/README.md) · [B0 and B1](docs/research/i7-14650hx/README.md) · [B1 disassembly](docs/research/i7-14650hx/paired/asm/index.csv)
 
 ## Try it
@@ -48,7 +50,7 @@ For source trees, add `--tree`. The default snapshot keeps owned bytes and worke
 Run the foreground service in one terminal.
 
 ```powershell
-.\target\release\spitegrep.exe --serve=project -j4 --cache-counts .\crates
+.\target\release\spitegrep.exe --serve=project -j4 --cache-counts --cache-lines .\crates
 ```
 
 Use a second terminal for queries and shutdown.
@@ -60,7 +62,7 @@ $sg = '.\target\release\spitegrep.exe'
 & $sg --connect=project --stop
 ```
 
-By default each client checks tree metadata. Use `--changed` only when you know the single tracked file that changed. Use `--cached` to read the existing snapshot without checking for edits. [Service details and limitations](docs/decisions/0008-refresh.md).
+Each ordinary request checks pending directory notifications. For metadata polling start the service with `--no-watch`. The optional count and full-line caches share 16 MiB by default. Set `--cache-mib=N` to adjust it. Use `--changed` only when you know the single tracked file that changed. Use `--cached` to read the existing snapshot without checking for edits. [Service details and limitations](docs/decisions/0009-watch.md).
 
 ## Project structure
 

@@ -13,12 +13,7 @@ use std::{
 pub enum Mode {
     Live,
     Mapped,
-    Tree {
-        workers: usize,
-        mapping: bool,
-        balanced: bool,
-        cache: bool,
-    },
+    Tree(super::tree::Options),
 }
 
 pub struct Mapping {
@@ -52,7 +47,7 @@ impl Mapping {
 enum Source {
     Mapped(Mapping),
     Live,
-    Tree(super::tree::Tree),
+    Tree(Box<super::tree::Tree>),
 }
 
 impl Source {
@@ -65,12 +60,9 @@ impl Source {
                 Ok(Self::Live)
             }
             Mode::Mapped => Mapping::open(path).map(Self::Mapped),
-            Mode::Tree {
-                workers,
-                mapping,
-                balanced,
-                cache,
-            } => super::tree::Tree::open(path, workers, mapping, balanced, cache).map(Self::Tree),
+            Mode::Tree(options) => super::tree::Tree::open(path, options)
+                .map(Box::new)
+                .map(Self::Tree),
         }
     }
 }
@@ -185,7 +177,10 @@ impl<'a> Session<'a> {
 
     fn search(&mut self, request: &str, out: &mut impl Write) -> io::Result<u64> {
         let request = if let Some(cmd) = request.strip_prefix("auto\t") {
-            self.refresh(None)?;
+            match &mut self.source {
+                Some(Source::Tree(tree)) => tree.automatic()?,
+                _ => return Err(io::Error::other("expected an active tree snapshot")),
+            }
             cmd
         } else if let Some(rest) = request.strip_prefix("changed\t") {
             let (path, cmd) = rest

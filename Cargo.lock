@@ -155,12 +155,13 @@ dependencies = [
 
 [[package]]
 name = "spitegrep"
-version = "0.7.0"
+version = "0.8.0"
 dependencies = [
  "engine",
  "ipc",
  "memchr",
  "memmap2",
+ "windows-sys",
 ]
 
 [[package]]

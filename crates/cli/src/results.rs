@@ -1,0 +1,129 @@
+use engine::Query;
+use std::{
+    collections::{BTreeSet, VecDeque},
+    sync::{Arc, Weak},
+};
+
+pub struct Part {
+    pub index: usize,
+    pub matches: u64,
+    pub end: usize,
+}
+
+pub struct ResultSet {
+    key: Weak<Query>,
+    count: bool,
+    pub dirty: BTreeSet<usize>,
+    parts: Vec<Part>,
+    pub bytes: Vec<u8>,
+    pub total: u64,
+}
+
+impl ResultSet {
+    pub fn new(q: &Arc<Query>, count: bool) -> Self {
+        Self {
+            key: Arc::downgrade(q),
+            count,
+            parts: vec![],
+            dirty: BTreeSet::new(),
+            bytes: vec![],
+            total: 0,
+        }
+    }
+
+    fn size(&self) -> usize {
+        self.bytes.len() + self.parts.len() * size_of::<Part>()
+    }
+
+    fn allocation(&self) -> usize {
+        self.bytes.capacity() + self.parts.capacity() * size_of::<Part>()
+    }
+
+    pub fn append(&mut self, mut parts: Vec<Part>, bytes: &[u8], limit: usize) -> bool {
+        if self.size() + bytes.len() + parts.len() * size_of::<Part>() > limit {
+            return false;
+        }
+        for part in &mut parts {
+            part.end += self.bytes.len();
+            self.total += part.matches;
+        }
+        self.parts.append(&mut parts);
+        self.bytes.extend_from_slice(bytes);
+        true
+    }
+
+    pub fn replace(&mut self, index: usize, matches: u64, bytes: &[u8], limit: usize) -> bool {
+        let pos = self.parts.partition_point(|p| p.index < index);
+        let start = if pos == 0 { 0 } else { self.parts[pos - 1].end };
+        let existing = self.parts.get(pos).filter(|p| p.index == index);
+        let end = existing.map_or(start, |p| p.end);
+        let length = self.bytes.len() - (end - start) + bytes.len();
+        let entries =
+            self.parts.len() - usize::from(existing.is_some()) + usize::from(matches != 0);
+        if length + entries * size_of::<Part>() > limit {
+            return false;
+        }
+        if let Some(old) = existing {
+            self.total -= old.matches;
+            self.parts.remove(pos);
+        } else if matches == 0 {
+            return true;
+        }
+        if end - start == bytes.len() {
+            self.bytes[start..end].copy_from_slice(bytes);
+        } else {
+            self.bytes.splice(start..end, bytes.iter().copied());
+            for part in &mut self.parts[pos..] {
+                part.end = part.end - (end - start) + bytes.len();
+            }
+        }
+        if matches != 0 {
+            self.parts.insert(
+                pos,
+                Part {
+                    index,
+                    matches,
+                    end: start + bytes.len(),
+                },
+            );
+            self.total += matches;
+        }
+        true
+    }
+}
+
+#[derive(Default)]
+pub struct Results(VecDeque<ResultSet>);
+
+impl Results {
+    pub fn mark(&mut self, index: usize) {
+        for set in &mut self.0 {
+            set.dirty.insert(index);
+        }
+    }
+
+    pub fn take(&mut self, q: &Arc<Query>, count: bool) -> Option<ResultSet> {
+        self.0.retain(|s| s.key.strong_count() != 0);
+        let pos = self
+            .0
+            .iter()
+            .position(|s| s.count == count && s.key.as_ptr() == Arc::as_ptr(q))?;
+        self.0.remove(pos)
+    }
+
+    pub fn save(&mut self, mut set: ResultSet, limit: usize) {
+        let other = self.0.iter().map(ResultSet::allocation).sum::<usize>();
+        if other + set.allocation() > limit {
+            set.bytes.shrink_to_fit();
+            set.parts.shrink_to_fit();
+        }
+        if set.allocation() > limit {
+            return;
+        }
+        let mut used = set.allocation() + other;
+        while used > limit {
+            used -= self.0.pop_front().unwrap().allocation();
+        }
+        self.0.push_back(set);
+    }
+}
