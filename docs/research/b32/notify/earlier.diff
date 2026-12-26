@@ -1,0 +1,9 @@
+--- a/tools/catalog/src/live.rs
++++ b/tools/catalog/src/live.rs
+@@ -469,5 +469,5 @@
+                 }
+                 if let Some(start) = arm_at
+-                    && start.elapsed().as_micros() >= 480
++                    && start.elapsed().as_micros() >= 120
+                     && pending.paths.is_empty()
+                     && !pending.lost

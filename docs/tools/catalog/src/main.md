@@ -15,3 +15,5 @@ This lab command is deliberately separate from the normal CLI and the session AP
 Use index to create an occurrence sidecar, mapped-session to open it with a source archive, and watch-session for a current root. The [user guide](../../../../tools/catalog/README.md) documents the optional handle policy and tracked commands. The old snapshot-session and live commands continue to work without a sidecar.
 
 The serve command waits for a source archive, posting table, root and local endpoint name, then starts the [shared memory host](live.md#shared-memory-host). It accepts the same optional retain flag as watch-session.
+
+The final serve argument accepts retain or signal. Omitting it reopens changed files. Signal selects [serve_signaled](live.md#optional-read-signals) and implies retained readers. Unsupported roots fail before ready. This setting applies only to the independent service.

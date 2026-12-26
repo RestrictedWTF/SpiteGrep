@@ -1,0 +1,9 @@
+arm,tree,n,armed,breaks,early,misses,early_misses,lead_us,lead_p95_us,lead_p99_us
+window,python,216,0,0,158,28,3,40.25,102.2,151.3
+window,cpython,216,0,0,156,30,4,40.25,116.7,210.6
+window,blood,216,0,0,158,23,3,35.5,100.6,140.2
+window,all,648,0,0,472,81,10,38.05,102.2,151.3
+signal,python,216,216,216,207,7,5,111.3,197.6,237.8
+signal,cpython,216,216,216,208,9,5,103.45,188.9,220.0
+signal,blood,216,216,216,200,9,4,101.55,175.1,221.7
+signal,all,648,648,648,615,25,14,104.6,188.1,228.1

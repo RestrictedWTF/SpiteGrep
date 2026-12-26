@@ -71,7 +71,7 @@ impl Remote {
             .arg(dir.join("index.sgp"))
             .arg(dir.join("src"))
             .arg(&name)
-            .args((mode != "strict").then_some("retain"))
+            .args((mode != "strict").then_some(if mode == "signal" { "signal" } else { "retain" }))
             .stdout(Stdio::piped())
             .spawn()?;
         let mut remote = Self {
@@ -80,7 +80,7 @@ impl Remote {
             channel: None,
             lines: Default::default(),
             traffic: [0; 3],
-            window: mode == "window",
+            window: matches!(mode, "window" | "signal"),
             owned: None,
             #[cfg(feature = "phases")]
             timing: [0; 2],
@@ -88,13 +88,15 @@ impl Remote {
         let mut buf = String::new();
         BufReader::new(remote.child.stdout.take().unwrap()).read_line(&mut buf)?;
         assert_eq!(buf, "ready\n");
-        remote.channel = Some(if matches!(mode, "overlap" | "window" | "strict") {
-            ipc::Channel::overlap(&remote.name)?
-        } else if mode == "adaptive" {
-            ipc::Channel::adaptive(&remote.name)?
-        } else {
-            ipc::Channel::burst(&remote.name)?
-        });
+        remote.channel = Some(
+            if matches!(mode, "overlap" | "window" | "signal" | "strict") {
+                ipc::Channel::overlap(&remote.name)?
+            } else if mode == "adaptive" {
+                ipc::Channel::adaptive(&remote.name)?
+            } else {
+                ipc::Channel::burst(&remote.name)?
+            },
+        );
         Ok(remote)
     }
     fn search(
@@ -243,6 +245,7 @@ fn main() -> io::Result<()> {
             | "adaptive"
             | "overlap"
             | "window"
+            | "signal"
             | "strict"
     ));
     let pause = args[3].parse::<u64>().unwrap();
@@ -301,7 +304,10 @@ fn main() -> io::Result<()> {
     let mut pipe = None;
     let mut engine = None;
     let mut remote = None;
-    if matches!(arm, "shared" | "adaptive" | "overlap" | "window" | "strict") {
+    if matches!(
+        arm,
+        "shared" | "adaptive" | "overlap" | "window" | "signal" | "strict"
+    ) {
         remote = Some(Remote::start(&dir, arm)?);
     } else if arm == "pipe" {
         pipe = Some(Pipe::start(&dir, &queries)?);

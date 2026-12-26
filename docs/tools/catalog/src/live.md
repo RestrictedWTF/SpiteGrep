@@ -43,3 +43,11 @@ A phases build can collect [shared clock samples](timeline.md) in the server pro
 During an overlap client's active wait, poll the queued watcher directly. Refill the request slots after collecting changes. When a single ordinary known path becomes pending, find its archived source and an existing scratch buffer. Issue x86 prefetch hints for cache lines within the first 256 KiB of each initialized slice. Check for interruption between 4 KiB pages. Skip structural changes and notification loss.
 
 Preparation opens no handles and accepts no file data. The query still collects any new events, rereads the file and checks its actual bytes. Receiving a second save between the first notification and the query must therefore return the latest observed contents. The ordinary CLI listener does not opt in. See the [paired trials](../../../research/b32/dispatch/README.md).
+
+## Optional read signals
+
+Call Watched::serve_signaled for an independent service with retained readers and [early file notifications](../../../crates/watch/src/signal.md). This consumes the watched session. The local fixed NTFS check runs before the service announces readiness. Use the overlap client so that the listener collects directory changes while polling after a reply.
+
+After a successful request, defer rearming until at least 480 µs of the existing 600 µs polling budget have elapsed since the host emitted its answer. The listener needs an idle callback, a clean pending set and time before the next request. It checks for interruption between slots. A busy server may skip arming entirely. No timer or periodic wakeup was added. A system call can take longer than the remaining budget.
+
+An early event adds a path to the pending set and may prefetch the existing archive and scratch buffer. At dispatch collect outstanding signals, drain the original queue, read changed files in full, check retained-file metadata and compare against the mapped generation. File signals provide no cached contents. Clear the auxiliary handles on reader eviction, structural events or reconciliation. Reopening each file remains the default. Signal and retain modes both require writers compatible with retained readers.

@@ -125,24 +125,29 @@ fn main() -> io::Result<()> {
     let bad = || {
         io::Error::new(
             io::ErrorKind::InvalidInput,
-            "usage: catalog build ROOT ARCHIVE [BITS] | catalog snapshot-count|snapshot-lines ARCHIVE PATTERN | catalog live-count|live-lines ARCHIVE PATTERN ROOT | catalog snapshot-session ARCHIVE [rows|words] | catalog index ARCHIVE POSTINGS | catalog mapped-session ARCHIVE POSTINGS | catalog watch-session ARCHIVE POSTINGS ROOT [retain] | catalog serve ARCHIVE POSTINGS ROOT NAME [retain]",
+            "usage: catalog build ROOT ARCHIVE [BITS] | catalog snapshot-count|snapshot-lines ARCHIVE PATTERN | catalog live-count|live-lines ARCHIVE PATTERN ROOT | catalog snapshot-session ARCHIVE [rows|words] | catalog index ARCHIVE POSTINGS | catalog mapped-session ARCHIVE POSTINGS | catalog watch-session ARCHIVE POSTINGS ROOT [retain] | catalog serve ARCHIVE POSTINGS ROOT NAME [retain|signal]",
         )
     };
     let mode = args.first().and_then(|s| s.to_str()).ok_or_else(bad)?;
     match (mode, args.len()) {
         ("serve", 5 | 6) => {
-            if args.len() == 6 && args[5] != "retain" {
+            if args.len() == 6 && args[5] != "retain" && args[5] != "signal" {
                 return Err(bad());
             }
             let source = Mapping::open(Path::new(&args[1]))?;
             let tables = Mapping::open(Path::new(&args[2]))?;
             let index = source.validate()?;
             let mut live = tables.postings(&index)?.watch(Path::new(&args[3]))?;
-            live.retain_handles(args.len() == 6);
-            return live.serve(args[4].to_str().ok_or_else(bad)?, || {
+            let name = args[4].to_str().ok_or_else(bad)?;
+            let ready = || {
                 println!("ready");
                 io::stdout().flush()
-            });
+            };
+            if args.len() == 6 && args[5] == "signal" {
+                return live.serve_signaled(name, ready);
+            }
+            live.retain_handles(args.len() == 6);
+            return live.serve(name, ready);
         }
         ("index", 3) => {
             let source = Mapping::open(Path::new(&args[1]))?;

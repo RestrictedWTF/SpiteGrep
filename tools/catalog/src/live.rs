@@ -1,7 +1,7 @@
 use super::tracked::Tracked;
 use crate::{Catalog, Item, View, Words, invalid};
 use engine::{Backend, Query, Strategy};
-use spitegrep_watch::{Changes, Stamp, Watch};
+use spitegrep_watch::{Changes, ReadSignals, Stamp, Watch};
 #[cfg(feature = "phases")]
 use std::time::Instant;
 use std::{
@@ -79,6 +79,7 @@ impl Reader {
 
 pub struct Watched<'a> {
     watch: Watch,
+    signals: Option<ReadSignals>,
     root: PathBuf,
     index: Words<'a>,
     view: View<'a>,
@@ -101,6 +102,7 @@ impl<'a> Words<'a> {
         .snapshot();
         let mut live = Watched {
             watch,
+            signals: None,
             root,
             index: self,
             view,
@@ -118,8 +120,14 @@ impl<'a> Words<'a> {
 }
 
 impl<'a> Watched<'a> {
-    pub fn retain_handles(&mut self, enabled: bool) {
+    fn clear_readers(&mut self) {
+        if let Some(signals) = &mut self.signals {
+            signals.clear();
+        }
         self.readers.clear();
+    }
+    pub fn retain_handles(&mut self, enabled: bool) {
+        self.clear_readers();
         self.retain = enabled;
     }
     pub fn stream_copies(&mut self, enabled: bool) {
@@ -133,7 +141,7 @@ impl<'a> Watched<'a> {
     }
     pub fn resync(&mut self) -> io::Result<()> {
         self.retry = true;
-        self.readers.clear();
+        self.clear_readers();
         let docs = crate::read(&self.root)?;
         let base = self.index.store;
         let mut view = View {
@@ -195,6 +203,9 @@ impl<'a> Watched<'a> {
             .position(|r| r.rank == rank)
             .unwrap_or_else(|| {
                 if self.readers.len() >= 8 {
+                    if let Some(s) = &mut self.signals {
+                        s.clear();
+                    }
                     self.readers.remove(0);
                 }
                 self.readers.push(Reader {
@@ -285,7 +296,7 @@ impl<'a> Watched<'a> {
         };
         let mut rebuild = retry || changes.lost;
         if !changes.structural.is_empty() {
-            self.readers.clear();
+            self.clear_readers();
         }
         if !rebuild {
             for path in changes.paths {
@@ -407,9 +418,22 @@ impl<'a> Watched<'a> {
         }
     }
 
+    pub fn serve_signaled(
+        mut self,
+        name: &str,
+        ready: impl FnOnce() -> io::Result<()>,
+    ) -> io::Result<()> {
+        self.retain_handles(true);
+        self.signals = Some(ReadSignals::new(&self.watch)?);
+        self.serve(name, ready)
+    }
     pub fn serve(mut self, name: &str, ready: impl FnOnce() -> io::Result<()>) -> io::Result<()> {
         let listener = ipc::Listener::bind(name)?.poll_during_overlap();
-        let events = self.watch.events()?;
+        let mut events = self.watch.events()?;
+        if let Some(s) = &self.signals {
+            events.extend(s.events()?);
+        }
+        let mut arm_at = None::<std::time::Instant>;
         self.clear_tracked();
         let mut ids = std::collections::HashMap::new();
         let mut versions = [0u64; 64];
@@ -428,6 +452,13 @@ impl<'a> Watched<'a> {
                 #[cfg(feature = "phases")]
                 let wake = timeline::now();
                 let count = pending.paths.len();
+                if let Some(s) = &mut self.signals {
+                    let _arrivals = s.collect(&mut pending);
+                    #[cfg(feature = "phases")]
+                    {
+                        sample.signals += _arrivals as u64;
+                    }
+                }
                 if let Err(e) = self
                     .watch
                     .collect(&mut pending)
@@ -435,6 +466,24 @@ impl<'a> Watched<'a> {
                 {
                     self.retry = true;
                     return Err(e);
+                }
+                if let Some(start) = arm_at
+                    && start.elapsed().as_micros() >= 480
+                    && pending.paths.is_empty()
+                    && !pending.lost
+                    && pending.structural.is_empty()
+                    && let Some(s) = &mut self.signals
+                {
+                    arm_at = None;
+                    let paths = self
+                        .readers
+                        .iter()
+                        .map(|r| Path::new(self.view.docs[r.rank].name.as_ref()));
+                    let _armed = s.arm(paths, interrupted);
+                    #[cfg(feature = "phases")]
+                    {
+                        sample.armed = _armed as u64;
+                    }
                 }
                 if pending.paths.len() > 4096 {
                     pending = Changes {
@@ -471,6 +520,13 @@ impl<'a> Watched<'a> {
             let base = version
                 .parse::<u64>()
                 .map_err(|_| io::ErrorKind::InvalidInput)?;
+            if let Some(s) = &mut self.signals {
+                let _arrivals = s.collect(&mut pending);
+                #[cfg(feature = "phases")]
+                {
+                    sample.signals += _arrivals as u64;
+                }
+            }
             let _report = self.refresh_from(std::mem::take(&mut pending))?;
             #[cfg(feature = "phases")]
             {
@@ -506,6 +562,9 @@ impl<'a> Watched<'a> {
                 sample.last_cpu = timeline::cpu();
                 sample.serial = serial;
                 trace.push(std::mem::take(&mut sample));
+            }
+            if self.signals.is_some() && !self.readers.is_empty() {
+                arm_at = Some(std::time::Instant::now());
             }
             Ok(hits)
         })?;

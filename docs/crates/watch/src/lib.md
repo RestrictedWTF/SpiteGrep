@@ -40,3 +40,5 @@ A completed slot with `pending == false` is still signaled until reissued. `need
 ## B32
 
 The CLI tree and [watched catalog](../../../tools/catalog/src/live.md) share this implementation. Stamp::query reads the length and creation and modification times from a regular file handle. For rooted opens it uses a single native query when possible and falls back to metadata. Stamps check stability during a retained read. They never justify accepting a previously saved file as current.
+
+The [optional signal set](signal.md) shares the path validation and relative file open with retained readers. Only signal files select the asynchronous open flag. Ordinary reads continue to open synchronous handles and use the same sharing policy as before.

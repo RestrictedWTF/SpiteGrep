@@ -34,6 +34,8 @@ pub(crate) struct Sample {
     pub wake: u64,
     pub collected: u64,
     pub callbacks: u32,
+    pub armed: u64,
+    pub signals: u64,
     pub enter: u64,
     pub refreshed: u64,
     pub updated: u64,
@@ -69,13 +71,13 @@ impl Trace {
         let mut out = io::BufWriter::new(self.file);
         writeln!(
             out,
-            "serial,wake,collected,callbacks,enter,refreshed,updated,published,host_start,host_end,paths,changed,rescan,drain_ns,read_ns,transfer_ns"
+            "serial,wake,collected,callbacks,enter,refreshed,updated,published,host_start,host_end,paths,changed,rescan,drain_ns,read_ns,transfer_ns,armed,signals"
         )?;
         for s in self.samples {
             let r = s.refresh;
             writeln!(
                 out,
-                "{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{}",
+                "{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{}",
                 s.serial,
                 s.wake,
                 s.collected,
@@ -91,7 +93,9 @@ impl Trace {
                 u8::from(r.rescanned),
                 r.drain_ns,
                 r.read_ns,
-                r.transfer_ns
+                r.transfer_ns,
+                s.armed,
+                s.signals
             )?;
         }
         out.flush()

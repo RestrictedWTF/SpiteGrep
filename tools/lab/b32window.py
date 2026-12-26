@@ -10,14 +10,14 @@ from b32prepare import programs
 from b32trace import join
 
 
-def run(root, release, parked):
+def run(root, release, parked, arms=("overlap", "window")):
     root.mkdir(parents=True)
     programs(root, release)
     for i, order in enumerate(itertools.permutations(TREES)):
         dest = root / (("idle" if parked else "warm") + str(i + 1))
         dest.mkdir()
         for j, tree in enumerate(order):
-            for arm in ("overlap", "window")[:: 1 - 2 * ((i + j) % 2)]:
+            for arm in arms[:: 1 - 2 * ((i + j) % 2)]:
                 with (dest / f"{tree}-{arm}.csv").open("xb") as out:
                     subprocess.run(
                         [

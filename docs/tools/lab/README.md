@@ -882,7 +882,7 @@ For offline verification run `python tools/lab/b32cores.py docs/research/b32/wak
 
 ## B32 changed lines
 
-Use [the parked watcher setup](#b32-parked-watchers) and [the B32 fixtures](#b32). Build 4c8395b and the line change separately. Copy [the range example](../../../tools/catalog/examples/ranges.rs) into the control checkout first. Build each checkout with the [dispatch command](#b32-dispatch) adding `--example ranges`. Use the absolute release paths for BASE and NEW. Run from the checkout containing the saved trees.
+Use [the parked watcher setup](#b32-parked-watchers) and [the B32 fixtures](#b32). Build 4c8395b and the line change at 5a066fb separately. Keep the historical signal patches in those scratch copies because the current watcher already provides its own signal mode. Copy [the range example](../../../tools/catalog/examples/ranges.rs) into the control checkout first. Build each checkout with the [dispatch command](#b32-dispatch) adding `--example ranges`. Use the absolute release paths for BASE and NEW. Run from the checkout containing the saved trees.
 
 ```powershell
 python tools/lab/b32ranges.py target/b32/ranges "$BASE/examples/ranges.exe" "$NEW/examples/ranges.exe"
@@ -903,7 +903,7 @@ For offline analysis use `python tools/lab/b32cores.py docs/research/b32/lines`.
 
 ## B32 preparing a read
 
-Start with the [changed line setup](#b32-changed-lines). In a separate scratch checkout of 5a066fb apply [the notification prototype](../../research/b32/lines/signal.diff), then [the preparation patch](../../research/b32/prepare/warm.diff). Use disposable local C drive fixtures and keep the original checkout untouched. Build with `--features phases --bins --example edits`. The preparation patch applies on top of the signal patch only. Set RELEASE to the absolute path of the scratch release directory.
+Start with the [changed line setup](#b32-changed-lines) and the historical driver from 5a066fb. In a separate scratch checkout of 5a066fb apply [the notification prototype](../../research/b32/lines/signal.diff), then [the preparation patch](../../research/b32/prepare/warm.diff). Use disposable local C drive fixtures and keep the original checkout untouched. Build with `--features phases --bins --example edits`. The preparation patch applies on top of the signal patch only. Set RELEASE to the absolute path of the scratch release directory.
 
 From the checkout with the [B32 fixtures](#b32) and new scripts run the following with a fresh result directory. The collector runs each of the four settings for each tree using the same two binaries. The archived capture used equivalent individual process commands in the order listed in [the collector](../../../tools/lab/b32prepare.py). CPU topology was checked against the existing machine record.
 
@@ -916,7 +916,7 @@ To replay the analysis without any Windows binaries use `python tools/lab/b32pre
 
 ## B32 owned results
 
-Use the [B32 trees](#b32) and v3 release flags. Keep the release examples directory beside the catalog executable. In PowerShell set RELEASE to the absolute release directory and use a new path per capture.
+Use the [B32 trees](#b32), v3 release flags and the archived host and driver at 930011a. Keep the release examples directory beside the catalog executable. In PowerShell set RELEASE to the absolute release directory and use a new path per capture.
 
 ```powershell
 cargo build --offline --locked --release --manifest-path tools/catalog/Cargo.toml --bins --example edits --target-dir target/catalog
@@ -951,3 +951,24 @@ python tools/lab/b32early.py $OUT
 ```
 
 Start with the shadow checks when running a new build. The [report](../../research/b32/early/README.md) identifies the order used for the archived data. This diagnostic changes writer timing and has only been evaluated on the controlled in-place workload.
+
+## B32 read signals
+
+Use the [B32 watched trees](#b32) on local fixed NTFS storage, x86-64-v3 flags and disposable in-place saves. Build the current catalog and driver without phases. Start with fresh destinations. The same two binaries must handle window and signal in each pair.
+
+```powershell
+cargo build --offline --locked --release --manifest-path tools/catalog/Cargo.toml --bins --example edits --target-dir target/catalog
+$RELEASE = (Resolve-Path target/catalog/release).Path
+python tools/lab/b32notify.py target/b32/notifywarm $RELEASE warm
+python tools/lab/b32notify.py target/b32/notifyidle $RELEASE idle
+```
+
+Pass only `docs/research/b32/notify/idle` or `docs/research/b32/notify/warm` to b32notify.py for offline analysis. To reproduce the earlier registration trial use [the timing patch](../../research/b32/notify/earlier.diff) in a separate checkout. For the short instrumentation check, build with phases and set SPITE_CATALOG_TIMELINE to a separate fresh absolute file for each invocation. Run `edits.exe TREE signal 0` in order blood, python, cpython. The host CSV has all initial and reset requests in addition to the raw client rows. The registration check counts all host records. See [results](../../research/b32/notify/README.md).
+
+For the instrumented parked pair, keep the same fixtures and use a separate release directory. The archived run used the same sequence of native processes as the phases command below. Run signal then window on Blood, window then signal on the smaller CPython tree, signal then window on the full CPython tree. Each invocation receives a separate absolute SPITE_CATALOG_TIMELINE destination. Each driver checks the 250 ms idle park and uses 36 measured saves per seed and case.
+
+```powershell
+cargo build --offline --locked --release --manifest-path tools/catalog/Cargo.toml --bins --example edits --features phases --target-dir target/b32/notifytrace
+python tools/lab/b32notify.py target/b32/parkphases target/b32/notifytrace/release phases
+python tools/lab/b32notify.py docs/research/b32/notify/phases
+```

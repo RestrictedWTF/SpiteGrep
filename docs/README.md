@@ -233,3 +233,7 @@
 ### B32 early reads
 
 - [Guarded early reads](research/b32/early/README.md), [analyzer](tools/lab/b32early.md), [trace validation](tools/lab/b32trace.md) and [commands](tools/lab/README.md#b32-early-file-reads)
+
+### B32 read signals
+
+- [Windows read signals](crates/watch/src/signal.md), [catalog option](tools/catalog/src/live.md#optional-read-signals), [decision](decisions/0032-postings.md#optional-read-signals), [measurements](research/b32/notify/README.md), [collector](tools/lab/b32notify.md) and [commands](tools/lab/README.md#b32-read-signals)

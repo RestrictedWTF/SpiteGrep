@@ -1,3 +1,5 @@
+mod signal;
+pub use signal::ReadSignals;
 use std::{
     cell::UnsafeCell,
     collections::BTreeSet,
@@ -250,6 +252,14 @@ impl Watch {
     }
 
     pub fn open_file(&self, relative: &Path, shared: bool) -> io::Result<File> {
+        Self::open_mode(&self.dir, relative, shared, false)
+    }
+    fn open_mode(
+        dir: &File,
+        relative: &Path,
+        shared: bool,
+        asynchronous: bool,
+    ) -> io::Result<File> {
         use std::os::windows::ffi::OsStrExt;
         use windows_sys::{
             Wdk::{
@@ -286,7 +296,7 @@ impl Watch {
         };
         let attrs = OBJECT_ATTRIBUTES {
             Length: size_of::<OBJECT_ATTRIBUTES>() as u32,
-            RootDirectory: self.dir.as_raw_handle(),
+            RootDirectory: dir.as_raw_handle(),
             ObjectName: &name,
             Attributes: OBJ_DONT_REPARSE,
             ..Default::default()
@@ -306,7 +316,12 @@ impl Watch {
                     FILE_SHARE_READ
                 },
                 FILE_OPEN,
-                FILE_NON_DIRECTORY_FILE | FILE_SYNCHRONOUS_IO_NONALERT,
+                FILE_NON_DIRECTORY_FILE
+                    | if asynchronous {
+                        0
+                    } else {
+                        FILE_SYNCHRONOUS_IO_NONALERT
+                    },
                 null(),
                 0,
             )

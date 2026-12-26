@@ -591,9 +591,18 @@ fn live_protocol_uses_mapped_generation_and_handles_edits() {
 
 #[test]
 fn shared_tracks_versions_and_resets() {
+    shared_protocol("retain");
+}
+
+#[test]
+fn signaled_shared_tracks_versions_and_resets() {
+    shared_protocol("signal");
+}
+
+fn shared_protocol(policy: &str) {
     use std::io::{BufRead, BufReader};
     use std::process::{Command, Stdio};
-    let f = Fixture::new("mailbox");
+    let f = Fixture::new(policy);
     let root = f.0.join("src");
     fs::create_dir(&root).unwrap();
     let file = root.join("x");
@@ -609,7 +618,7 @@ fn shared_tracks_versions_and_resets() {
         .unwrap()
         .save(&posts)
         .unwrap();
-    let name = format!("catalog-test-{}", std::process::id());
+    let name = format!("catalog-test-{policy}-{}", std::process::id());
     let mut child = Command::new(env!("CARGO_BIN_EXE_catalog"))
         .arg("serve")
         .env("SPITE_CATALOG_TIMELINE", f.0.join("host.csv"))
@@ -617,7 +626,7 @@ fn shared_tracks_versions_and_resets() {
         .arg(&posts)
         .arg(&root)
         .arg(&name)
-        .arg("retain")
+        .arg(policy)
         .stdout(Stdio::piped())
         .spawn()
         .unwrap();
@@ -722,6 +731,32 @@ fn shared_tracks_versions_and_resets() {
             output = stage.finish().bytes;
             assert_eq!(output, format!("a:Aaa!\ny:{last}").as_bytes());
         }
+        let mut expected = String::from("a:Aaa!\ny:Aaa 47\n");
+        for i in 0..10 {
+            fs::write(root.join(format!("z{i}")), b"empty").unwrap();
+        }
+        overlap.request("resync").unwrap();
+        for i in 0..10 {
+            fs::write(root.join(format!("z{i}")), b"Aaa!!").unwrap();
+            expected.push_str(&format!("z{i}:Aaa!!\n"));
+            let answer = overlap
+                .stage_window("Aaa", &mut lines, output)
+                .unwrap()
+                .finish();
+            assert_eq!(answer.bytes(), expected.as_bytes());
+            output = answer.recycle();
+            std::thread::sleep(std::time::Duration::from_millis(2));
+        }
+        fs::write(root.join("new"), b"Aaa??").unwrap();
+        fs::rename(root.join("new"), root.join("z9")).unwrap();
+        let answer = overlap
+            .stage_window("Aaa", &mut lines, output)
+            .unwrap()
+            .finish();
+        assert_eq!(
+            answer.bytes(),
+            expected.replace("z9:Aaa!!", "z9:Aaa??").as_bytes()
+        );
     });
     if let Err(e) = result {
         let _ = child.kill();
@@ -737,14 +772,20 @@ fn shared_tracks_versions_and_resets() {
     {
         let csv = fs::read_to_string(path).unwrap();
         assert!(csv.lines().count() > 65);
+        let mut arms = 0;
+        let mut arrivals = 0;
         for (i, row) in csv.lines().skip(1).enumerate() {
             let nums = row
                 .split(',')
                 .map(|v| v.parse::<u64>().unwrap())
                 .collect::<Vec<_>>();
-            assert_eq!(nums.len(), 16);
+            assert_eq!(nums.len(), 18);
             assert_eq!(nums[0], i as u64 + 1);
             assert!(nums[4] > 0 && nums[4..8].is_sorted());
+            arms += nums[16];
+            arrivals += nums[17];
         }
+        assert_eq!(arms > 0, policy == "signal");
+        assert_eq!(arrivals > 0, policy == "signal");
     }
 }
