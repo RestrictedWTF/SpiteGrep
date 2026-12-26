@@ -995,3 +995,25 @@ python tools/lab/b32reader.py docs/research/b32/reader/prime prime
 ```
 
 The last two commands only analyze saved captures. The archive trial runs CPython 3,196 in page, control, stamp and copy order. The remaining order is Blood control, CPython 725 stamp, Blood stamp, CPython 725 control, Blood copy and CPython 725 copy. All runs use signal, 250 ms idle and 36 measured rounds per seed and case. Use only the shadow configuration of the worker prototype. The reuse path is outside this experiment.
+
+## B32 paired hosts
+
+Use the [release setup](#b32-release-clocks) with a fresh output path for each run. Build the control at 3cd1829. Use only the control's regular release edits.exe as the client for both hosts. Define OLD and NEW as absolute paths to their respective release directories. Use the same working directory with disposable fixtures on local NTFS. Both hosts must implement the selected arm.
+
+```powershell
+python tools/lab/b32pair.py target/b32/rank/warm warm signal "$OLD/examples/edits.exe" "$OLD/catalog.exe" "$NEW/catalog.exe"
+python tools/lab/b32pair.py target/b32/rank/idle idle signal "$OLD/examples/edits.exe" "$OLD/catalog.exe" "$NEW/catalog.exe"
+python tools/lab/b32pair.py docs/research/b32/rank/warm
+python tools/lab/b32pair.py docs/research/b32/rank/idle
+```
+
+The last two commands recheck archived captures without a live host. See [the runner](b32pair.md) for ordering and sample sizes.
+
+For the [archive metadata release comparison](../../research/b32/reader/README.md#regular-release), build 3cd1829 with only [prime.diff](../../research/b32/reader/prime/prime.diff) in a scratch checkout. Omit the phases feature. Keep the unpatched regular release client. Set PRIME to the absolute patched release directory and run the following commands from the fixture checkout.
+
+```powershell
+python tools/lab/b32pair.py target/b32/primerelease/warm warm stamp "$OLD/examples/edits.exe" "$PRIME/catalog.exe" "$PRIME/catalog.exe"
+python tools/lab/b32pair.py target/b32/primerelease/idle idle stamp "$OLD/examples/edits.exe" "$PRIME/catalog.exe" "$PRIME/catalog.exe"
+python tools/lab/b32pair.py docs/research/b32/reader/release/warm
+python tools/lab/b32pair.py docs/research/b32/reader/release/idle
+```

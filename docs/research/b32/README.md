@@ -168,3 +168,7 @@ The [optional read signal](notify/README.md#regular-release-after-250-ms-idle) c
 A [second release pair with both clocks](clocks/README.md#after-250-ms-idle) used the identical host and a client timing the save as well. Signals cut post-close misses from 257 to 81 but cleared 8/9 at p95 and 0/9 at p99. Pooled p99 from save start was 440.9 µs with directory events and 438.2 µs with signals.
 
 An [independent speculative reader](reader/README.md) returned a usable shadow candidate for 12 of 216 CPython requests. Ordinary post-close p99 rose from 122.1 to 291.5 µs. In a separate [three-tree pilot](reader/README.md#three-tree-follow-up), touching metadata on the saved archive before dispatch lowered pooled p99 from 135.0 to 101.7 µs. Five workloads passed. Both designs remain experiments.
+
+The [reader position cache](rank/README.md) eliminates repeated binary searches of filenames. The same client tested two different hosts. The parked p99 moved from 116.0 to 114.4 µs and warm p99 went from 84.8 to 87.6 µs. Two individual parked workloads passed in both arms.
+
+In the [longer archive metadata comparison](reader/README.md#regular-release), the parked p99 fell from 118.4 to 110.3 µs and misses fell from 46 to 30 in 2,160 requests. Warm p99 increased from 98.0 to 104.8 µs. The metadata query stays in the research patch. This experiment used the earlier reader implementation.

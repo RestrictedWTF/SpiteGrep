@@ -59,14 +59,14 @@ a{color:var(--pass)}strong{color:white}tr:hover{background:#1a242e}
 const data=PAYLOAD;
 const el=id=>document.getElementById(id);
 const trees={python:"CPython · 725",cpython:"CPython · 3,196",blood:"Blood · 6,228"};
-const modes={signal:"Independent · read signals",window:"Independent · movable start",retained:"Tracked · shared handles",direct:"Uncached · reopen files",tracked:"Tracked · reopen files",strict:"Independent · reopen files",overlap:"Independent overlap",adaptive:"Independent adaptive wait",shared:"Independent shared memory",pipe:"Independent pipe",stream:"Tracked · streaming stores"};
-const setNames={dualidle:"Both clocks · 250 ms idle",dualwarm:"Both clocks · warm",notifyidle:"Read signals · 250 ms idle",notifywarm:"Read signals · warm",earlywarm:"Earlier registration · warm",windowwarm:"Owned copy · warm",windowidle:"Owned copy · 250 ms idle",linesafter:"SIMD line spans · warm",linesbefore:"4 KiB control · warm",pollafter:"Direct poll · warm",idleafter:"Direct poll · 250 ms idle",pollbefore:"Direct poll control",after:"Event probe · warm",before:"Event probe control",policy:"Open policy · warm",pages:"Original · warm",matrix:"Coarse pages · warm",idleservice:"Original · 250 ms idle",delta:"Warm · delta",idle:"Delta · 250 ms idle",reuse:"Earlier build",control:"Control",confirm:"Confirmation",idletiming:"250 ms · instrumented"};
+const modes={baseline:"Control",rank:"Cached positions",stamp:"Metadata query",signal:"Independent · read signals",window:"Independent · movable start",retained:"Tracked · shared handles",direct:"Uncached · reopen files",tracked:"Tracked · reopen files",strict:"Independent · reopen files",overlap:"Independent overlap",adaptive:"Independent adaptive wait",shared:"Independent shared memory",pipe:"Independent pipe",stream:"Tracked · streaming stores"};
+const setNames={dualrankidle:"File positions · 250 ms idle",dualrankwarm:"File positions · warm",dualstampidle:"Archive experiment · 250 ms idle",dualstampwarm:"Archive experiment · warm",dualidle:"Both clocks · 250 ms idle",dualwarm:"Both clocks · warm",notifyidle:"Read signals · 250 ms idle",notifywarm:"Read signals · warm",earlywarm:"Earlier registration · warm",windowwarm:"Owned copy · warm",windowidle:"Owned copy · 250 ms idle",linesafter:"SIMD line spans · warm",linesbefore:"4 KiB control · warm",pollafter:"Direct poll · warm",idleafter:"Direct poll · 250 ms idle",pollbefore:"Direct poll control",after:"Event probe · warm",before:"Event probe control",policy:"Open policy · warm",pages:"Original · warm",matrix:"Coarse pages · warm",idleservice:"Original · 250 ms idle",delta:"Warm · delta",idle:"Delta · 250 ms idle",reuse:"Earlier build",control:"Control",confirm:"Confirmation",idletiming:"250 ms · instrumented"};
 const runs=[...new Set(data.edits.map(r=>r.trial+"/"+r.arm))].sort((a,b)=>Object.keys(setNames).indexOf(a.split("/")[0])-Object.keys(setNames).indexOf(b.split("/")[0]));
 for(const id of runs){
  const [series,arm]=id.split("/");
  el("run").add(new Option((setNames[series]||series)+" / "+modes[arm],id));
 }
-el("run").value=runs.includes("dualidle/signal")?"dualidle/signal":runs.includes("notifyidle/signal")?"notifyidle/signal":runs.includes("windowwarm/window")?"windowwarm/window":runs.includes("linesafter/overlap")?"linesafter/overlap":runs.includes("pollafter/overlap")?"pollafter/overlap":runs.includes("pages/overlap")?"pages/overlap":runs[0];
+el("run").value=runs.includes("dualrankidle/rank")?"dualrankidle/rank":runs.includes("dualidle/signal")?"dualidle/signal":runs.includes("notifyidle/signal")?"notifyidle/signal":runs.includes("windowwarm/window")?"windowwarm/window":runs.includes("linesafter/overlap")?"linesafter/overlap":runs.includes("pollafter/overlap")?"pollafter/overlap":runs.includes("pages/overlap")?"pages/overlap":runs[0];
 function draw(){
  const run=el("run").value, field=el("metric").value;
  const hasClocks=run.startsWith("dual");
@@ -85,7 +85,7 @@ function draw(){
  if(hasClocks){
   const paired=subset.filter(r=>r.arm!==rows[0].arm);
   const faster=rows.filter(r=>+r[field]<+paired.find(s=>s.tree===r.tree&&s.case===r.case)[field]).length;
-  el("result").textContent+=" · Faster in "+faster+"/9 vs "+(rows[0].arm==="signal"?"directory only":"read signals");
+  el("result").textContent+=" · Faster in "+faster+"/9 vs "+({window:"directory only",signal:"read signals"}[paired[0].arm]||modes[paired[0].arm]);
  }
  el("cells").replaceChildren();
  for(const t in trees)for(const r of rows.filter(r=>r.tree===t)){
@@ -99,7 +99,11 @@ function draw(){
   for(const value of [r.misses,r.n])line.insertCell().textContent=Number(value).toLocaleString("en-US");
  }
  const arm=rows[0].arm;
- el("notes").textContent=arm==="signal"?"Independent service with retained readers, optional early signals and a movable private copy. The host reads the saved file after receiving the request.":arm==="window"?"Independent service with a fresh contiguous client copy. The start of the private answer can shift to preserve more pages. The same 600 µs polling budget applies.":(arm==="shared"||arm==="adaptive"||arm==="overlap"||arm==="strict")?"Independent host with a shared mailbox. Includes delivery of changes and a fresh full client copy. Overlap and adaptive wait can poll for 600 µs before parking.":arm==="pipe"?"Persistent independent process with retained handles and three registered patterns. Includes the request write and all pipe delivery.":arm==="direct"?"Embedded Rust. Fresh lookup for a precompiled pattern on every request.":"Embedded Rust. Three registered answers are incrementally updated. The caller receives a complete private copy.";
+ if(run.startsWith("dualrank")){
+  el("notes").textContent="Both services use read signals. Only the new host caches the live and archived positions of recent files. "+(run.startsWith("dualrankidle")?"This short trial has 72 samples per workload. Its p99 is the maximum.":"Six alternating passes per tree.");
+ }else if(run.startsWith("dualstamp")){
+  el("notes").textContent="Research build with read signals and no position cache. The experimental arm also queries the saved archive’s metadata while the editor writes. The same client and host run both arms.";
+ }else el("notes").textContent=arm==="signal"?"Independent service with retained readers, optional early signals and a movable private copy. The host reads the saved file after receiving the request.":arm==="window"?"Independent service with a fresh contiguous client copy. The start of the private answer can shift to preserve more pages. The same 600 µs polling budget applies.":(arm==="shared"||arm==="adaptive"||arm==="overlap"||arm==="strict")?"Independent host with a shared mailbox. Includes delivery of changes and a fresh full client copy. Overlap and adaptive wait can poll for 600 µs before parking.":arm==="pipe"?"Persistent independent process with retained handles and three registered patterns. Includes the request write and all pipe delivery.":arm==="direct"?"Embedded Rust. Fresh lookup for a precompiled pattern on every request.":"Embedded Rust. Three registered answers are incrementally updated. The caller receives a complete private copy.";
 }
 for(const id of ["run","pattern","metric","clock"])el(id).onchange=draw;
 draw();
@@ -167,6 +171,23 @@ def render(root):
         if path.is_file():
             for entry in read(path):
                 entry["trial"] = "dual" + entry["trial"]
+                payload["clocks"].append(entry)
+                if entry["clock"] == "full":
+                    payload["edits"].append(entry)
+        for family, base in (
+            ("rank", root / "rank"),
+            ("stamp", root / "reader/release"),
+        ):
+            path = base / folder / "clocks.csv"
+            if not path.is_file():
+                continue
+            for entry in read(path):
+                assert entry["arm"] == "signal"
+                assert entry["trial"] in (folder + "before", folder + "after")
+                entry["arm"] = (
+                    family if entry["trial"].endswith("after") else "baseline"
+                )
+                entry["trial"] = "dual" + family + folder
                 payload["clocks"].append(entry)
                 if entry["clock"] == "full":
                     payload["edits"].append(entry)

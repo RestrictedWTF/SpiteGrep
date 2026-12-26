@@ -789,3 +789,47 @@ fn shared_protocol(policy: &str) {
         assert_eq!(arrivals > 0, policy == "signal");
     }
 }
+
+#[test]
+fn saved_ranks_survive_live_reordering_and_eviction() {
+    let f = Fixture::new("rank");
+    let root = f.0.join("src");
+    fs::create_dir(&root).unwrap();
+    let path = |i| root.join(format!("file-{i:02}"));
+    for i in 0..12 {
+        fs::write(path(i), format!("base {i}\nhit {i}\n")).unwrap();
+    }
+    let source = f.0.join("source");
+    let posts = f.0.join("posts");
+    create(&source, catalog::read(&root).unwrap(), 10).unwrap();
+    let map = Mapping::open(&source).unwrap();
+    let index = map.validate().unwrap();
+    index.words().unwrap().save(&posts).unwrap();
+    let tables = Mapping::open(&posts).unwrap();
+    let mut live = tables.postings(&index).unwrap().watch(&root).unwrap();
+    let patterns = ["base", "extra|hit", "new"];
+    for p in patterns {
+        live.track(p).unwrap();
+    }
+    for retained in [false, true] {
+        live.retain_handles(retained);
+        fs::write(path(7), b"new 07\nhit 7\n").unwrap();
+        verify_live(&mut live, &root, &patterns);
+        let added = root.join("before");
+        fs::write(&added, b"extra\n").unwrap();
+        verify_live(&mut live, &root, &patterns);
+        for i in (0..12).chain([7, 7, 0, 11]) {
+            for label in ["new ", "base"] {
+                fs::write(path(i), format!("{label} {i}\nhit {i}\n")).unwrap();
+                fs::write(&added, format!("extra {label} {i}\n")).unwrap();
+                let update = live.refresh().unwrap();
+                assert!(!update.rescanned);
+                verify_live(&mut live, &root, &patterns);
+            }
+        }
+        live.retain_handles(false);
+        fs::remove_file(added).unwrap();
+        verify_live(&mut live, &root, &patterns);
+        assert_eq!(live.unindexed(), 0);
+    }
+}

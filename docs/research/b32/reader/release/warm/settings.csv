@@ -1,0 +1,3 @@
+mode,variable,value
+before,SPITE_PREFIX,unset
+after,SPITE_PREFIX,0

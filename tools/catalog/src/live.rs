@@ -28,7 +28,9 @@ pub struct Refresh {
 }
 
 struct Reader {
+    name: Box<str>,
     rank: usize,
+    original: Option<usize>,
     file: Option<File>,
     bytes: Vec<u8>,
     spare: Vec<u8>,
@@ -191,6 +193,27 @@ impl<'a> Watched<'a> {
         Ok(())
     }
 
+    fn reader(&self, name: &str) -> Option<&Reader> {
+        self.readers.iter().find(|r| r.name.as_ref() == name)
+    }
+
+    fn original(&self, name: &str) -> Option<usize> {
+        self.index
+            .store
+            .docs
+            .binary_search_by(|d| d.name.as_str().cmp(name))
+            .ok()
+    }
+
+    fn rank(&self, name: &str) -> Option<usize> {
+        self.reader(name).map(|r| r.rank).or_else(|| {
+            self.view
+                .docs
+                .binary_search_by(|d| d.name.as_ref().cmp(name))
+                .ok()
+        })
+    }
+
     fn update(
         &mut self,
         rank: usize,
@@ -208,8 +231,12 @@ impl<'a> Watched<'a> {
                     }
                     self.readers.remove(0);
                 }
+                let name = self.view.docs[rank].name.as_ref();
+                let original = self.original(name);
                 self.readers.push(Reader {
+                    name: name.into(),
                     rank,
+                    original,
                     file: None,
                     bytes: vec![],
                     spare: vec![],
@@ -233,10 +260,7 @@ impl<'a> Watched<'a> {
         }
         let item = &mut self.view.docs[rank];
         let base = self.index.store;
-        let original = base
-            .docs
-            .binary_search_by(|d| d.name.as_str().cmp(item.name.as_ref()))
-            .ok();
+        let original = reader.original;
         let extra = self.view.extra.binary_search(&rank);
         let prior = original.map_or(&[][..], |old| base.docs[old].data.as_slice());
         let span = super::patch::spans(&self.view.patches, rank);
@@ -301,11 +325,7 @@ impl<'a> Watched<'a> {
         if !rebuild {
             for path in changes.paths {
                 let name = path.to_str().ok_or_else(invalid)?;
-                let Ok(rank) = self
-                    .view
-                    .docs
-                    .binary_search_by(|d| d.name.as_ref().cmp(name))
-                else {
+                let Some(rank) = self.rank(name) else {
                     if !changes.structural.contains(&path)
                         && changes.structural.iter().any(|p| p.parent() == Some(&path))
                         && self.root.join(&path).symlink_metadata().is_ok_and(|m| {
@@ -376,27 +396,12 @@ impl<'a> Watched<'a> {
         let Some(name) = changes.paths.first().and_then(|path| path.to_str()) else {
             return;
         };
-        let Ok(rank) = self
-            .view
-            .docs
-            .binary_search_by(|d| d.name.as_ref().cmp(name))
-        else {
-            return;
+        let (index, buffer) = match self.reader(name) {
+            Some(reader) => (reader.original, reader.bytes.as_slice()),
+            None => (self.original(name), &[][..]),
         };
-        let Ok(index) = self
-            .index
-            .store
-            .docs
-            .binary_search_by(|d| d.name.as_str().cmp(name))
-        else {
-            return;
-        };
+        let Some(index) = index else { return };
         let source = self.index.store.docs[index].data.as_slice();
-        let buffer = self
-            .readers
-            .iter()
-            .find(|r| r.rank == rank)
-            .map_or(&[][..], |r| r.bytes.as_slice());
         for page in 0..source
             .len()
             .max(buffer.len())
@@ -475,10 +480,7 @@ impl<'a> Watched<'a> {
                     && let Some(s) = &mut self.signals
                 {
                     arm_at = None;
-                    let paths = self
-                        .readers
-                        .iter()
-                        .map(|r| Path::new(self.view.docs[r.rank].name.as_ref()));
+                    let paths = self.readers.iter().map(|r| Path::new(r.name.as_ref()));
                     let _armed = s.arm(paths, interrupted);
                     #[cfg(feature = "phases")]
                     {

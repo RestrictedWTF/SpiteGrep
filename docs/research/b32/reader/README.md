@@ -49,3 +49,26 @@ The follow-up takes the CPython 3,196 trial above once and adds CPython 725 and 
 The stamp query succeeded on 627 measured requests. Median post-dispatch file work dropped from 28.5 to 21.0 µs while the median transfer moved from 16.05 to 15.95 µs. An extra query may warm the common metadata path, but these clocks do not identify which cache or code accounts for the difference. Processor class at service entry was similar, with 176 efficiency-core entries in the control and 174 for stamp. Copy read an additional 70,235,077 archive bytes during measured requests. It reduced the median live transfer to 13.1 µs at the expense of more total traffic. Its save-through-reply p99 increased.
 
 [Aggregate times](prime/combined.csv) · [By workload](prime/latency.csv) · [Stages](prime/stages.csv) · [CPU groups](prime/groups.csv) · [Control](prime/idlecontroltrace/) · [Metadata](prime/idlestamptrace/) · [Archive bytes](prime/idlecopytrace/)
+
+## Regular release
+
+**Keep archive priming experimental.** The metadata arm reduced idle misses by 16 but increased warm misses by 27. Three of nine parked p99s cleared 100 µs. Both modes passed all nine parked p95s. A sustained p99 win would need an improvement on the larger CPython tree too.
+
+This separate comparison runs the archived 3cd1829 host plus [prime.diff](prime/prime.diff) without phase instrumentation. Both sides have identical executable hashes for host and client. The [settings](release/idle/settings.csv) differ only in whether the metadata query is enabled. Neither side contains the [recent name lookup change](../rank/README.md). Both use optional read signals, the same complete first-answer checks and retained readers. Warm covers all six tree orders. Idle covers one pass of 240 measured saves per workload, 80 per pattern. The directory and signal control from the [previous study](../clocks/README.md) is a different run.
+
+| Run | Requests | Median / p95 / p99 after close | Misses | Workloads below 100 at p99 | Save through reply p99 |
+|---|---:|---:|---:|---:|---:|
+| Warm control | 12,960 | 19.0 / 33.1 / 98.0 | 123 | 5/9 | 197.1 |
+| Warm metadata | 12,960 | 19.1 / 33.6 / 104.8 | 150 | 3/9 | 216.2 |
+| Parked control | 2,160 | 51.7 / 85.4 / 118.4 | 46 | 0/9 | 439.2 |
+| Parked metadata | 2,160 | 43.9 / 78.6 / 110.3 | 30 | 3/9 | 437.7 |
+
+| Tree | Parked control p99 | Parked metadata p99 | Control misses | Metadata misses | Metadata hot / mixed / resize p99 |
+|---|---:|---:|---:|---:|---:|
+| CPython 725 | 120.6 | 98.1 | 20 | 7 | 120.0 / 86.4 / 111.7 |
+| CPython 3,196 | 124.1 | 124.8 | 15 | 18 | 113.4 / 166.6 / 124.8 |
+| Blood 6,228 | 107.6 | 94.6 | 11 | 5 | 104.6 / 91.1 / 95.4 |
+
+The control had a 43.0854 ms warm write and a 2.9051 ms parked post-close response. Both are included. The warm probe is eligible on a single changed path with an existing buffer and no pending client request. It can run during a rapid burst. The pilot used instrumented hosts with a much smaller sample. In the regular release there is no per-request record of whether the probe ran. The observed warm regression cannot be attributed to any one operation from these timings alone.
+
+[Warm observations](release/warm/) · [Warm clocks](release/warm/clocks.csv) · [Warm pooled](release/warm/pooled.csv) · [Parked observations](release/idle/) · [Parked clocks](release/idle/clocks.csv) · [Parked pooled](release/idle/pooled.csv) · [Binaries](release/idle/programs.csv)

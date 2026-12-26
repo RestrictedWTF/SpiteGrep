@@ -48,4 +48,8 @@ Registration uses an additional shared handle per slot. A writer can conflict wi
 
 ## Speculative work during the save
 
-Keep the separate reader and the alternative archive preparations in [reproducible research patches](../research/b32/reader/README.md). The worker delivered too few usable candidates. The extra copy adds traffic. The archive stamp query needs a longer comparison before adoption. In all three cases preserve the ordinary post-request read, both live file checks and the complete first response as the correctness boundary.
+Keep the separate reader and the alternative archive preparations in [reproducible research patches](../research/b32/reader/README.md). The worker delivered too few usable candidates. The extra copy adds traffic. The [longer release comparison](../research/b32/reader/README.md#regular-release) found that the archive stamp query reduced idle misses but regressed during warm bursts. In all three cases preserve the ordinary post-request read, both live file checks and the complete first response as the correctness boundary.
+
+## Document positions in recent readers
+
+Keep an exact name, live rank and optional original rank with each of the eight reader slots. Invalidate the slots on structural changes and reconciliation. This eliminates searches over sorted names for common paths. It adds storage for up to eight names. The [paired release trials](../research/b32/rank/README.md) do not establish a general speedup. The cached positions confer no authority to skip a live read.

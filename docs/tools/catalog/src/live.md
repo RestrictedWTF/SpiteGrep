@@ -51,3 +51,9 @@ Call Watched::serve_signaled for an independent service with retained readers an
 After a successful request, defer rearming until at least 480 µs of the existing 600 µs polling budget have elapsed since the host emitted its answer. The listener needs an idle callback, a clean pending set and time before the next request. It checks for interruption between slots. A busy server may skip arming entirely. No timer or periodic wakeup was added. A system call can take longer than the remaining budget.
 
 An early event adds a path to the pending set and may prefetch the existing archive and scratch buffer. At dispatch collect outstanding signals, drain the original queue, read changed files in full, check retained-file metadata and compare against the mapped generation. File signals provide no cached contents. Clear the auxiliary handles on reader eviction, structural events or reconciliation. Reopening each file remains the default. Signal and retain modes both require writers compatible with retained readers.
+
+## Reader positions
+
+Each of the eight reusable readers now holds its exact relative name and the document positions in the current view and original source archive. The original position may be absent for a file added since the archive was built. The listener checks names by exact string equality. On a hit both notification prefetch and the post-request refresh can avoid binary searches over mapped names. A new reader resolves both positions from sorted tables. File data still comes from the normal read on every refresh. The cache also applies when files are reopened.
+
+Structural changes discard all readers before use. Reconciliation clears every cached position before replacing the current view. The name and positions leave together on eviction. An early cache miss may prefetch bytes from the archive before the current name is resolved. The later refresh still checks current membership and handles additions and removals.
