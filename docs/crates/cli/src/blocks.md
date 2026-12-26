@@ -11,3 +11,7 @@ The module tests joined output across large lines, truncation, regrowth and empt
 ## B16 comparison
 
 The AVX2 build compares equal-length blocks by OR-reducing the XORs of eight unaligned 32-byte vectors per complete 256-byte group. Any differing bit survives. Compare the final partial group exactly with slice equality. Builds without AVX2 in their compilation target use slice equality throughout. The eager watcher issues a cache prefetch per 64 bytes of a previously loaded document. No hash, sampling or prefetch result establishes equality.
+
+## B17 retained reads
+
+Issue a temporal prefetch at 128-byte intervals within the previous document prefix. This reduces hint count and lets the retained path start issuing hints before the new read. The [tree](tree.md) caps this work at 512 KiB. Every byte still participates in the exact comparison for equal-sized blocks. No individual gain is attributed to the stride in the combined benchmark.

@@ -11,3 +11,9 @@ The CLI runner is hidden from the public API documentation. The crate guide is a
 The [Editor](editor.md) reuses the Searcher option checks, owned documents, worker scheduling and query plans. Choose it when the caller supplies a complete ordered edit stream. Searcher remains the watcher-backed interface. [Usage and limits](../../../../crates/cli/README.md).
 
 B16 keeps both embedded interfaces on ordinary owned snapshots. The additional retained-handle and event-wake policies are specific to the command service. Searcher concatenates logical slices from the cached answer, excluding the unused gap.
+
+## B17 automatic search in the caller
+
+Set `Options::retain_handles` to keep up to eight read handles across saves with compatible writers. This also opts the watcher into [queued notifications](watch.md). The default is false. A host can call `Searcher::rearm` after delivering a response to refill consumed slots before sleeping. It accepts no path, contents or query. Calling it is optional. The next automatic search still checks the directory.
+
+`lines_into` clears the caller's vector and uses [append_slices](../../ipc/src/lib.md) for every callback, preserving all chunks and skipping any cache gap. The editor has its own snapshot and uses no directory notification queue.

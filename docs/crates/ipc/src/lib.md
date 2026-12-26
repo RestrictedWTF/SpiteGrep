@@ -42,3 +42,7 @@ reply.copy_into(&mut owned);
 The AVX2 copy path reserves space for both slices first. For each slice of at least 16 KiB, copy the leading bytes to align the destination to a cache line. Stream eight unaligned vector loads to aligned stores per 256-byte group, prefetch in-bounds future source bytes, fence the stores and copy the remainder before extending the vector length. Shorter slices and CPUs without AVX2 use normal vector extension. Both paths overwrite every logical result byte.
 
 Server sinks receive physical bytes plus optional patch metadata. Use `ipc::slices` for logical bytes. The listener can wait on the duplicated watch event and calls its handler with no request to drain pending changes. This idle work is outside the phase logger. Existing connection handshakes retain their single-slice replies.
+
+## B17 shared copy routine
+
+`append_slices` reserves space for both logical slices relative to the vector's current length and appends them in order. The embedded library can receive several output callbacks for one query. It clears once before searching. `Parts::copy_into` clears first and then uses the same append routine. This keeps the B16 large-copy path, including its alignment handling and store fence. No handshake or shared-memory layout changes.

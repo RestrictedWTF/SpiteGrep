@@ -97,6 +97,7 @@ impl Work {
 struct Client<'a> {
     name: &'a str,
     channel: Option<ipc::Channel>,
+    embedded: Option<spitegrep::Searcher>,
     mapped: bool,
     split: bool,
     output: Vec<u8>,
@@ -105,7 +106,15 @@ struct Client<'a> {
 impl Client<'_> {
     fn check(&mut self, query: &str, answer: &Answer, start: i64) -> io::Result<(i64, i64)> {
         self.output.clear();
-        let (ready, owned) = if let Some(channel) = &mut self.channel {
+        let (ready, owned) = if let Some(search) = &mut self.embedded {
+            let n = search.lines_into(
+                query.strip_prefix("auto\tlines\t").unwrap(),
+                &mut self.output,
+            )?;
+            let owned = now();
+            require(n == answer.total)?;
+            (owned, owned)
+        } else if let Some(channel) = &mut self.channel {
             let response = channel.request_parts(query)?;
             let ready = now();
             if response.mapped {
@@ -214,6 +223,7 @@ pub(super) fn run(lab: &mut Lab, exe: &str, tree: &str, arm: &str, case: &str) -
                 | "adaptive"
                 | "idle-adaptive"
                 | "idle-park"
+                | "idle-local"
                 | "idle-split-retain"
                 | "idle-split-eager"
                 | "idle-split"
@@ -244,19 +254,27 @@ pub(super) fn run(lab: &mut Lab, exe: &str, tree: &str, arm: &str, case: &str) -
             *query = query.strip_prefix("auto\t").unwrap().to_string();
         }
     }
-    let deltas = if editor && arm != "idle-diff" {
-        work.edits
-            .iter()
-            .map(|e| {
-                [
-                    difference(&e.contents[1], &e.contents[0]),
-                    difference(&e.contents[0], &e.contents[1]),
-                ]
-            })
-            .collect::<Vec<_>>()
-    } else {
-        vec![]
-    };
+    if arm == "idle-local" {
+        require(matches!(case, "hot" | "mixed" | "resize"))?;
+        let mut options = spitegrep::Options::default();
+        options.retain_handles = true;
+        options.workers = lab.cpu.count_ones() as usize;
+        let start = now();
+        let state = spitegrep::Searcher::with_options(format!(r"target\b10\{tree}"), options)?;
+        let setup = lab.ns(now() - start);
+        let mut client = Client {
+            name: "",
+            channel: None,
+            embedded: Some(state),
+            mapped: false,
+            split: false,
+            output: Vec::with_capacity(4 * 1024 * 1024),
+        };
+        let result = exercise(lab, &work, &mut client, (tree, arm, case), lab.seed, setup);
+        drop(client);
+        work.write(15, 0)?;
+        return result;
+    }
     let name = format!("b10-{}", std::process::id());
     let mut cmd = Command::new(exe);
     cmd.arg(format!("--serve={name}"))
@@ -331,96 +349,14 @@ pub(super) fn run(lab: &mut Lab, exe: &str, tree: &str, arm: &str, case: &str) -
             0
         };
         let mut client = Client {
+            embedded: None,
             split,
             name: &name,
             channel,
             mapped,
             output: Vec::with_capacity(4 * 1024 * 1024),
         };
-        let mut jobs = schedule(lab, case);
-        let mut state = 0;
-        let profile = std::env::var_os("SPITE_PHASES").is_some();
-        let observe = std::env::var_os("SPITE_OBSERVE_PARK").is_some();
-        let fields = if observe { ",pause_ns,sleeping" } else { "" };
-        let suffix = if profile { ",close_qpc,frequency" } else { "" };
-        println!(
-            "tree,arm,case,seed,round,query,edit,mask,input_bytes,matches,bytes,setup_ns,write_ns,ready_ns,owned_ns,repeat_ns{suffix}{fields}"
-        );
-        for round in -12..lab.rounds {
-            let pos = round.rem_euclid(12) as usize;
-            if round >= 0 && pos == 0 {
-                if rotating {
-                    for (_, bits) in &mut jobs {
-                        *bits = (*bits << 1) % 15;
-                    }
-                } else {
-                    lab.shuffle(&mut jobs);
-                }
-            }
-            let (q, bits) = jobs[pos];
-            let bits = if case == "cold" { 0 } else { bits };
-            state ^= bits;
-            let query = &work.commands[q];
-            let answer = &work.answers[q][state];
-            let pause = if observe { now() } else { 0 };
-            if arm.starts_with("idle") {
-                std::thread::sleep(std::time::Duration::from_millis(2));
-            }
-            let sleeping = observe
-                && client
-                    .channel
-                    .as_ref()
-                    .is_some_and(ipc::Channel::server_sleeping);
-            let before = now();
-            let size = work.write(bits, state)?;
-            let close = now();
-            let command;
-            let first = if editor {
-                let slot = bits.trailing_zeros() as usize;
-                let side = (state >> slot) & 1;
-                let edit = &work.edits[slot];
-                let computed;
-                let batch = if arm == "idle-diff" {
-                    computed = difference(&edit.contents[1 - side], &edit.contents[side]);
-                    &computed
-                } else {
-                    &deltas[slot][side]
-                };
-                command = ipc::edit_lines(
-                    (round + 12) as u64,
-                    &edit.relative,
-                    batch,
-                    query.strip_prefix("lines\t").unwrap(),
-                )?;
-                &command
-            } else {
-                query
-            };
-            let (ready, owned) = client.check(first, answer, close)?;
-            let (repeat, _) = client.check(query, answer, now())?;
-            let parking = if observe {
-                format!(",{},{}", lab.ns(before - pause), u8::from(sleeping))
-            } else {
-                String::new()
-            };
-            let extra = if profile {
-                format!(",{close},{}", lab.freq)
-            } else {
-                String::new()
-            };
-            println!(
-                "{tree},{arm},{case},{seed},{round},{q},{bits},{state},{size},{},{},{setup},{},{},{},{}{extra}{parking}",
-                answer.total,
-                answer.bytes.len(),
-                lab.ns(close - before),
-                lab.ns(ready),
-                lab.ns(owned),
-                lab.ns(repeat)
-            );
-        }
-        for (q, query) in work.commands.iter().enumerate() {
-            client.check(query, &work.answers[q][state], now())?;
-        }
+        exercise(lab, &work, &mut client, (tree, arm, case), seed, setup)?;
         drop(client);
         ipc::request(&name, "stop", io::sink())?;
         Ok(())
@@ -436,4 +372,143 @@ pub(super) fn run(lab: &mut Lab, exe: &str, tree: &str, arm: &str, case: &str) -
     }
     result?;
     require(output.stderr.is_empty() && output.status.success())
+}
+
+fn exercise(
+    lab: &mut Lab,
+    work: &Work,
+    client: &mut Client<'_>,
+    (tree, arm, case): (&str, &str, &str),
+    seed: u64,
+    setup: i64,
+) -> io::Result<()> {
+    let editor = matches!(arm, "idle-editor" | "idle-diff" | "idle-split-editor");
+    let rotating = matches!(case, "cold" | "churn" | "wide");
+    let rearm = std::env::var_os("SPITE_REARM").is_some();
+    let sweep = std::env::var_os("SPITE_IDLE_SWEEP").is_some();
+    let single = std::env::var_os("SPITE_NO_REPEAT").is_some();
+    require(!single || std::env::var_os("SPITE_PHASES").is_none())?;
+    let deltas = if editor && arm != "idle-diff" {
+        work.edits
+            .iter()
+            .map(|e| {
+                [
+                    difference(&e.contents[1], &e.contents[0]),
+                    difference(&e.contents[0], &e.contents[1]),
+                ]
+            })
+            .collect::<Vec<_>>()
+    } else {
+        vec![]
+    };
+
+    let mut jobs = schedule(lab, case);
+    let mut state = 0;
+    let profile = std::env::var_os("SPITE_PHASES").is_some();
+    let observe = std::env::var_os("SPITE_OBSERVE_PARK").is_some();
+    require(!rearm || (single && client.embedded.is_some()))?;
+    let maintenance = if rearm { ",rearm_ns" } else { "" };
+    let fields = if observe { ",pause_ns,sleeping" } else { "" };
+    let suffix = if profile { ",close_qpc,frequency" } else { "" };
+    println!(
+        "tree,arm,case,seed,round,query,edit,mask,input_bytes,matches,bytes,setup_ns,write_ns,ready_ns,owned_ns,repeat_ns{suffix}{fields}{maintenance}"
+    );
+    for round in -12..lab.rounds {
+        let pos = round.rem_euclid(12) as usize;
+        if round >= 0 && pos == 0 {
+            if rotating {
+                for (_, bits) in &mut jobs {
+                    *bits = (*bits << 1) % 15;
+                }
+            } else {
+                lab.shuffle(&mut jobs);
+            }
+        }
+        let (q, bits) = jobs[pos];
+        let bits = if case == "cold" { 0 } else { bits };
+        state ^= bits;
+        let query = &work.commands[q];
+        let answer = &work.answers[q][state];
+        let pause = if observe { now() } else { 0 };
+        if arm.starts_with("idle") {
+            std::thread::sleep(std::time::Duration::from_millis(
+                if sweep && q == 0 && round >= 0 {
+                    match (round / 12) % 10 {
+                        9 => 250,
+                        i if i % 2 == 1 => 50,
+                        _ => 10,
+                    }
+                } else {
+                    2
+                },
+            ));
+        }
+        let sleeping = observe
+            && client
+                .channel
+                .as_ref()
+                .is_some_and(ipc::Channel::server_sleeping);
+        let before = now();
+        let size = work.write(bits, state)?;
+        let close = now();
+        let command;
+        let first = if editor {
+            let slot = bits.trailing_zeros() as usize;
+            let side = (state >> slot) & 1;
+            let edit = &work.edits[slot];
+            let computed;
+            let batch = if arm == "idle-diff" {
+                computed = difference(&edit.contents[1 - side], &edit.contents[side]);
+                &computed
+            } else {
+                &deltas[slot][side]
+            };
+            command = ipc::edit_lines(
+                (round + 12) as u64,
+                &edit.relative,
+                batch,
+                query.strip_prefix("lines\t").unwrap(),
+            )?;
+            &command
+        } else {
+            query
+        };
+        let (ready, owned) = client.check(first, answer, close)?;
+        let repeat = if single {
+            0
+        } else {
+            client.check(query, answer, now())?.0
+        };
+        let refill = if rearm {
+            let start = now();
+            client.embedded.as_mut().unwrap().rearm()?;
+            format!(",{}", lab.ns(now() - start))
+        } else {
+            String::new()
+        };
+        let parking = if observe {
+            format!(",{},{}", lab.ns(before - pause), u8::from(sleeping))
+        } else {
+            String::new()
+        };
+        let extra = if profile {
+            format!(",{close},{}", lab.freq)
+        } else {
+            String::new()
+        };
+        println!(
+            "{tree},{arm},{case},{seed},{round},{q},{bits},{state},{size},{},{},{setup},{},{},{},{}{extra}{parking}{refill}",
+            answer.total,
+            answer.bytes.len(),
+            lab.ns(close - before),
+            lab.ns(ready),
+            lab.ns(owned),
+            lab.ns(repeat)
+        );
+    }
+    for (q, query) in work.commands.iter().enumerate() {
+        client.check(query, &work.answers[q][state], now())?;
+    }
+
+    Ok(())
 }

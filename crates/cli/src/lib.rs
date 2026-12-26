@@ -27,6 +27,7 @@ pub struct Options {
     pub query_capacity: usize,
     pub cache_bytes: usize,
     pub trigram_index: bool,
+    pub retain_handles: bool,
 }
 
 impl Default for Options {
@@ -36,6 +37,7 @@ impl Default for Options {
             query_capacity: 8,
             cache_bytes: 16 * 1024 * 1024,
             trigram_index: false,
+            retain_handles: false,
         }
     }
 }
@@ -58,7 +60,7 @@ impl Options {
             lines: options.cache_bytes != 0,
             limit: options.cache_bytes,
             watch: true,
-            retain: false,
+            retain: options.retain_handles,
         })
     }
 }
@@ -83,6 +85,9 @@ impl Searcher {
             ),
         })
     }
+    pub fn rearm(&mut self) -> io::Result<()> {
+        self.tree.rearm()
+    }
     pub fn refresh(&mut self) -> io::Result<()> {
         self.tree.refresh(None).map(|_| ())
     }
@@ -97,9 +102,7 @@ impl Searcher {
         let result = self
             .tree
             .search(self.queries.get(pattern)?, false, |bytes, patch| {
-                for part in ipc::slices(bytes, patch.as_ref()) {
-                    output.extend_from_slice(part);
-                }
+                ipc::append_slices(ipc::slices(bytes, patch.as_ref()), output);
                 Ok(())
             });
         if result.is_err() {

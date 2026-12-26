@@ -410,3 +410,17 @@ if ($LASTEXITCODE) { throw 'B16 measurement' }
 ```
 
 [The runner](b16.md) writes to `target/b16`. Use `python tools/lab/b16.py docs/research/b16` to regenerate all summary tables from the archived samples. The full-copy percentiles in `cells.csv` include all measured rows.
+
+## B17
+
+Use the [B16](#b16) native toolchain, fixtures and affinity on the same machine. Build the native B16 release from `bcbd6f9` separately and put its `spitegrep.exe` in `target/b17/spitegrep.exe`. Use the B16 release SHA-256 in [programs.csv](../../research/b17/programs.csv) to check a retained copy. Leave the fixture directory alone while running the matrix.
+
+```powershell
+$env:RUSTFLAGS = '-C target-cpu=x86-64-v3'
+cargo build --release --locked -p spitegrep -p bench --features native
+if ($LASTEXITCODE) { throw 'release build' }
+python tools/lab/b17.py run
+if ($LASTEXITCODE) { throw 'B17 measurement' }
+```
+
+[The runner](b17.md) writes into `target/b17`. Run `python tools/lab/b17.py docs/research/b17` from the project root with Python 3.11 or later to check the archived rows and rebuild the summaries without benchmarking.

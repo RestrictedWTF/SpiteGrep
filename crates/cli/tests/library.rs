@@ -43,3 +43,47 @@ fn reject_invalid_options() {
     options.query_capacity = 65;
     assert!(Searcher::with_options(".", options).is_err());
 }
+
+#[test]
+fn retained_search_survives_replacement_with_and_without_rearming() {
+    let root = std::env::temp_dir().join(format!("spite-retain-{}", std::process::id()));
+    fs::create_dir(&root).unwrap();
+    let path = root.join("document");
+    let temp = root.join("replacement");
+    fs::write(&path, "old").unwrap();
+    let mut options = Options::default();
+    options.retain_handles = true;
+    let mut search = Searcher::with_options(&root, options).unwrap();
+    let mut out = Vec::new();
+    for i in 1..=12 {
+        let row = format!("hit {i}\n");
+        let data = row.repeat(2048 + i);
+        if i % 3 == 0 {
+            fs::write(&temp, data).unwrap();
+            fs::rename(&temp, &path).unwrap();
+        } else {
+            fs::write(&path, data).unwrap();
+        }
+        if i % 2 == 0 {
+            search.rearm().unwrap();
+        }
+        assert_eq!(
+            search.lines_into("hit", &mut out).unwrap(),
+            (2048 + i) as u64
+        );
+        assert_eq!(
+            out,
+            format!("{}:{row}", path.display())
+                .repeat(2048 + i)
+                .as_bytes()
+        );
+        if i % 4 == 0 {
+            search.rearm().unwrap();
+            search.rearm().unwrap();
+        }
+    }
+    fs::remove_file(path).unwrap();
+    assert_eq!(search.count("hit").unwrap(), 0);
+    drop(search);
+    fs::remove_dir(root).unwrap();
+}

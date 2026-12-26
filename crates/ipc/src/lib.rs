@@ -477,10 +477,14 @@ pub struct Parts<'a> {
 impl Parts<'_> {
     pub fn copy_into(&self, output: &mut Vec<u8>) {
         output.clear();
-        output.reserve(self.slices[0].len() + self.slices[1].len());
-        for bytes in self.slices {
-            append(bytes, output);
-        }
+        append_slices(self.slices, output);
+    }
+}
+
+pub fn append_slices(slices: [&[u8]; 2], output: &mut Vec<u8>) {
+    output.reserve(slices[0].len() + slices[1].len());
+    for bytes in slices {
+        append(bytes, output);
     }
 }
 

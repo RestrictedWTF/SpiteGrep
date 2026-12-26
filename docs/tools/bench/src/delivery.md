@@ -29,3 +29,9 @@ Use the initial revision zero for the first warmup and advance once per compound
 Use `idle-split-disk` for ordinary disk refresh, `idle-split-retain` for shared handles, `idle-split-eager` to add early event processing and `idle-split` to run the eager service thread at above-normal priority. All four send only the automatic lines query. `idle-split-editor` uses the B15 edit batch and serialization timing. The baseline modes keep their original client vector copy.
 
 The segmented modes record readiness once both slices are available and ownership after `Parts::copy_into`. Then compare the slices independently at their actual split point, the match count and the complete owned vector against the reference. Process placement, sleep, real writes, request ordering, repeat checks and restoration are unchanged.
+
+## B17 repeated and isolated saves
+
+`idle-local` constructs a retained Rust `Searcher` inside the launcher. It runs the same edit and query sequence as `idle-split-retain`. Both endpoints use one reusable vector, compare the entire output to the oracle after stopping the clock and check final state. The local readiness timestamp equals ownership because the API returns the completed vector. The service also checks both logical slices.
+
+`SPITE_NO_REPEAT` suppresses the immediate second query and records zero for its absent timer. `SPITE_REARM` requires this option and a local searcher. It times a single refill after output verification and before sleeping, without consulting the next edit. `SPITE_IDLE_SWEEP` varies the delay before measured query zero by twelve-row block. The other queries, warmups and regular runs use the original 2 ms request. [Schedule and interpretation](../../lab/b17.md).

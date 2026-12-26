@@ -61,7 +61,7 @@ def measure(root, arms):
     campaign(root, arms, programs, versions, plan)
 
 
-def campaign(root, arms, programs, versions, schedule):
+def campaign(root, arms, programs, versions, schedule, *, options=None):
     root.mkdir(parents=True, exist_ok=True)
     b10.verify()
     if (b10.ROOT / "fixtures.csv").read_text() != Path(
@@ -91,11 +91,24 @@ def campaign(root, arms, programs, versions, schedule):
         tempfile.TemporaryDirectory(dir=root) as tmp,
     ):
         writer = csv.DictWriter(
-            f, [*KEYS, "pause_ns", "sleeping", *PHASES], lineterminator="\n"
+            f,
+            [
+                *KEYS,
+                "pause_ns",
+                "sleeping",
+                *(["rearm_ns"] if options else []),
+                *PHASES,
+            ],
+            lineterminator="\n",
         )
         writer.writeheader()
         for tree, case, arm, seed in schedule(arms):
             env = os.environ.copy()
+            env.pop("SPITE_REARM", None)
+            env.pop("SPITE_NO_REPEAT", None)
+            env.pop("SPITE_IDLE_SWEEP", None)
+            if options:
+                env.update(options(arm))
             env.pop("SPITE_PHASES", None)
             env.pop("SPITE_REPORT_LOAD", None)
             profile = Path(tmp) / f"{tree}-{case}-{arm}-{seed}.csv"

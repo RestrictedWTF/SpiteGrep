@@ -9,4 +9,5 @@ name = "launch"
 path = "src/main.rs"
 
 [dependencies]
+spitegrep = { path = "../../crates/cli" }
 ipc = { path = "../../crates/ipc" }

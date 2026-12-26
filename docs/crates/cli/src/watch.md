@@ -21,3 +21,11 @@ B14 calls GetOverlappedResult in nonblocking mode to combine the completion chec
 The watcher can duplicate its overlapped event for the IPC wait set. Each new overlapped directory request resets its event on submission. The watch handle, cancellation path, 64 KiB data buffer and overflow handling stay with the tree.
 
 Retained opens use the same directory-relative lookup, ordinary-file requirement and reparse restriction. They allow read, write and delete sharing. Writers must allow existing readers. File-name or directory changes cause the tree to discard its retained handles.
+
+## B17 queued directory reads
+
+`Watch::open` starts one request. `Watch::queued` allocates one manual-reset event, a boxed `OVERLAPPED` and a boxed, DWORD-aligned 64 KiB destination for each slot. The boxes keep operation and data addresses stable as ownership moves. Windows may write through their `UnsafeCell` pointers until completion. Poll through `GetOverlappedResult` before parsing, keep incomplete operations live, and never reissue a pending slot. A partially constructed watch and a fully running watch both cancel and wait for every outstanding operation before dropping buffers or closing the directory.
+
+The retained path starts five reads against the same directory handle. Merge all available completions into the existing path sets. The first slot's duplicate event remains an optional early wake for `--eager`. All slots are polled on every automatic query. No correctness decision depends on which slot woke the listener.
+
+A complete sweep with no outstanding read refills and checks again. Overflow, malformed records or exhaustion of the 64-sweep limit request reconciliation. Spare capacity lets a query return with some slots consumed. The next drain fills them automatically. The optional `rearm` call does only that refill. A burst test writes twelve paths over eight rounds with alternating refill policies and checks deletions before teardown.

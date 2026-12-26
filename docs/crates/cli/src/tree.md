@@ -41,3 +41,9 @@ The default watcher keeps its deny-write opens. In retained mode, remember up to
 A hit still reads the entire changed file from offset zero, loops on partial reads and checks its metadata before and after. Shared handles allow writers and deletion. They can conflict with programs demanding exclusive access. Query after close. Concurrent writes can be observed in progress and timestamps cannot guarantee a consistent snapshot. Prefer default opens when writers require exclusion.
 
 An idle callback can drain into the pending changes and prefetch up to 512 KiB of the previous bytes for each known pending file. This callback never changes the snapshot. Automatic requests drain again and perform the normal checked refresh, comparison and search.
+
+## B17 retained watcher
+
+A watched tree with retained shared handles uses five pending directory reads. Other watched trees keep one. `rearm` submits any free slots without inspecting paths or loading documents. The eager idle handler drains and refills before waiting again. A normal query always drains, regardless of prior maintenance. Missing or failed notification streams retain the existing reconciliation path.
+
+Before rereading through a retained handle, prefetch up to 512 KiB of the old document for the subsequent exact comparison. Both stamp queries, the full read, block comparison, structural invalidation and snapshot replacement stay in the automatic path. The ordinary open-per-query policy remains the default.

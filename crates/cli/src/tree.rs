@@ -428,7 +428,16 @@ impl Tree {
             balanced,
             ..
         } = options;
-        let watch = options.watch.then(|| Watch::open(root)).transpose()?;
+        let watch = options
+            .watch
+            .then(|| {
+                if options.retain {
+                    Watch::queued(root, 5)
+                } else {
+                    Watch::open(root)
+                }
+            })
+            .transpose()?;
         let files = inventory(root)?;
         let ranges = partition(files.iter().map(|e| e.1.len), workers, balanced);
         let docs = thread::scope(|scope| -> io::Result<Vec<Entry>> {
@@ -489,11 +498,19 @@ impl Tree {
         self.watch.as_ref().map(Watch::event).transpose()
     }
 
+    pub fn rearm(&mut self) -> io::Result<()> {
+        if let Some(watch) = &mut self.watch {
+            watch.fill()?;
+        }
+        Ok(())
+    }
+
     pub fn idle(&mut self) -> io::Result<u64> {
         self.watch
             .as_mut()
             .ok_or_else(|| io::Error::other("watch unavailable"))?
             .drain(&mut self.pending)?;
+        self.rearm()?;
         for (i, path, _) in &self.handles {
             if self.pending.paths.contains(path) {
                 let bytes = self.docs[*i].document.bytes();
@@ -702,6 +719,10 @@ impl Tree {
                     temp = watch.open_relative(relative)?;
                     &temp
                 };
+                if self.options.retain {
+                    let old = self.docs[i].document.bytes();
+                    blocks::prefetch(&old[..old.len().min(512 * 1024)]);
+                }
                 Document::read_handle(&self.docs[i].path, reusable, file, true)?
             } else {
                 let mut current = self.root.clone();

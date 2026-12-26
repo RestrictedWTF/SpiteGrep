@@ -19,6 +19,7 @@
 | [B14](../research/b14/README.md) | Measure event wakeup, post-idle full search, complete result copying and quiet CPU use separately. |
 | [B15](../research/b15/README.md) | Compare watched and revisioned edits through full ownership after a pause in each of nine cases. |
 | [B16](../research/b16/README.md) | Evaluate automatic post-close p95 and editor p99 with segmented copies, retained readers and event-driven prefetch. |
-| Next | Measure longer interactive pauses, cross-core delivery, save-inclusive latency and exclusive-writer compatibility. Test dense literals on other machines and measure index break-even on interactive traces. |
+| [B17](../research/b17/README.md) | Measure the largest automatic replies at normal priority with queued notifications, isolated saves and pauses through 250 ms. |
+| Next | Test cross-core delivery, pauses beyond the liveness timeout, save-inclusive latency and exclusive-writer compatibility. Test dense literals on other machines and measure index break-even on interactive traces. |
 
 B2 adds scan for byte primitives and CPU selection, engine for query planning and verification, and cli for the command. Keep the measurement lab opt-in. Test changes against both B0 patterns and additional inputs with common prefixes, low and high match rates, and varying line lengths before changing the default verifier. Track file and resident results separately. Evaluate syntax and persistent indexing as separate comparisons.

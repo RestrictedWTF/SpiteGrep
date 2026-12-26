@@ -9,3 +9,7 @@ Compute medians and nearest-rank p95 and p99. In process.csv the ratio divides e
 B13 supplies a different service schedule to the same validator, preserving the B12 default when run directly.
 
 B14 passes an explicit set of profile arms to the shared service validator. Multi-profile tables include the arm name. The B12 and B13 output schemas remain unchanged.
+
+## B17 single requests
+
+`service` accepts an optional set of arms with no repeat. Require exactly zero for their absent repeat measurement. All other arms still require a positive measurement. Keep matching each row against the same schedule, size, count, state mask and output length. Use the [B17 cells](../../research/b17/cells.csv) for ownership and delay-specific comparisons.

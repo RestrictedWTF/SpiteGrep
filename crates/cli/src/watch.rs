@@ -75,38 +75,113 @@ const SIZE: usize = 65536;
 
 pub struct Watch {
     dir: File,
+    requests: Vec<Request>,
+}
+
+struct Request {
     event: OwnedHandle,
     op: Box<UnsafeCell<OVERLAPPED>>,
     data: Box<UnsafeCell<[u32; SIZE / 4]>>,
     pending: bool,
 }
 
+impl Request {
+    fn new() -> io::Result<Self> {
+        let event = unsafe { CreateEventW(null(), 1, 0, null()) };
+        if event.is_null() {
+            return Err(io::Error::last_os_error());
+        }
+        Ok(Self {
+            event: unsafe { OwnedHandle::from_raw_handle(event) },
+            op: Box::new(UnsafeCell::new(OVERLAPPED::default())),
+            data: Box::new(UnsafeCell::new([0; SIZE / 4])),
+            pending: false,
+        })
+    }
+    fn arm(&mut self, dir: &File) -> io::Result<()> {
+        let event = self.event.as_raw_handle();
+        *self.op.get_mut() = OVERLAPPED {
+            hEvent: event,
+            ..Default::default()
+        };
+        let filter = FILE_NOTIFY_CHANGE_DIR_NAME
+            | FILE_NOTIFY_CHANGE_FILE_NAME
+            | FILE_NOTIFY_CHANGE_SIZE
+            | FILE_NOTIFY_CHANGE_LAST_WRITE
+            | FILE_NOTIFY_CHANGE_CREATION
+            | FILE_NOTIFY_CHANGE_ATTRIBUTES;
+        if unsafe {
+            ReadDirectoryChangesW(
+                dir.as_raw_handle(),
+                self.data.get().cast(),
+                SIZE as u32,
+                1,
+                filter,
+                null_mut(),
+                self.op.get(),
+                None,
+            )
+        } == 0
+        {
+            let error = io::Error::last_os_error();
+            if error.raw_os_error() != Some(ERROR_IO_PENDING as i32) {
+                return Err(error);
+            }
+        }
+        self.pending = true;
+        Ok(())
+    }
+
+    fn poll(&mut self, dir: &File, changes: &mut Changes) -> io::Result<bool> {
+        let mut used = 0;
+        let ok = unsafe { GetOverlappedResult(dir.as_raw_handle(), self.op.get(), &mut used, 0) };
+        let error = (ok == 0).then(io::Error::last_os_error);
+        if error.as_ref().and_then(io::Error::raw_os_error) == Some(ERROR_IO_INCOMPLETE as i32) {
+            return Ok(false);
+        }
+        self.pending = false;
+        if let Some(error) = error {
+            if error.raw_os_error() != Some(ERROR_NOTIFY_ENUM_DIR as i32) {
+                return Err(error);
+            }
+            changes.lost = true;
+        } else if used == 0 || used as usize > SIZE {
+            changes.lost = true;
+        } else {
+            let bytes =
+                unsafe { std::slice::from_raw_parts(self.data.get().cast::<u8>(), used as usize) };
+            if changes.parse(bytes).is_none() {
+                changes.lost = true;
+            }
+        }
+
+        Ok(true)
+    }
+}
+
 impl Watch {
     pub fn open(root: &Path) -> io::Result<Self> {
+        Self::queued(root, 1)
+    }
+    pub fn queued(root: &Path, depth: usize) -> io::Result<Self> {
         let dir = File::options()
             .access_mode(FILE_LIST_DIRECTORY)
             .share_mode(3)
             .custom_flags(FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OVERLAPPED)
             .open(root)?;
-        let event = unsafe { CreateEventW(null(), 1, 0, null()) };
-        if event.is_null() {
-            return Err(io::Error::last_os_error());
-        }
         let mut watch = Self {
             dir,
-            event: unsafe { OwnedHandle::from_raw_handle(event) },
-            op: Box::new(UnsafeCell::new(OVERLAPPED::default())),
-            data: Box::new(UnsafeCell::new([0; SIZE / 4])),
-            pending: false,
+            requests: Vec::with_capacity(depth),
         };
-        watch.arm()?;
+        for _ in 0..depth {
+            watch.requests.push(Request::new()?);
+        }
+        watch.fill()?;
         Ok(watch)
     }
-
     pub fn event(&self) -> io::Result<OwnedHandle> {
-        self.event.try_clone()
+        self.requests[0].event.try_clone()
     }
-
     pub fn open_relative(&self, relative: &Path) -> io::Result<File> {
         self.open_file(relative, false)
     }
@@ -181,80 +256,40 @@ impl Watch {
         Ok(unsafe { File::from_raw_handle(raw) })
     }
 
-    fn arm(&mut self) -> io::Result<()> {
-        let event = self.event.as_raw_handle();
-        *self.op.get_mut() = OVERLAPPED {
-            hEvent: event,
-            ..Default::default()
-        };
-        let filter = FILE_NOTIFY_CHANGE_DIR_NAME
-            | FILE_NOTIFY_CHANGE_FILE_NAME
-            | FILE_NOTIFY_CHANGE_SIZE
-            | FILE_NOTIFY_CHANGE_LAST_WRITE
-            | FILE_NOTIFY_CHANGE_CREATION
-            | FILE_NOTIFY_CHANGE_ATTRIBUTES;
-        if unsafe {
-            ReadDirectoryChangesW(
-                self.dir.as_raw_handle(),
-                self.data.get().cast(),
-                SIZE as u32,
-                1,
-                filter,
-                null_mut(),
-                self.op.get(),
-                None,
-            )
-        } == 0
-        {
-            let error = io::Error::last_os_error();
-            if error.raw_os_error() != Some(ERROR_IO_PENDING as i32) {
-                return Err(error);
+    pub fn fill(&mut self) -> io::Result<()> {
+        for r in &mut self.requests {
+            if !r.pending {
+                r.arm(&self.dir)?;
             }
         }
-        self.pending = true;
         Ok(())
     }
-
     pub fn drain(&mut self, changes: &mut Changes) -> io::Result<()> {
+        self.fill()?;
         for _ in 0..64 {
-            let mut used = 0;
-            let ok = unsafe {
-                GetOverlappedResult(self.dir.as_raw_handle(), self.op.get(), &mut used, 0)
-            };
-            let error = (ok == 0).then(io::Error::last_os_error);
-            if error.as_ref().and_then(io::Error::raw_os_error) == Some(ERROR_IO_INCOMPLETE as i32)
-            {
+            let mut active = 0;
+            for r in &mut self.requests {
+                if r.pending && !r.poll(&self.dir, changes)? {
+                    active += 1;
+                }
+            }
+            if active > 0 {
                 return Ok(());
             }
-            self.pending = false;
-            if let Some(error) = error {
-                if error.raw_os_error() != Some(ERROR_NOTIFY_ENUM_DIR as i32) {
-                    return Err(error);
-                }
-                changes.lost = true;
-            } else if used == 0 || used as usize > SIZE {
-                changes.lost = true;
-            } else {
-                let bytes = unsafe {
-                    std::slice::from_raw_parts(self.data.get().cast::<u8>(), used as usize)
-                };
-                if changes.parse(bytes).is_none() {
-                    changes.lost = true;
-                }
-            }
-            self.arm()?;
+            self.fill()?;
         }
         changes.lost = true;
         Ok(())
     }
 }
-
 impl Drop for Watch {
     fn drop(&mut self) {
-        if self.pending {
-            unsafe {
-                CancelIoEx(self.dir.as_raw_handle(), self.op.get());
-                GetOverlappedResult(self.dir.as_raw_handle(), self.op.get(), &mut 0, 1);
+        for r in &mut self.requests {
+            if r.pending {
+                unsafe {
+                    CancelIoEx(self.dir.as_raw_handle(), r.op.get());
+                    GetOverlappedResult(self.dir.as_raw_handle(), r.op.get(), &mut 0, 1);
+                }
             }
         }
     }
@@ -291,6 +326,36 @@ mod tests {
         drop(watch);
         fs::remove_file(path).unwrap();
         fs::remove_dir(folder).unwrap();
+        fs::remove_dir(root).unwrap();
+    }
+
+    #[test]
+    fn queued_notifications_survive_bursts_and_deferred_refill() {
+        let root = std::env::temp_dir().join(format!("b17-queue-{}", std::process::id()));
+        fs::create_dir(&root).unwrap();
+        let mut watch = Watch::queued(&root, 5).unwrap();
+        let names = (0..12)
+            .map(|i| PathBuf::from(format!("file-{i}")))
+            .collect::<BTreeSet<_>>();
+        for round in 0..8 {
+            for name in &names {
+                fs::write(root.join(name), [round]).unwrap();
+            }
+            let mut changes = Changes::default();
+            watch.drain(&mut changes).unwrap();
+            assert!(!changes.lost);
+            assert_eq!(changes.paths, names);
+            if round % 2 == 0 {
+                watch.fill().unwrap();
+            }
+        }
+        for name in &names {
+            fs::remove_file(root.join(name)).unwrap();
+        }
+        let mut changes = Changes::default();
+        watch.drain(&mut changes).unwrap();
+        assert_eq!(changes.structural, names);
+        drop(watch);
         fs::remove_dir(root).unwrap();
     }
 

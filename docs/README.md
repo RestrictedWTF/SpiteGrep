@@ -122,3 +122,10 @@
 - [Notification handling](crates/cli/src/watch.md), [retained reads](crates/cli/src/tree.md), [block comparisons](crates/cli/src/blocks.md) and [result gaps](crates/cli/src/results.md)
 - [IPC](crates/ipc/src/lib.md), [wait sets](crates/ipc/src/event.md), [mailbox](crates/ipc/src/mailbox.md) and [shared layouts](crates/ipc/src/shared.md)
 - [Launcher](tools/bench/src/delivery.md), [analysis](tools/lab/b15.md), [experiment](tools/lab/b16.md), [reproduction](tools/lab/README.md#b16) and [results](research/b16/README.md)
+
+## B17
+
+- [Decision](decisions/0017-queue.md), [directory reads](crates/cli/src/watch.md), [tree](crates/cli/src/tree.md), [prefetch](crates/cli/src/blocks.md), [library](crates/cli/src/lib.md) and [copy path](crates/ipc/src/lib.md)
+- [Launcher](tools/bench/src/delivery.md), [campaign](tools/lab/b14.md), [validator](tools/lab/b12stats.md), [matrix](tools/lab/b17.md), [reproduction](tools/lab/README.md#b17) and [measurements](research/b17/README.md)
+
+- [Retained search API tests](crates/cli/tests/library.md)

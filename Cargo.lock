@@ -38,6 +38,7 @@ name = "bench"
 version = "0.1.0"
 dependencies = [
  "ipc",
+ "spitegrep",
 ]
 
 [[package]]
@@ -155,7 +156,7 @@ dependencies = [
 
 [[package]]
 name = "spitegrep"
-version = "0.16.0"
+version = "0.17.0"
 dependencies = [
  "engine",
  "ipc",

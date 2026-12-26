@@ -95,7 +95,7 @@ def process(root):
     write(root, "literal", "reference metric saving_ms low95 high95", intervals)
 
 
-def service(root, schedule_service=plan, profiles=None):
+def service(root, schedule_service=plan, profiles=None, *, singles=()):
     is_multi = profiles is not None
     if profiles is None:
         profiles = {"profile"}
@@ -143,7 +143,12 @@ def service(root, schedule_service=plan, profiles=None):
             ):
                 raise ValueError(r)
             ready = int(r["ready_ns"])
-            if ready < 1 or ready > int(r["owned_ns"]) or int(r["repeat_ns"]) < 1:
+            repeat = int(r["repeat_ns"])
+            if (
+                ready < 1
+                or ready > int(r["owned_ns"])
+                or (repeat != 0 if arm in singles else repeat < 1)
+            ):
                 raise ValueError(r)
             if arm in profiles:
                 phases = [int(r[k]) for k in PHASES]
