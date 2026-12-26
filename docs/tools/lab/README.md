@@ -900,3 +900,16 @@ For the optional parked trials build with `--features phases`. Use separate scra
 | idlecombinedtrace | Line change plus signal | cpython, python, blood |
 
 For offline analysis use `python tools/lab/b32cores.py docs/research/b32/lines`. Use `python tools/lab/b32wake.py docs/research/b32/lines idle.html` to include the archived control alongside the three trials. See [results and limits](../../research/b32/lines/README.md).
+
+## B32 preparing a read
+
+Start with the [changed line setup](#b32-changed-lines). In a separate scratch checkout of 5a066fb apply [the notification prototype](../../research/b32/lines/signal.diff), then [the preparation patch](../../research/b32/prepare/warm.diff). Use disposable local C drive fixtures and keep the original checkout untouched. Build with `--features phases --bins --example edits`. The preparation patch applies on top of the signal patch only. Set RELEASE to the absolute path of the scratch release directory.
+
+From the checkout with the [B32 fixtures](#b32) and new scripts run the following with a fresh result directory. The collector runs each of the four settings for each tree using the same two binaries. The archived capture used equivalent individual process commands in the order listed in [the collector](../../../tools/lab/b32prepare.py). CPU topology was checked against the existing machine record.
+
+```powershell
+python tools/lab/b32prepare.py target/b32/preparation $RELEASE
+python tools/lab/b32wake.py target/b32/preparation preparation.html
+```
+
+To replay the analysis without any Windows binaries use `python tools/lab/b32prepare.py docs/research/b32/prepare`. See [timings and caveats](../../research/b32/prepare/README.md).

@@ -154,3 +154,5 @@ The [paired dispatch study](dispatch/README.md) adds timestamps shared by both p
 The [parked watcher follow-up](wake/README.md) compares the direct poll service with alternative wake and refill strategies. It also records a stale reply from a discarded prototype and the new same-length regression check.
 
 The [changed-line follow-up](lines/README.md) uses SIMD to locate differences before selecting line ranges. In the warm release comparison it cleared eight of nine cases. Blood resize missed the target. The report also separates instrumented read notification experiments from the release implementation.
+
+The [cached read experiment](prepare/README.md) compared four preparations with the earlier read signal. Querying metadata early reduced median post-close file work, while the save-through-reply p99 rose from 453.6 to 513.7 µs. These switches remain research-only.

@@ -9,3 +9,5 @@ Choose a trial by its table row, then filter by tree, edit, host class, notifica
 The stacked phases represent consecutive wall-time intervals. Update and emit combines the two work intervals after refresh. Delivery ends after private result assembly. Hover text and table quantiles use the independent elapsed timer. The 250 µs display cap applies only to the plotted heights.
 
 For the [changed-line follow-up](../../research/b32/lines/README.md) substitute `docs/research/b32/lines` as the input. This mode reads the prior control from its sibling wake directory and checks that both recorded CPU topologies match.
+
+For the [read preparation trials](../../research/b32/prepare/README.md) pass `docs/research/b32/prepare`. The request details include total callback preparation, its overlap with dispatch, kernel transfer and other file work. These timings are subdivisions or overlapping intervals. The stacked chart still covers the post-close path exactly once.

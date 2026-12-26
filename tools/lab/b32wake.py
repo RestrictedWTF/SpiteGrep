@@ -45,7 +45,7 @@ canvas{width:100%;height:265px;display:block;cursor:crosshair}
 <p>Each tree and edit combination contains 72 measured saves per trial. At that size p99 is the maximum. The CPU samples are endpoints. Filtering by processor or collection timing does not establish causation. The first three columns of time exclude the save itself.</p>
 </main>
 <script>
-const data=__DATA__, ids=Object.keys(data), names={idlecontroltrace:'Direct poll',idleownertrace:'Two waiters',idledualtrace:'Two queues',idlelatetrace:'Deferred refill',idlelinetrace:'Line spans',idlesignaltrace:'Read signal',idlecombinedtrace:'Signal + line spans'};
+const data=__DATA__, ids=Object.keys(data), names={idlecontroltrace:'Direct poll',idleownertrace:'Two waiters',idledualtrace:'Two queues',idlelatetrace:'Deferred refill',idlelinetrace:'Line spans',idlesignaltrace:'Read signal',idlecombinedtrace:'Signal + line spans',idleplaintrace:'Prefetch only',idletouchtrace:'Buffer writes',idleprimetrace:'Metadata query',idleprimetouchtrace:'Metadata + writes'};
 const get=id=>document.getElementById(id), plot=document.querySelector('canvas');
 const labels=['Dispatch','Drain','File load','Other refresh','Update & emit','Delivery'],colors=['#b6a0ff','#ffbf78','#68c8ff','#74e3bd','#ef8fa4','#b6c3d4'];
 get('legend').innerHTML=labels.map((s,i)=>'<span><i style="background:'+colors[i]+'"></i>'+s+'</span>').join('');
@@ -86,6 +86,7 @@ function draw(){
  ctx.fillStyle='#fff';ctx.fillRect(40+dx*(at+.5),0,1,h-9);
  const r=list[at],tree={python:'CPython 725',cpython:'CPython 3,196',blood:'Blood 6,228'}[r[0]];
  get('detail').innerHTML='<strong>'+us(r[5])+' µs</strong> · '+tree+' · '+r[1]+' · query '+r[4]+' · seed '+r[7]+' · round '+r[8]+' · CPU '+r[9]+' → '+r[10]+' · '+(r[3]?'collected during save':'other collection timing')+'<p>'+labels.map((l,i)=>l+' '+us(r[11+i])).join(' &nbsp; / &nbsp; ')+'</p>';
+ if (r.length>17) get('detail').innerHTML+='<p>Preparation '+us(r[17])+' µs · after close '+us(r[18])+' µs · transfer '+us(r[19])+' µs · other file work '+us(r[13]-r[19])+' µs</p>';
 }
 plot.onpointermove=e=>{if(list.length){at=Math.max(0,Math.min(list.length-1,Math.floor((e.offsetX-40)*list.length/(plot.clientWidth-42))));draw()}};
 plot.onkeydown=e=>{if(list.length&&['ArrowLeft','ArrowRight'].includes(e.key)){e.preventDefault();at=Math.max(0,Math.min(list.length-1,at+(e.key==='ArrowLeft'?-1:1)));draw()}};
@@ -117,6 +118,11 @@ def build(root):
                 for name in ("idlelinetrace", "idlesignaltrace", "idlecombinedtrace")
             },
         }
+    preparing = (root / "idleprimetouchtrace").exists()
+    if preparing:
+        from b32prepare import TRIALS
+
+        folders = {f"idle{x}trace": root / f"idle{x}trace" for x in TRIALS}
     for key, folder in folders.items():
         records = []
         for tree in TREES:
@@ -143,9 +149,23 @@ def build(root):
                         r["finished"] - r["published"],
                     ]
                 )
+                if preparing:
+                    records[-1].extend(
+                        [
+                            r["prepared"] - r["collected"],
+                            max(0, r["prepared"] - max(r["collected"], r["closed"])),
+                            r["transfer"],
+                        ]
+                    )
         assert len(records) == 648
         data[key] = records
-    return PAGE.replace("__DATA__", json.dumps(data, separators=(",", ":")))
+    page = PAGE
+    if preparing:
+        page = page.replace(
+            "Each row is a separate instrumented experiment.",
+            "All four trials use the experimental read signal and check the complete saved file after close. Preparation can overlap the save and dispatch.",
+        )
+    return page.replace("__DATA__", json.dumps(data, separators=(",", ":")))
 
 
 if __name__ == "__main__":

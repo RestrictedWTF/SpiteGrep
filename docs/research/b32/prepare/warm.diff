@@ -1,0 +1,106 @@
+--- a/tools/catalog/src/live.rs
++++ b/tools/catalog/src/live.rs
+@@ -354,5 +354,11 @@
+         Ok(refresh)
+     }
+-    fn prepare_read(&self, changes: &Changes, interrupted: &dyn Fn() -> bool) {
++    fn prepare_read(
++        &mut self,
++        prime: bool,
++        touch: bool,
++        changes: &Changes,
++        interrupted: &dyn Fn() -> bool,
++    ) {
+         use std::arch::x86_64::{_MM_HINT_T0, _mm_prefetch};
+         if changes.lost
+@@ -382,9 +388,16 @@
+         };
+         let source = self.index.store.docs[index].data.as_slice();
+-        let buffer = self
+-            .readers
+-            .iter()
+-            .find(|r| r.rank == rank)
+-            .map_or(&[][..], |r| r.bytes.as_slice());
++        let reader = self.readers.iter_mut().find(|r| r.rank == rank);
++        let buffer = if let Some(reader) = reader {
++            if prime
++                && let Some(file) = reader.file.as_ref()
++                && !interrupted()
++            {
++                let _ = Stamp::query(file, true);
++            }
++            reader.bytes.as_mut_slice()
++        } else {
++            &mut [][..]
++        };
+         for page in 0..source
+             .len()
+@@ -396,7 +409,17 @@
+                 break;
+             }
+-            for bytes in [source, buffer] {
+-                if let Some(data) = bytes.get(page * 4096..) {
+-                    for line in data[..data.len().min(4096)].chunks(64) {
++            if let Some(data) = source.get(page * 4096..) {
++                for line in data[..data.len().min(4096)].chunks(64) {
++                    unsafe {
++                        _mm_prefetch::<_MM_HINT_T0>(line.as_ptr().cast());
++                    }
++                }
++            }
++            if let Some(data) = buffer.get_mut(page * 4096..) {
++                let n = data.len().min(4096);
++                for line in data[..n].chunks_mut(64) {
++                    if touch {
++                        line[0] = 0;
++                    } else {
+                         unsafe {
+                             _mm_prefetch::<_MM_HINT_T0>(line.as_ptr().cast());
+@@ -422,4 +445,6 @@
+             }
+         }
++        let prime = std::env::var_os("SPITE_PRIME").is_some();
++        let touch = std::env::var_os("SPITE_TOUCH").is_some();
+         let mut arm = false;
+         let mut failures = 0u64;
+@@ -480,5 +505,9 @@
+                         sample.collected = timeline::now();
+                     }
+-                    self.prepare_read(&pending, interrupted);
++                    self.prepare_read(prime, touch, &pending, interrupted);
++                    #[cfg(feature = "phases")]
++                    {
++                        sample.prepared = timeline::now();
++                    }
+                 }
+                 return Ok(u64::from(pending.paths.len() != count || pending.lost));
+--- a/tools/catalog/src/timeline.rs
++++ b/tools/catalog/src/timeline.rs
+@@ -34,4 +34,5 @@
+     pub wake: u64,
+     pub collected: u64,
++    pub prepared: u64,
+     pub callbacks: u32,
+     pub enter: u64,
+@@ -70,5 +71,5 @@
+         writeln!(
+             out,
+-            "serial,wake,collected,callbacks,enter,refreshed,updated,published,host_start,host_end,paths,changed,rescan,drain_ns,read_ns,transfer_ns"
++            "serial,wake,collected,callbacks,enter,refreshed,updated,published,host_start,host_end,paths,changed,rescan,drain_ns,read_ns,transfer_ns,prepared"
+         )?;
+         for s in self.samples {
+@@ -76,5 +77,5 @@
+             writeln!(
+                 out,
+-                "{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{}",
++                "{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{}",
+                 s.serial,
+                 s.wake,
+@@ -92,5 +93,6 @@
+                 r.drain_ns,
+                 r.read_ns,
+-                r.transfer_ns
++                r.transfer_ns,
++                s.prepared
+             )?;
+         }

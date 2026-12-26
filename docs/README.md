@@ -221,3 +221,7 @@
 
 - [Archmage common prefix](crates/scan/src/prefix.md), [line boundaries](tools/catalog/src/patch.md) and [decision](decisions/0032-postings.md#finding-changed-lines)
 - [Replay](tools/catalog/examples/ranges.md), [analysis](tools/lab/b32ranges.md), [phase sensitivity](tools/lab/b32cores.md#phase-sensitivity), [reproduction](tools/lab/README.md#b32-changed-lines) and [results](research/b32/lines/README.md)
+
+### B32 cached reads
+
+- [Read preparation trials](research/b32/prepare/README.md), [collector](tools/lab/b32prepare.md), [viewer](tools/lab/b32wake.md) and [commands](tools/lab/README.md#b32-preparing-a-read)
