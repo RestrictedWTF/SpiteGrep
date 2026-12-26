@@ -225,3 +225,7 @@
 ### B32 cached reads
 
 - [Read preparation trials](research/b32/prepare/README.md), [collector](tools/lab/b32prepare.md), [viewer](tools/lab/b32wake.md) and [commands](tools/lab/README.md#b32-preparing-a-read)
+
+### B32 owned copies
+
+- [Client API](crates/ipc/src/lines.md#owned-replies-with-a-movable-start), [decision](decisions/0032-postings.md#choosing-where-a-private-answer-begins), [driver](tools/lab/b32window.md), [commands](tools/lab/README.md#b32-owned-results) and [timings](research/b32/window/README.md)

@@ -81,3 +81,5 @@ The [B32 dispatch comparison](../research/b32/dispatch/README.md) follows notifi
 Use the [parked watcher experiments](../research/b32/wake/README.md) to separate notification timing from the cost of loading the changed file. Match counts and lengths alone cannot establish freshness on same-size edits.
 
 The [changed-line study](../research/b32/lines/README.md) compares SIMD mismatch detection and read notifications. Continue testing the complete private reply after real saves, both during bursts and after parking.
+
+The [read preparation trials](../research/b32/prepare/README.md) show the cost of introducing another synchronous operation in the watcher. Compare the [optional movable copy](../research/b32/window/README.md) against ordinary vectors using both clocks. Keep testing the parked service at normal priority without processor selection. A warm aggregate does not establish the post-idle objective.

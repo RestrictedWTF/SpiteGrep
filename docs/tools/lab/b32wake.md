@@ -11,3 +11,5 @@ The stacked phases represent consecutive wall-time intervals. Update and emit co
 For the [changed-line follow-up](../../research/b32/lines/README.md) substitute `docs/research/b32/lines` as the input. This mode reads the prior control from its sibling wake directory and checks that both recorded CPU topologies match.
 
 For the [read preparation trials](../../research/b32/prepare/README.md) pass `docs/research/b32/prepare`. The request details include total callback preparation, its overlap with dispatch, kernel transfer and other file work. These timings are subdivisions or overlapping intervals. The stacked chart still covers the post-close path exactly once.
+
+Use `docs/research/b32/window/trace` to compare [private result starts](../../research/b32/window/README.md) with the same optional signals and ordinary prefetch. Each trial has a separate host process per tree.

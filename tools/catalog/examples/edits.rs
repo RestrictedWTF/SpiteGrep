@@ -50,6 +50,8 @@ struct Remote {
     channel: Option<ipc::Channel>,
     lines: [ipc::Lines; 3],
     traffic: [usize; 3],
+    window: bool,
+    owned: Option<ipc::CompletedWindow>,
     #[cfg(feature = "phases")]
     timing: [u64; 2],
 }
@@ -78,13 +80,15 @@ impl Remote {
             channel: None,
             lines: Default::default(),
             traffic: [0; 3],
+            window: mode == "window",
+            owned: None,
             #[cfg(feature = "phases")]
             timing: [0; 2],
         };
         let mut buf = String::new();
         BufReader::new(remote.child.stdout.take().unwrap()).read_line(&mut buf)?;
         assert_eq!(buf, "ready\n");
-        remote.channel = Some(if matches!(mode, "overlap" | "strict") {
+        remote.channel = Some(if matches!(mode, "overlap" | "window" | "strict") {
             ipc::Channel::overlap(&remote.name)?
         } else if mode == "adaptive" {
             ipc::Channel::adaptive(&remote.name)?
@@ -99,6 +103,27 @@ impl Remote {
         queries: &[(String, Query)],
         out: &mut Vec<u8>,
     ) -> io::Result<u64> {
+        if self.window {
+            let storage = self
+                .owned
+                .take()
+                .map_or_else(|| std::mem::take(out), ipc::CompletedWindow::recycle);
+            let stage = self.channel.as_mut().unwrap().stage_window(
+                &queries[q].0,
+                &mut self.lines[q],
+                storage,
+            )?;
+            #[cfg(feature = "phases")]
+            {
+                self.timing[0] += 1;
+                self.timing[1] = catalog::timeline::now();
+            }
+            let n = stage.matches();
+            let done = stage.finish();
+            self.traffic = [self.lines[q].transferred(), done.staged, done.retained];
+            self.owned = Some(done);
+            return Ok(n);
+        }
         let stage = self.channel.as_mut().unwrap().stage_copy(
             &queries[q].0,
             &mut self.lines[q],
@@ -195,6 +220,13 @@ impl Pipe {
     }
 }
 
+fn result<'a>(remote: &'a Option<Remote>, out: &'a [u8]) -> &'a [u8] {
+    remote
+        .as_ref()
+        .and_then(|client| client.owned.as_ref())
+        .map_or(out, ipc::CompletedWindow::bytes)
+}
+
 fn main() -> io::Result<()> {
     let args = env::args().collect::<Vec<_>>();
     let tree = args[1].as_str();
@@ -210,6 +242,7 @@ fn main() -> io::Result<()> {
             | "shared"
             | "adaptive"
             | "overlap"
+            | "window"
             | "strict"
     ));
     let pause = args[3].parse::<u64>().unwrap();
@@ -268,7 +301,7 @@ fn main() -> io::Result<()> {
     let mut pipe = None;
     let mut engine = None;
     let mut remote = None;
-    if matches!(arm, "shared" | "adaptive" | "overlap" | "strict") {
+    if matches!(arm, "shared" | "adaptive" | "overlap" | "window" | "strict") {
         remote = Some(Remote::start(&dir, arm)?);
     } else if arm == "pipe" {
         pipe = Some(Pipe::start(&dir, &queries)?);
@@ -296,7 +329,10 @@ fn main() -> io::Result<()> {
             pipe.as_mut().unwrap().search(i, &mut out)?
         };
         assert_eq!(n, answers[i][0].0);
-        assert!(out == answers[i][0].1, "initial {tree} {i}");
+        assert!(
+            result(&remote, &out) == answers[i][0].1,
+            "initial {tree} {i}"
+        );
     }
     #[cfg(feature = "phases")]
     assert!(pipe.is_none());
@@ -411,8 +447,11 @@ fn main() -> io::Result<()> {
         }
         let watch = watch.map(|v| v.to_string()).unwrap_or_default();
         let expected = &answers[q][mask];
-        assert!(count == expected.0 && out == expected.1, "mismatch {row}");
-        let reply_bytes = out.len();
+        assert!(
+            count == expected.0 && result(&remote, &out) == expected.1,
+            "mismatch {row}"
+        );
+        let reply_bytes = result(&remote, &out).len();
         let traffic = remote.as_ref().map(|client| client.traffic);
         if round == limit - 1 {
             for src in &sources {
@@ -428,7 +467,7 @@ fn main() -> io::Result<()> {
                     } else {
                         pipe.as_mut().unwrap().search(i, &mut out)?
                     };
-                    assert!(n == expected[0].0 && out == expected[0].1);
+                    assert!(n == expected[0].0 && result(&remote, &out) == expected[0].1);
                 }
             }
             state = 0;

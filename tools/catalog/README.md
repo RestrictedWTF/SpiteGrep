@@ -95,3 +95,20 @@ ipc::request("my-catalog", "stop", std::io::sink())?;
 ```
 
 Overlap allows a bounded 600 µs wait for the next request. Use Channel::burst for immediate parking after a reply or Channel::parked for simple event waits. Retain one Lines per pattern for efficient incremental delivery. Initial requests, out-of-date clients and generation changes get full records. The server automatically tracks up to 64 patterns, clearing that working set on the next distinct pattern. Each client keeps its own copy. Request `resync` on the connected channel to reread the tree. Close the channel before sending the standalone stop command. See the [protocol](../../docs/tools/catalog/src/live.md#shared-memory-host).
+
+When large replies change length near the front, the Rust client can use `stage_window` with the same host. This returns a complete, independently owned contiguous answer. Keep the object as long as the bytes are needed. Recycling gives the allocation back to the next request.
+
+```rust
+let mut client = ipc::Channel::overlap("my-catalog")?;
+let mut lines = ipc::Lines::default();
+let mut spare = Vec::with_capacity(512 * 1024 + 1024);
+for _ in 0..2 {
+    let pending = client.stage_window("TODO|FIXME", &mut lines, spare)?;
+    let count = pending.matches();
+    let answer = pending.finish();
+    println!("{count} matches in {} bytes", answer.bytes().len());
+    spare = answer.recycle();
+}
+```
+
+The [window API](../../docs/crates/ipc/src/lines.md#owned-replies-with-a-movable-start) can keep a shifted suffix in place. Use stage_copy when the result must start at the beginning of a Vec.

@@ -33,3 +33,9 @@ Require an exact byte comparison immediately after each save. A retry can help d
 ## Finding changed lines
 
 Use the [common prefix scanner](../crates/scan/src/prefix.md) to find an exact mismatch before expanding to shared line boundaries. A small edit can otherwise cause a full page of unrelated matches to be searched again. Keep both input slices in bounds and stop looking for a short patch after eight unsuccessful newline candidates. Cover the remainder on the sixteenth probe to bound work on fragmented edits. Preserve full byte validation and merged spans even when the lengths differ. The [measurements](../research/b32/lines/README.md) separate patch construction from full service replies and include a whole-file rewrite where the old comparison was cheaper.
+
+## Choosing where a private answer begins
+
+A line can grow near the front while the rest of the results keep their byte order. Starting a new answer at a fixed address forces the client to rewrite every displaced page even if it already copied those pages while waiting for the server. The optional [window API](../crates/ipc/src/lines.md#owned-replies-with-a-movable-start) adds a bounded prefix to the client's scratch buffer. With the response in hand, score the original and suffix-preserving offsets by usable bytes, then assemble the complete answer at the better offset. This decision uses the reply, without advance knowledge of the edit or changes to the server protocol.
+
+The tradeoff is an extra walk through the relevant page entries for small length changes and up to 1 KiB of explicit padding writes. The returned object exposes a slice and can surrender its allocation for reuse. The existing fixed-start Vec API remains available. Both return fully independent data. See [measurements](../research/b32/window/README.md).

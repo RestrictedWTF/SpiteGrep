@@ -913,3 +913,18 @@ python tools/lab/b32wake.py target/b32/preparation preparation.html
 ```
 
 To replay the analysis without any Windows binaries use `python tools/lab/b32prepare.py docs/research/b32/prepare`. See [timings and caveats](../../research/b32/prepare/README.md).
+
+## B32 owned results
+
+Use the [B32 trees](#b32) and v3 release flags. Keep the release examples directory beside the catalog executable. In PowerShell set RELEASE to the absolute release directory and use a new path per capture.
+
+```powershell
+cargo build --offline --locked --release --manifest-path tools/catalog/Cargo.toml --bins --example edits --target-dir target/catalog
+$RELEASE = (Resolve-Path target/catalog/release).Path
+python tools/lab/b32window.py target/b32/regular $RELEASE warm
+python tools/lab/b32window.py target/b32/parked $RELEASE idle
+```
+
+For offline results use `python tools/lab/b32window.py docs/research/b32/window/regular`. Substitute pilot or trace to check the earlier prototype captures. Generate [the overview](b32view.md) from the B32 directory and [the timelines](b32wake.md) from the trace directory.
+
+For the archived prototypes apply the notification and preparation patches from [the preparation experiment](#b32-preparing-a-read) and [driver.diff](../../research/b32/window/driver.diff) in a separate scratch copy. Use only disposable local C drive fixtures. Both variants run as overlap. Set SPITE_WINDOW to 1 for the movable start and leave it absent for the fixed start. Keep SPITE_TOUCH and SPITE_PRIME absent. The warm pilot runs the same order as [the new driver](../../../tools/lab/b32window.py) with SPITE_SIGNAL absent and no instrumentation. The traces use a phases build, SPITE_SIGNAL set to 1 and SPITE_CATALOG_TIMELINE set to a fresh absolute host CSV path per process. Run `edits.exe TREE overlap 250 36` and capture standard output as the matching client CSV. Run Blood, full CPython and the smaller subset in that order. Alternate first position starting with the movable start.

@@ -1,0 +1,29 @@
+--- a/tools/catalog/examples/edits.rs
++++ b/tools/catalog/examples/edits.rs
+@@ -81,5 +81,5 @@
+             lines: Default::default(),
+             traffic: [0; 3],
+-            window: mode == "window",
++            window: env::var_os("SPITE_WINDOW").is_some(),
+             owned: None,
+             #[cfg(feature = "phases")]
+@@ -89,5 +89,5 @@
+         BufReader::new(remote.child.stdout.take().unwrap()).read_line(&mut buf)?;
+         assert_eq!(buf, "ready\n");
+-        remote.channel = Some(if matches!(mode, "overlap" | "window" | "strict") {
++        remote.channel = Some(if matches!(mode, "overlap" | "strict") {
+             ipc::Channel::overlap(&remote.name)?
+         } else if mode == "adaptive" {
+@@ -243,5 +243,4 @@
+             | "adaptive"
+             | "overlap"
+-            | "window"
+             | "strict"
+     ));
+@@ -302,5 +301,5 @@
+     let mut engine = None;
+     let mut remote = None;
+-    if matches!(arm, "shared" | "adaptive" | "overlap" | "window" | "strict") {
++    if matches!(arm, "shared" | "adaptive" | "overlap" | "strict") {
+         remote = Some(Remote::start(&dir, arm)?);
+     } else if arm == "pipe" {

@@ -57,14 +57,14 @@ a{color:var(--pass)}strong{color:white}tr:hover{background:#1a242e}
 const data=PAYLOAD;
 const el=id=>document.getElementById(id);
 const trees={python:"CPython · 725",cpython:"CPython · 3,196",blood:"Blood · 6,228"};
-const modes={retained:"Tracked · shared handles",direct:"Uncached · reopen files",tracked:"Tracked · reopen files",strict:"Independent · reopen files",overlap:"Independent overlap",adaptive:"Independent adaptive wait",shared:"Independent shared memory",pipe:"Independent pipe",stream:"Tracked · streaming stores"};
-const setNames={linesafter:"SIMD line spans · warm",linesbefore:"4 KiB control · warm",pollafter:"Direct poll · warm",idleafter:"Direct poll · 250 ms idle",pollbefore:"Direct poll control",after:"Event probe · warm",before:"Event probe control",policy:"Open policy · warm",pages:"Original · warm",matrix:"Coarse pages · warm",idleservice:"Original · 250 ms idle",delta:"Warm · delta",idle:"Delta · 250 ms idle",reuse:"Earlier build",control:"Control",confirm:"Confirmation",idletiming:"250 ms · instrumented"};
+const modes={window:"Independent · movable start",retained:"Tracked · shared handles",direct:"Uncached · reopen files",tracked:"Tracked · reopen files",strict:"Independent · reopen files",overlap:"Independent overlap",adaptive:"Independent adaptive wait",shared:"Independent shared memory",pipe:"Independent pipe",stream:"Tracked · streaming stores"};
+const setNames={windowwarm:"Owned copy · warm",windowidle:"Owned copy · 250 ms idle",linesafter:"SIMD line spans · warm",linesbefore:"4 KiB control · warm",pollafter:"Direct poll · warm",idleafter:"Direct poll · 250 ms idle",pollbefore:"Direct poll control",after:"Event probe · warm",before:"Event probe control",policy:"Open policy · warm",pages:"Original · warm",matrix:"Coarse pages · warm",idleservice:"Original · 250 ms idle",delta:"Warm · delta",idle:"Delta · 250 ms idle",reuse:"Earlier build",control:"Control",confirm:"Confirmation",idletiming:"250 ms · instrumented"};
 const runs=[...new Set(data.edits.map(r=>r.trial+"/"+r.arm))].sort((a,b)=>Object.keys(setNames).indexOf(a.split("/")[0])-Object.keys(setNames).indexOf(b.split("/")[0]));
 for(const id of runs){
  const [series,arm]=id.split("/");
  el("run").add(new Option((setNames[series]||series)+" / "+modes[arm],id));
 }
-el("run").value=runs.includes("linesafter/overlap")?"linesafter/overlap":runs.includes("pollafter/overlap")?"pollafter/overlap":runs.includes("pages/overlap")?"pages/overlap":runs[0];
+el("run").value=runs.includes("windowwarm/window")?"windowwarm/window":runs.includes("linesafter/overlap")?"linesafter/overlap":runs.includes("pollafter/overlap")?"pollafter/overlap":runs.includes("pages/overlap")?"pages/overlap":runs[0];
 function draw(){
  const run=el("run").value, field=el("metric").value;
  const rows=data.edits.filter(r=>r.trial+"/"+r.arm===run&&r.query===el("pattern").value);
@@ -83,7 +83,7 @@ function draw(){
   for(const value of [r.misses,r.n])line.insertCell().textContent=Number(value).toLocaleString("en-US");
  }
  const arm=rows[0].arm;
- el("notes").textContent=(arm==="shared"||arm==="adaptive"||arm==="overlap"||arm==="strict")?"Independent host with a shared mailbox. Includes delivery of changes and a fresh full client copy. Overlap and adaptive wait can poll for 600 µs before parking.":arm==="pipe"?"Persistent independent process with retained handles and three registered patterns. Includes the request write and all pipe delivery.":arm==="direct"?"Embedded Rust. Fresh lookup for a precompiled pattern on every request.":"Embedded Rust. Three registered answers are incrementally updated. The caller receives a complete private copy.";
+ el("notes").textContent=arm==="window"?"Independent service with a fresh contiguous client copy. The start of the private answer can shift to preserve more pages. The same 600 µs polling budget applies.":(arm==="shared"||arm==="adaptive"||arm==="overlap"||arm==="strict")?"Independent host with a shared mailbox. Includes delivery of changes and a fresh full client copy. Overlap and adaptive wait can poll for 600 µs before parking.":arm==="pipe"?"Persistent independent process with retained handles and three registered patterns. Includes the request write and all pipe delivery.":arm==="direct"?"Embedded Rust. Fresh lookup for a precompiled pattern on every request.":"Embedded Rust. Three registered answers are incrementally updated. The caller receives a complete private copy.";
 }
 for(const id of ["run","pattern","metric"])el(id).onchange=draw;
 draw();
@@ -129,6 +129,12 @@ def render(root):
         for entry in read(lines):
             entry["trial"] = "lines" + entry["trial"]
             payload["edits"].append(entry)
+    for family in ("regular", "parked"):
+        path = root / "window" / family / "edits.csv"
+        if path.is_file():
+            for entry in read(path):
+                entry["trial"] = "window" + entry["trial"]
+                payload["edits"].append(entry)
     return PAGE.replace("PAYLOAD", json.dumps(payload).replace("<", r"\u003c"))
 
 

@@ -78,3 +78,24 @@ The reply passes the existing validation before any result mutation. A byte-chan
 Use `ipc::Lines::adaptive()` in place of `ipc::Lines::default()` to adjust the staging budget independently for each result set. `staging_limit()` returns the ceiling for the next request. Start at 512 KiB. If more than 8 KiB of staged data was discarded, cap the next attempt at retained bytes plus 8 KiB. If an entire budget was staged and retained, grow by 8 KiB up to the initial limit. Interrupted clean staging leaves the limit alone. `finish` performs this accounting before returning ownership. Dropping a pending copy does not train the policy.
 
 The budget controls speculation only. Completion always produces the full result, even if no bytes were staged. The ordinary and contiguous constructors keep their fixed ceiling.
+
+## Owned replies with a movable start
+
+```rust
+let mut channel = ipc::Channel::overlap(name)?;
+let mut lines = ipc::Lines::default();
+let mut spare = Vec::with_capacity(512 * 1024 + 1024);
+for _ in 0..rounds {
+    let pending = channel.stage_window(pattern, &mut lines, spare)?;
+    let matches = pending.matches();
+    let reply = pending.finish();
+    consume(matches, reply.bytes());
+    spare = reply.recycle();
+}
+```
+
+The returned CompletedWindow owns its vector. Its bytes method borrows a single contiguous slice of that vector. It remains valid after dropping the query state and closing the service. To retain a result, retain the object and use another scratch buffer. Recycling consumes the result, clears the length and returns the original allocation. Use stage_copy when a vector starting at zero is required.
+
+For an old answer of at least 32 KiB and at least 1 KiB of capacity, staging can reserve 1,024 initialized bytes at the front. The staging budget applies to answer bytes only. If the new answer length changes by up to 1,024 bytes, score two possible offsets, one preserving the prefix and one preserving the suffix. A page contributes at most the bytes actually staged this request. Both positions are relative to the same allocation. The suffix start must fit in the initialized length. Keep the original start on a tie or when the shift is too large.
+
+At completion, recheck the current key bound and exact byte position for each surviving page. Replaced bytes lose their staged position. The output fills every remaining gap directly from the post-update page state. The same assembly loop also handles the fixed start, zero available staging, interrupted copies, partial pages and resets. The individual retained and staged counters exclude leading padding. See [timings](../../../research/b32/window/README.md).

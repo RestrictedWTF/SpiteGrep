@@ -156,3 +156,5 @@ The [parked watcher follow-up](wake/README.md) compares the direct poll service 
 The [changed-line follow-up](lines/README.md) uses SIMD to locate differences before selecting line ranges. In the warm release comparison it cleared eight of nine cases. Blood resize missed the target. The report also separates instrumented read notification experiments from the release implementation.
 
 The [cached read experiment](prepare/README.md) compared four preparations with the earlier read signal. Querying metadata early reduced median post-close file work, while the save-through-reply p99 rose from 453.6 to 513.7 µs. These switches remain research-only.
+
+The [movable private copy](window/README.md#regular-release) passed 9/9 warm workloads in the pilot and the regular release. With the release build, 23/27 groups passed when further split by pattern. The instrumented post-idle comparison with experimental read signals passed 0/9 for both copy policies.

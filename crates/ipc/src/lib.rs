@@ -1,5 +1,5 @@
 mod lines;
-pub use lines::{CompletedCopy, Lines, PendingCopy};
+pub use lines::{CompletedCopy, CompletedWindow, Lines, PendingCopy, PendingWindow};
 mod edit;
 pub use edit::{Edit, edit_lines, parse_edits};
 mod event;

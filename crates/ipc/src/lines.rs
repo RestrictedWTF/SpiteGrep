@@ -263,17 +263,22 @@ impl PendingCopy<'_> {
         self.lines.matches()
     }
     pub fn finish(self) -> CompletedCopy {
+        self.finish_at(0, 0)
+    }
+    fn finish_at(self, start: usize, padding: usize) -> CompletedCopy {
         let mut bytes = self.output;
-        let staged = bytes.len();
+        let available = bytes.len();
+        let staged = available - padding;
         let mut retained = 0;
-        let mut at = 0;
-        bytes.truncate(self.lines.len);
-        bytes.reserve(self.lines.len - bytes.len());
+        let mut at = start;
+        let target = self.lines.len + start;
+        bytes.truncate(target);
+        bytes.reserve(target - bytes.len());
         for (&key, page) in &self.lines.pages {
             let data = &page.data[page.head..];
             let end = at + data.len();
             if self.through.is_some_and(|last| key <= last) && page.staged_at == Some(at) {
-                let kept = staged.saturating_sub(at).min(data.len());
+                let kept = available.saturating_sub(at).min(data.len());
                 retained += kept;
                 if kept < data.len() {
                     super::append_chunk::<2048>(&data[kept..], &mut bytes);
@@ -286,7 +291,7 @@ impl PendingCopy<'_> {
             }
             at = end;
         }
-        debug_assert_eq!(bytes.len(), self.lines.len);
+        debug_assert_eq!(bytes.len(), target);
         self.lines.observe(staged, retained);
         CompletedCopy {
             bytes,
@@ -301,7 +306,7 @@ impl Lines {
         if self.len < 4096 {
             return None;
         }
-        let limit = out.capacity().min(self.staging_limit());
+        let limit = out.capacity().min(self.staging_limit() + out.len());
         let mut through = None;
         for (&key, page) in &mut self.pages {
             let n = (limit - out.len()).min(page.data.len() - page.head);
@@ -321,7 +326,104 @@ impl Lines {
     }
 }
 
+pub struct PendingWindow<'a> {
+    copy: PendingCopy<'a>,
+    padding: usize,
+    original: usize,
+}
+
+pub struct CompletedWindow {
+    storage: Vec<u8>,
+    start: usize,
+    pub staged: usize,
+    pub retained: usize,
+}
+
+impl CompletedWindow {
+    pub fn bytes(&self) -> &[u8] {
+        &self.storage[self.start..]
+    }
+    pub fn recycle(mut self) -> Vec<u8> {
+        self.storage.clear();
+        self.storage
+    }
+}
+
+impl PendingWindow<'_> {
+    pub fn matches(&self) -> u64 {
+        self.copy.matches()
+    }
+    fn origin(&self) -> usize {
+        let old = self.padding;
+        let new = self.copy.lines.len;
+        if old == 0 || new == self.original || new.abs_diff(self.original) > old {
+            return old;
+        }
+        let alt = old + self.original - new;
+        let available = self.copy.output.len();
+        if available <= old || alt > available {
+            return old;
+        }
+        let mut at = 0;
+        let mut fixed = 0;
+        let mut shifted = 0;
+        for (&key, page) in &self.copy.lines.pages {
+            if self.copy.through.is_none_or(|last| key > last) || at >= available {
+                break;
+            }
+            let n = page.data.len() - page.head;
+            if let Some(pos) = page.staged_at {
+                let keep = available.saturating_sub(pos).min(n);
+                if pos == at + old {
+                    fixed += keep;
+                } else if pos == at + alt {
+                    shifted += keep;
+                }
+            }
+            at += n;
+        }
+        if shifted > fixed { alt } else { old }
+    }
+    pub fn finish(self) -> CompletedWindow {
+        let start = self.origin();
+        let copy = self.copy.finish_at(start, self.padding);
+        CompletedWindow {
+            storage: copy.bytes,
+            start,
+            staged: copy.staged,
+            retained: copy.retained,
+        }
+    }
+}
+
 impl Channel {
+    pub fn stage_window<'a>(
+        &mut self,
+        pattern: &str,
+        lines: &'a mut Lines,
+        mut output: Vec<u8>,
+    ) -> io::Result<PendingWindow<'a>> {
+        let mut padding = 0;
+        let original = lines.len;
+        let mut through = None;
+        output.clear();
+        self.update(pattern, lines, |lines, waiting| {
+            if original >= 32768 && output.capacity() >= 1024 {
+                padding = 1024;
+                output.resize(padding, 0);
+            }
+            through = lines.stage(&mut output, waiting);
+        })?;
+        Ok(PendingWindow {
+            copy: PendingCopy {
+                lines,
+                output,
+                through,
+            },
+            padding,
+            original,
+        })
+    }
     pub fn stage_copy<'a>(
         &mut self,
         pattern: &str,
@@ -526,6 +628,128 @@ mod tests {
                     "version {i}"
                 );
                 scratch = result.bytes;
+            }
+        }
+    }
+
+    #[test]
+    fn window_keeps_displaced_pages_without_borrowing() {
+        use std::cell::Cell;
+        for shift in [-1025isize, -1024, -76, 0, 76, 1024, 1025] {
+            for steps in [0, 1, 2, 3, 4, 15] {
+                let mut lines = Lines::default();
+                let (p, m) = update_packet(
+                    1,
+                    true,
+                    &[
+                        (1, vec![9; 2048]),
+                        (2048, vec![5; 10000]),
+                        (4096, vec![6; 32000]),
+                    ],
+                );
+                lines.apply(0, &p, m).unwrap();
+                let original = lines.len();
+                let mut output = Vec::with_capacity(70000);
+                output.resize(1024, 0xa5);
+                let left = Cell::new(steps);
+                let through = lines.stage(&mut output, &|| {
+                    let n = left.get();
+                    left.set(n - 1);
+                    n > 0
+                });
+                let next = 2048usize.checked_add_signed(shift).unwrap();
+                let (p, m) = update_packet(2, false, &[(1, vec![4; next])]);
+                lines.apply(1, &p, m).unwrap();
+                let answer = PendingWindow {
+                    copy: PendingCopy {
+                        lines: &mut lines,
+                        output,
+                        through,
+                    },
+                    padding: 1024,
+                    original,
+                }
+                .finish();
+                assert!(answer.retained <= answer.staged);
+                if steps == 15 {
+                    let eligible = shift.unsigned_abs() <= 1024;
+                    assert_eq!(answer.retained, if eligible { 42000 } else { 0 });
+                    assert_eq!(
+                        answer.start,
+                        if eligible {
+                            1024usize.checked_add_signed(-shift).unwrap()
+                        } else {
+                            1024
+                        }
+                    );
+                }
+                drop(lines);
+                assert_eq!(
+                    answer.bytes(),
+                    [vec![4; next], vec![5; 10000], vec![6; 32000]].concat()
+                );
+                assert!(answer.recycle().is_empty());
+            }
+        }
+    }
+
+    #[test]
+    fn window_matches_a_fresh_copy_after_several_changes() {
+        use std::cell::Cell;
+        for mut lines in [Lines::default(), Lines::contiguous(), Lines::adaptive()] {
+            let mut expected = BTreeMap::new();
+            let mut scratch = Vec::with_capacity(1024);
+            for i in 1u64..=512 {
+                let reset = i % 41 == 1;
+                if reset {
+                    expected.clear();
+                }
+                let slot = (i * 31) % 47;
+                let len = [0, 913, 1024, 0, 56500, 619, 127, 20000, 99, 1023, 0][i as usize % 11];
+                let records = [
+                    (slot * 1024, vec![i as u8; len]),
+                    (slot * 1024 + 1, vec![i as u8; (i % 1025) as usize]),
+                    (65000, vec![67; 65000]),
+                ];
+                for (k, v) in &records {
+                    if v.is_empty() {
+                        expected.remove(k);
+                    } else {
+                        expected.insert(*k, v.clone());
+                    }
+                }
+                if i % 17 == 0 {
+                    scratch = Vec::with_capacity(1024 + 8192);
+                }
+                let original = lines.len();
+                scratch.resize(1024, 0xff);
+                let remaining = Cell::new((i * 23) % 133);
+                let through = lines.stage(&mut scratch, &|| {
+                    let n = remaining.get();
+                    remaining.set(n.saturating_sub(1));
+                    n > 0
+                });
+                let (p, m) = update_packet(i, reset, &records);
+                lines.apply(i - 1, &p, m).unwrap();
+                let answer = PendingWindow {
+                    copy: PendingCopy {
+                        lines: &mut lines,
+                        output: scratch,
+                        through,
+                    },
+                    padding: 1024,
+                    original,
+                }
+                .finish();
+                assert!(answer.retained <= answer.staged && answer.staged <= 512 * 1024);
+                if reset {
+                    assert_eq!(answer.retained, 0);
+                }
+                assert!(
+                    answer.bytes().iter().eq(expected.values().flatten()),
+                    "version {i}"
+                );
+                scratch = answer.recycle();
             }
         }
     }

@@ -95,6 +95,7 @@ def edits(root):
             "shared",
             "adaptive",
             "overlap",
+            "window",
             "strict",
             "stream",
         )
@@ -114,11 +115,11 @@ def edits(root):
             assert int(row["input"]) == int(b["input_bytes"])
             assert int(row["hits"]) == int(b["matches"])
             assert (int(row["idle_ns"]) >= 249000000) == idle
-            if arm in ("pipe", "shared", "adaptive", "overlap", "strict"):
+            if arm in ("pipe", "shared", "adaptive", "overlap", "window", "strict"):
                 assert not row["watch_ns"] and int(row["full_ns"]) > 0
             else:
                 assert 0 < int(row["watch_ns"]) <= int(row["full_ns"])
-            if arm in ("shared", "adaptive", "overlap", "strict"):
+            if arm in ("shared", "adaptive", "overlap", "window", "strict"):
                 assert int(row["payload"]) >= 16
                 assert (
                     0 <= int(row["kept"]) <= min(int(row["bytes"]), int(row["staged"]))
@@ -142,10 +143,17 @@ def edits(root):
                 assert len(data) == len(group) // (1 if query == "all" else 3)
                 watch = [""] * 3
                 after = [""] * 3
-                if arm not in ("pipe", "shared", "adaptive", "overlap", "strict"):
+                if arm not in (
+                    "pipe",
+                    "shared",
+                    "adaptive",
+                    "overlap",
+                    "window",
+                    "strict",
+                ):
                     watch = timing(r["watch_ns"] for r in data)
                     after = timing(int(r["full_ns"]) - int(r["watch_ns"]) for r in data)
-                if arm in ("shared", "adaptive", "overlap", "strict"):
+                if arm in ("shared", "adaptive", "overlap", "window", "strict"):
                     traffic.append(
                         (
                             series,

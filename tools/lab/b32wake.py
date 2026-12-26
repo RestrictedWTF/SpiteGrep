@@ -45,7 +45,7 @@ canvas{width:100%;height:265px;display:block;cursor:crosshair}
 <p>Each tree and edit combination contains 72 measured saves per trial. At that size p99 is the maximum. The CPU samples are endpoints. Filtering by processor or collection timing does not establish causation. The first three columns of time exclude the save itself.</p>
 </main>
 <script>
-const data=__DATA__, ids=Object.keys(data), names={idlecontroltrace:'Direct poll',idleownertrace:'Two waiters',idledualtrace:'Two queues',idlelatetrace:'Deferred refill',idlelinetrace:'Line spans',idlesignaltrace:'Read signal',idlecombinedtrace:'Signal + line spans',idleplaintrace:'Prefetch only',idletouchtrace:'Buffer writes',idleprimetrace:'Metadata query',idleprimetouchtrace:'Metadata + writes'};
+const data=__DATA__, ids=Object.keys(data), names={idlefixedtrace:'Fixed start',idlewindowtrace:'Movable start',idlecontroltrace:'Direct poll',idleownertrace:'Two waiters',idledualtrace:'Two queues',idlelatetrace:'Deferred refill',idlelinetrace:'Line spans',idlesignaltrace:'Read signal',idlecombinedtrace:'Signal + line spans',idleplaintrace:'Prefetch only',idletouchtrace:'Buffer writes',idleprimetrace:'Metadata query',idleprimetouchtrace:'Metadata + writes'};
 const get=id=>document.getElementById(id), plot=document.querySelector('canvas');
 const labels=['Dispatch','Drain','File load','Other refresh','Update & emit','Delivery'],colors=['#b6a0ff','#ffbf78','#68c8ff','#74e3bd','#ef8fa4','#b6c3d4'];
 get('legend').innerHTML=labels.map((s,i)=>'<span><i style="background:'+colors[i]+'"></i>'+s+'</span>').join('');
@@ -123,6 +123,9 @@ def build(root):
         from b32prepare import TRIALS
 
         folders = {f"idle{x}trace": root / f"idle{x}trace" for x in TRIALS}
+    windows = (root / "idlewindowtrace").exists()
+    if windows:
+        folders = {key: root / key for key in ("idlefixedtrace", "idlewindowtrace")}
     for key, folder in folders.items():
         records = []
         for tree in TREES:
@@ -164,6 +167,11 @@ def build(root):
         page = page.replace(
             "Each row is a separate instrumented experiment.",
             "All four trials use the experimental read signal and check the complete saved file after close. Preparation can overlap the save and dispatch.",
+        )
+    if windows:
+        page = page.replace(
+            "Each row is a separate instrumented experiment.",
+            "Both settings use the experimental read signal with ordinary prefetching. The movable start permits a complete private answer to begin at a different offset.",
         )
     return page.replace("__DATA__", json.dumps(data, separators=(",", ":")))
 
