@@ -26,8 +26,12 @@ FIELDS = (
 )
 
 
-def collect(dest, client, before, after, parked, arm):
-    assert arm in ("window", "signal", "stamp")
+def collect(dest, common, before, after, parked, arm):
+    assert arm in ("window", "signal", "stamp", "client", "reverse")
+    labels = ARMS[::-1] if arm == "reverse" else ARMS
+    swap = arm in ("client", "reverse")
+    if swap:
+        arm = "prime"
     stamp = arm == "stamp"
     if stamp:
         assert before == after
@@ -36,10 +40,11 @@ def collect(dest, client, before, after, parked, arm):
     identities = []
     with TemporaryDirectory() as tmp:
         root = Path(tmp)
-        for label, host in zip(ARMS, (before, after), strict=True):
+        for label, variant in zip(ARMS, (before, after), strict=True):
+            host, program = (common, variant) if swap else (variant, common)
             folder = root / label
             (folder / "examples").mkdir(parents=True)
-            for src, rel in ((host, "catalog.exe"), (client, "examples/edits.exe")):
+            for src, rel in ((host, "catalog.exe"), (program, "examples/edits.exe")):
                 target = folder / rel
                 shutil.copyfile(src, target)
                 buf = target.read_bytes()
@@ -47,8 +52,8 @@ def collect(dest, client, before, after, parked, arm):
                 identities.append(
                     (label, rel, len(buf), hashlib.sha256(buf).hexdigest())
                 )
-        assert (identities[0][-1] == identities[2][-1]) == stamp
-        assert identities[1][-1] == identities[3][-1]
+        assert (identities[0][-1] == identities[2][-1]) == (stamp or swap)
+        assert (identities[1][-1] != identities[3][-1]) == swap
         write(dest / "programs.csv", "mode name bytes sha256", identities)
         if stamp:
             write(
@@ -58,7 +63,7 @@ def collect(dest, client, before, after, parked, arm):
             )
         for i, order in enumerate(itertools.permutations(TREES)):
             for j, tree in enumerate(order):
-                for label in ARMS[:: 1 - 2 * ((i + j) % 2)]:
+                for label in labels[:: 1 - 2 * ((i + j) % 2)]:
                     trial = dest / f"{'idle' if parked else 'warm'}{label}{i + 1}"
                     trial.mkdir(exist_ok=True)
                     env = os.environ.copy()
@@ -95,8 +100,9 @@ def report(root):
             {"mode": m, "variable": "SPITE_PREFIX", "value": v}
             for m, v in zip(ARMS, ("unset", "0"), strict=True)
         ]
-    assert (rows[0]["sha256"] == rows[2]["sha256"]) == stamp
-    assert rows[1]["sha256"] == rows[3]["sha256"]
+    swap = rows[1]["sha256"] != rows[3]["sha256"]
+    assert not (swap and stamp)
+    assert (rows[0]["sha256"] == rows[2]["sha256"]) == (stamp or swap)
     data = {k: [] for k in ARMS}
     dirs = {p.name for p in root.iterdir() if p.is_dir()}
     parked = "idlebefore1" in dirs
@@ -121,6 +127,8 @@ def report(root):
     out = []
     for mode, all_rows in data.items():
         assert len({r["arm"] for r in all_rows}) == 1
+        if swap:
+            assert all(r["arm"] == "prime" for r in all_rows)
         if stamp:
             assert all(r["arm"] == "signal" for r in all_rows)
         for tree in ("all", *TREES):

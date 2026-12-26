@@ -1,0 +1,5 @@
+mode,name,bytes,sha256
+before,catalog.exe,1969664,312e93e42e61ad0fcab93c22752f1422438b937ca4b79a92cc15a67ee131d72b
+before,examples/edits.exe,1987072,74ff1d57fd216b914decb0c305d9ea4e2fec3f6c08ce73c19934023dd02b004d
+after,catalog.exe,1969664,312e93e42e61ad0fcab93c22752f1422438b937ca4b79a92cc15a67ee131d72b
+after,examples/edits.exe,1988096,eb8d333d2afc877805881bef0ccf3f5c54c39ace0657d25bbf0f2d1c1334ca90

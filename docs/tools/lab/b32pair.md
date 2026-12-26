@@ -9,3 +9,9 @@ Choose window or signal for both sides. Alternate order by pass and tree. Warm c
 The [standard analyzer](b32.md) checks each path against the reference schedule. Require both hosts to agree on input dimensions, edit state, query, hit count, output bytes and wire payload length for every row. Native clients check all actual answer bytes. Recompute the three timing distributions by tree and pattern, including outliers. The paired result files contain no program binaries or user source.
 
 The [archive experiment](../../research/b32/reader/README.md#regular-release) uses stamp as a special selection. Use one patched host for both inputs. In this case require identical host hashes and record the two SPITE_PREFIX settings in settings.csv. Unset is the control. Zero performs a metadata query before ordinary prefetch when eligible. Both runs still use the signal driver. For this test the parked arm uses 120 rounds per seed and workload, with 240 total measured saves per workload in each mode.
+
+## Pairing clients instead
+
+The client selection reverses the roles of the paths. Supply the fixed host first and the two clients second and third. Require identical host hashes, different client hashes and the prime policy. Warm uses all six tree orders. Idle uses 36 measured rounds per seed and edit type. The separate [phase runner](b32frame.md) starts the opposite arm first for each tree on its one diagnostic pass.
+
+The reverse selection uses the same inputs as client. It reverses the two clients in each pair without changing the before and after labels.

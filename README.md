@@ -32,6 +32,8 @@ The [watcher now remembers recent file positions](docs/research/b32/rank/README.
 
 The [wake-only archive probe](docs/research/b32/gate/README.md) is available as an opt-in experiment. After 250 ms idle it reduced pooled post-close p99 from 120.8 to 113.7 µs. Both modes passed **9/9 at p95**, but the probe cleared **1/9 at p99** and the read signal control cleared **2/9**. Including the write, pooled p99 was 440.8 µs with the probe. Across two warm runs the control passed all nine at p99 and the probe passed seven.
 
+With [client request storage reuse](docs/research/b32/frame/README.md#rebuilt-release), the rebuilt prime configuration measured **81.6 µs pooled p99 warm** and **114.1 µs after 250 ms idle**. All nine warm workloads and two parked workloads cleared 100 µs at p99. Including the write, the parked p99 was 439.0 µs. Both the [shorter paired tests](docs/research/b32/frame/README.md#same-service-with-different-clients) and the longer run include full private copies.
+
 The [B31 experiment](docs/research/b31/README.md) returned full lines for 1,024 changing queries per tree at **55.1 µs p99 on CPython** and **70.6 µs p99 on Blood** in Rust. Most results were small. One quarter of patterns were misses. The larger 5,062-line CPython pair took 114.3 µs median and 280.9 µs p99. The B31 [optional catalog](tools/catalog/README.md) built an index in memory over a saved copy of the source. It paid 0.52–1.63 s for construction on these trees and cached no answers. The regular CLI and SDK operate independently. The B31 CLI recheck had slower p95 on five of seven workloads against the B28 control.
 
 ## In-process search

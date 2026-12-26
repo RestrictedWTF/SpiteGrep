@@ -4,6 +4,7 @@ use std::{collections::BTreeMap, io, sync::Arc};
 #[derive(Default)]
 pub struct Lines {
     owner: Option<Arc<()>>,
+    request: String,
     version: u64,
     total: u64,
     len: usize,
@@ -460,23 +461,24 @@ impl Channel {
         lines: &mut Lines,
         prepare: impl FnOnce(&mut Lines, &dyn Fn() -> bool),
     ) -> io::Result<u64> {
-        let owner = Arc::clone(&self.identity);
-        let base = if lines
+        use std::fmt::Write;
+        let current = lines
             .owner
             .as_ref()
-            .is_some_and(|id| Arc::ptr_eq(id, &owner))
-        {
-            lines.version
-        } else {
-            0
-        };
-        let response = self.exchange_with(
-            &format!("auto\tblocks-v1\t{base}\t{pattern}"),
-            true,
-            |waiting| prepare(lines, waiting),
-        )?;
+            .is_some_and(|id| Arc::ptr_eq(id, &self.identity));
+        let base = if current { lines.version } else { 0 };
+        let mut request = std::mem::take(&mut lines.request);
+        write!(request, "auto\tblocks-v1\t{base}\t{pattern}").unwrap();
+        let response = self.exchange_with(&request, true, |waiting| prepare(lines, waiting));
+        if request.capacity() <= 4096 {
+            request.clear();
+            lines.request = request;
+        }
+        let response = response?;
         lines.apply(base, response.slices[0], response.matches)?;
-        lines.owner = Some(owner);
+        if !current {
+            lines.owner = Some(Arc::clone(&self.identity));
+        }
         Ok(lines.total)
     }
 }
@@ -498,6 +500,57 @@ mod tests {
             matches += count;
         }
         (packet, matches)
+    }
+
+    #[test]
+    fn requests_reuse_storage_but_never_cross_connections() {
+        let name = format!("frames-{}", std::process::id());
+        let listener = crate::Listener::bind(&name).unwrap();
+        let worker = std::thread::spawn(move || {
+            let mut frames = Vec::new();
+            listener
+                .run(|request, out| {
+                    let version = if frames.is_empty() {
+                        u64::MAX
+                    } else {
+                        frames.len() as u64
+                    };
+                    frames.push(request.to_string());
+                    let (data, matches) = update_packet(version, true, &[(1, b"hit\n".to_vec())]);
+                    out(&data, None)?;
+                    Ok(matches)
+                })
+                .unwrap();
+            frames
+        });
+        let mut lines = Lines::default();
+        let mut client = Channel::overlap(&name).unwrap();
+        assert_eq!(client.update_lines("a", &mut lines).unwrap(), 1);
+        assert!(client.update_lines("invalid\n", &mut lines).is_err());
+        assert!(lines.request.is_empty());
+        assert_eq!(client.update_lines("longer", &mut lines).unwrap(), 1);
+        let buffer = lines.request.as_ptr();
+        assert_eq!(client.update_lines("b", &mut lines).unwrap(), 1);
+        assert_eq!(buffer, lines.request.as_ptr());
+        drop(client);
+        let mut client = Channel::overlap(&name).unwrap();
+        let long = "q".repeat(8192);
+        assert_eq!(client.update_lines(&long, &mut lines).unwrap(), 1);
+        assert_eq!(lines.request.capacity(), 0);
+        assert_eq!(client.update_lines("c", &mut lines).unwrap(), 1);
+        drop(client);
+        crate::request(&name, "stop", io::sink()).unwrap();
+        let frames = worker.join().unwrap();
+        assert_eq!(
+            frames,
+            [
+                "auto\tblocks-v1\t0\ta",
+                "auto\tblocks-v1\t18446744073709551615\tlonger",
+                "auto\tblocks-v1\t1\tb",
+                &format!("auto\tblocks-v1\t0\t{long}"),
+                "auto\tblocks-v1\t3\tc",
+            ]
+        );
     }
 
     #[test]

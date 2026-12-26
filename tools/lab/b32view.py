@@ -59,17 +59,18 @@ a{color:var(--pass)}strong{color:white}tr:hover{background:#1a242e}
 const data=PAYLOAD;
 const el=id=>document.getElementById(id);
 const trees={python:"CPython · 725",cpython:"CPython · 3,196",blood:"Blood · 6,228"};
-const modes={prime:"Wake only",baseline:"Control",rank:"Cached positions",stamp:"Metadata query",signal:"Independent · read signals",window:"Independent · movable start",retained:"Tracked · shared handles",direct:"Uncached · reopen files",tracked:"Tracked · reopen files",strict:"Independent · reopen files",overlap:"Independent overlap",adaptive:"Independent adaptive wait",shared:"Independent shared memory",pipe:"Independent pipe",stream:"Tracked · streaming stores"};
-const setNames={dualgateidle:"Parked probe · 250 ms idle",dualgatewarm:"Parked probe · warm",dualgatereverse:"Parked probe · warm reverse",dualrankidle:"File positions · 250 ms idle",dualrankwarm:"File positions · warm",dualstampidle:"Archive experiment · 250 ms idle",dualstampwarm:"Archive experiment · warm",dualidle:"Both clocks · 250 ms idle",dualwarm:"Both clocks · warm",notifyidle:"Read signals · 250 ms idle",notifywarm:"Read signals · warm",earlywarm:"Earlier registration · warm",windowwarm:"Owned copy · warm",windowidle:"Owned copy · 250 ms idle",linesafter:"SIMD line spans · warm",linesbefore:"4 KiB control · warm",pollafter:"Direct poll · warm",idleafter:"Direct poll · 250 ms idle",pollbefore:"Direct poll control",after:"Event probe · warm",before:"Event probe control",policy:"Open policy · warm",pages:"Original · warm",matrix:"Coarse pages · warm",idleservice:"Original · 250 ms idle",delta:"Warm · delta",idle:"Delta · 250 ms idle",reuse:"Earlier build",control:"Control",confirm:"Confirmation",idletiming:"250 ms · instrumented"};
+const modes={frame:"Reused storage",prime:"Wake only",baseline:"Control",rank:"Cached positions",stamp:"Metadata query",signal:"Independent · read signals",window:"Independent · movable start",retained:"Tracked · shared handles",direct:"Uncached · reopen files",tracked:"Tracked · reopen files",strict:"Independent · reopen files",overlap:"Independent overlap",adaptive:"Independent adaptive wait",shared:"Independent shared memory",pipe:"Independent pipe",stream:"Tracked · streaming stores"};
+const setNames={verifyidle:"Request reuse release · 250 ms idle",verifywarm:"Request reuse release · warm",dualframeidle:"Request storage · 250 ms idle",dualframewarm:"Request storage · warm",dualframereverse:"Request storage · warm reverse",dualgateidle:"Parked probe · 250 ms idle",dualgatewarm:"Parked probe · warm",dualgatereverse:"Parked probe · warm reverse",dualrankidle:"File positions · 250 ms idle",dualrankwarm:"File positions · warm",dualstampidle:"Archive experiment · 250 ms idle",dualstampwarm:"Archive experiment · warm",dualidle:"Both clocks · 250 ms idle",dualwarm:"Both clocks · warm",notifyidle:"Read signals · 250 ms idle",notifywarm:"Read signals · warm",earlywarm:"Earlier registration · warm",windowwarm:"Owned copy · warm",windowidle:"Owned copy · 250 ms idle",linesafter:"SIMD line spans · warm",linesbefore:"4 KiB control · warm",pollafter:"Direct poll · warm",idleafter:"Direct poll · 250 ms idle",pollbefore:"Direct poll control",after:"Event probe · warm",before:"Event probe control",policy:"Open policy · warm",pages:"Original · warm",matrix:"Coarse pages · warm",idleservice:"Original · 250 ms idle",delta:"Warm · delta",idle:"Delta · 250 ms idle",reuse:"Earlier build",control:"Control",confirm:"Confirmation",idletiming:"250 ms · instrumented"};
 const runs=[...new Set(data.edits.map(r=>r.trial+"/"+r.arm))].sort((a,b)=>Object.keys(setNames).indexOf(a.split("/")[0])-Object.keys(setNames).indexOf(b.split("/")[0]));
 for(const id of runs){
  const [series,arm]=id.split("/");
  el("run").add(new Option((setNames[series]||series)+" / "+modes[arm],id));
 }
-el("run").value=runs.includes("dualgateidle/prime")?"dualgateidle/prime":runs.includes("dualrankidle/rank")?"dualrankidle/rank":runs.includes("dualidle/signal")?"dualidle/signal":runs.includes("notifyidle/signal")?"notifyidle/signal":runs.includes("windowwarm/window")?"windowwarm/window":runs.includes("linesafter/overlap")?"linesafter/overlap":runs.includes("pollafter/overlap")?"pollafter/overlap":runs.includes("pages/overlap")?"pages/overlap":runs[0];
+el("run").value=runs.includes("verifyidle/prime")?"verifyidle/prime":runs.includes("dualframeidle/frame")?"dualframeidle/frame":runs.includes("dualgateidle/prime")?"dualgateidle/prime":runs.includes("dualrankidle/rank")?"dualrankidle/rank":runs.includes("dualidle/signal")?"dualidle/signal":runs.includes("notifyidle/signal")?"notifyidle/signal":runs.includes("windowwarm/window")?"windowwarm/window":runs.includes("linesafter/overlap")?"linesafter/overlap":runs.includes("pollafter/overlap")?"pollafter/overlap":runs.includes("pages/overlap")?"pages/overlap":runs[0];
 function draw(){
  const run=el("run").value, field=el("metric").value;
- const hasClocks=run.startsWith("dual");
+ const hasPair=run.startsWith("dual");
+ const hasClocks=hasPair||run.startsWith("verify");
  const clock=el("clock");
  clock.disabled=!hasClocks;
  if(!hasClocks||!clock.value)clock.value="full";
@@ -82,10 +83,10 @@ function draw(){
  const peak=Math.max(120,...rows.map(r=>+r[field]));
  const pass=rows.filter(r=>+r[field]<100).length;
  el("result").textContent=pass+" of "+rows.length+" workloads below 100 µs · "+el("metric").selectedOptions[0].text;
- const paired=hasClocks?subset.filter(r=>r.arm!==rows[0].arm):[];
+ const paired=hasPair?subset.filter(r=>r.arm!==rows[0].arm):[];
  const other=r=>paired.find(s=>s.tree===r.tree&&s.case===r.case);
- el("against").hidden=el("change").hidden=!hasClocks;
- if(hasClocks){
+ el("against").hidden=el("change").hidden=!hasPair;
+ if(hasPair){
   const name=({window:"Directory only",signal:"Read signals"}[paired[0].arm]||modes[paired[0].arm]);
   el("against").textContent=name+", µs";
   const faster=rows.filter(r=>+r[field]<+other(r)[field]).length;
@@ -97,7 +98,7 @@ function draw(){
   const line=el("cells").insertRow();
   line.insertCell().textContent=trees[t]+" / "+r.case;
   const val=line.insertCell(); val.className=tone; val.textContent=v.toFixed(2);
-  if(hasClocks){
+  if(hasPair){
    const base=+other(r)[field],delta=v-base;
    line.insertCell().textContent=base.toFixed(2);
    const diff=line.insertCell();
@@ -110,7 +111,11 @@ function draw(){
   for(const value of [r.misses,r.n])line.insertCell().textContent=Number(value).toLocaleString("en-US");
  }
  const arm=rows[0].arm;
- if(run.startsWith("dualgate")){
+ if(run.startsWith("verify")){
+  el("notes").textContent="Rebuilt client with reusable request storage. One independent prime service and a complete private answer. "+(run.startsWith("verifyidle")?"240 measured saves per workload with a 250 ms pause before each.":"Six passes with 1,440 measured saves per workload.")+" No paired comparison in this run.";
+ }else if(run.startsWith("dualframe")){
+  el("notes").textContent="The same prime host served both clients. One reuses request storage and skips repeated ownership updates. "+(run.startsWith("dualframeidle")?"72 samples per workload. Each p99 is the maximum.":"Six passes per tree. The reverse campaign flips the order within each pair.");
+ }else if(run.startsWith("dualgate")){
   el("notes").textContent="Both modes use cached file positions, read signals and private copies. Wake only adds one archive metadata query when a parked listener receives an eligible file signal. Negative deltas mean the selected mode took less time.";
  }else if(run.startsWith("dualrank")){
   el("notes").textContent="Both services use read signals. Only the new host caches the live and archived positions of recent files. "+(run.startsWith("dualrankidle")?"This short trial has 72 samples per workload. Its p99 is the maximum.":"Six alternating passes per tree.");
@@ -180,6 +185,14 @@ def render(root):
                 entry["trial"] = prefix + entry["trial"]
                 payload["edits"].append(entry)
     for folder in ("warm", "idle"):
+        path = root / "frame/verify" / folder / "clocks.csv"
+        if path.is_file():
+            for entry in read(path):
+                assert entry["arm"] == "prime" and entry["trial"] == folder
+                entry["trial"] = "verify" + folder
+                payload["clocks"].append(entry)
+                if entry["clock"] == "full":
+                    payload["edits"].append(entry)
         path = root / "clocks" / folder / "clocks.csv"
         if path.is_file():
             for entry in read(path):
@@ -205,6 +218,19 @@ def render(root):
                 if entry["clock"] == "full":
                     payload["edits"].append(entry)
     for folder in ("warm", "idle", "reverse"):
+        path = root / "frame" / folder / "clocks.csv"
+        if path.is_file():
+            prefix = "idle" if folder == "idle" else "warm"
+            for entry in read(path):
+                assert entry["arm"] == "prime"
+                assert entry["trial"] in (prefix + "before", prefix + "after")
+                entry["arm"] = (
+                    "frame" if entry["trial"].endswith("after") else "baseline"
+                )
+                entry["trial"] = "dualframe" + folder
+                payload["clocks"].append(entry)
+                if entry["clock"] == "full":
+                    payload["edits"].append(entry)
         path = root / "gate" / folder / "clocks.csv"
         if path.is_file():
             for entry in read(path):

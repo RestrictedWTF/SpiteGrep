@@ -1074,3 +1074,35 @@ python tools/lab/b32duet.py target/b32/replica/idle target/b32/duetbin/release 2
 ```
 
 Regenerate the [race summaries](b32duet.md) independently with `python tools/lab/b32duet.py docs/research/b32/handoff/replica/warm` and the same command ending in `replica/idle`. Use `./tools/lab/b32cpu.ps1 -Destination target/b32/background.csv` after the timing runs for a separate [processor counter sample](b32cpu.md).
+
+## B32 requests before submission
+
+For the fixed-host comparison, build add3541 and the request storage change separately in regular and phases release configurations. Use the x86-64-v3 settings from the previous sections. Let OLD and NEW be the two regular release directories. Let OLDTRACE and NEWTRACE be the matching phases release directories. The host always comes from add3541 in this comparison.
+
+```powershell
+python tools/lab/b32pair.py target/b32/frame/warm warm client "$OLD/catalog.exe" "$OLD/examples/edits.exe" "$NEW/examples/edits.exe"
+python tools/lab/b32pair.py target/b32/frame/idle idle client "$OLD/catalog.exe" "$OLD/examples/edits.exe" "$NEW/examples/edits.exe"
+python tools/lab/b32frame.py target/b32/frame/warmstages warm "$OLDTRACE/catalog.exe" "$OLDTRACE/examples/edits.exe" "$NEWTRACE/examples/edits.exe"
+python tools/lab/b32frame.py target/b32/frame/idlestages idle "$OLDTRACE/catalog.exe" "$OLDTRACE/examples/edits.exe" "$NEWTRACE/examples/edits.exe"
+python tools/lab/b32pair.py target/b32/frame/reverse warm reverse "$OLD/catalog.exe" "$OLD/examples/edits.exe" "$NEW/examples/edits.exe"
+```
+
+To measure the current build by itself, rebuild the host and client together with the phases feature off. Choose a fresh output directory.
+
+```powershell
+cargo build --offline --locked --release --manifest-path tools/catalog/Cargo.toml --bins --examples --target-dir target/catalog
+python tools/lab/b32frame.py target/b32/frameverify verify target/catalog/release
+```
+
+Regenerate the [archived results](../../research/b32/frame/README.md) from raw rows without any live searches.
+
+```powershell
+foreach ($trial in 'warm','idle','reverse') {
+    python tools/lab/b32pair.py "docs/research/b32/frame/$trial"
+    if ($LASTEXITCODE) { throw $trial }
+}
+foreach ($trial in 'warmstages','idlestages','verify') {
+    python tools/lab/b32frame.py "docs/research/b32/frame/$trial"
+    if ($LASTEXITCODE) { throw $trial }
+}
+```

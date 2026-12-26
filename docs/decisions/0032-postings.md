@@ -63,3 +63,7 @@ The cost can overlap the write or extend beyond it. Report both client clocks an
 ## Distinguishing listener delay from preparation
 
 Retain the existing disconnect timeout. In [the timed IPC study](../research/b32/handoff/README.md), every liveness check completed before the write returned. Keep request and receipt timestamps thread-local behind the timing feature with no shared format changes. Continue with a single host. Two independently maintained overlays cost more even when only the first reply is timed. Processor-level associations warrant a concurrent trace and no scheduler overrides.
+
+## Reusing client request storage
+
+Keep a bounded allocation with the incremental line state and reuse connection ownership on successful same-channel updates. The ordinary wire format, live refresh and result copy remain unchanged. The [fixed-host trials](../research/b32/frame/README.md) show a shorter pre-submission interval across all three trees. The observed end-to-end p99 moved in both directions, so this change is justified by avoiding repeated work in the client. It cannot establish the service deadline.

@@ -99,3 +99,11 @@ The returned CompletedWindow owns its vector. Its bytes method borrows a single 
 For an old answer of at least 32 KiB and at least 1 KiB of capacity, staging can reserve 1,024 initialized bytes at the front. The staging budget applies to answer bytes only. If the new answer length changes by up to 1,024 bytes, score two possible offsets, one preserving the prefix and one preserving the suffix. A page contributes at most the bytes actually staged this request. Both positions are relative to the same allocation. The suffix start must fit in the initialized length. Keep the original start on a tie or when the shift is too large.
 
 At completion, recheck the current key bound and exact byte position for each surviving page. Replaced bytes lose their staged position. The output fills every remaining gap directly from the post-update page state. The same assembly loop also handles the fixed start, zero available staging, interrupted copies, partial pages and resets. The individual retained and staged counters exclude leading padding. See [timings](../../../research/b32/window/README.md).
+
+## Request storage
+
+Each Lines value can reuse the allocation for one blocks-v1 request. Rebuild the message from the current pattern and version every time. Clear the string after the exchange even on error. Discard allocations above 4,096 bytes to keep long patterns from permanently increasing the retained storage. Clearing resets the length and does not erase previously used storage.
+
+When the connection already owns this state, avoid incrementing and decrementing its shared identity's reference count. On a new channel the version sent must be zero. Install a new identity only after the reply passes validation. The regression uses two connections, a maximum-width version, a rejected newline, reuse with a shorter pattern, an 8 KiB pipe request and a subsequent short request.
+
+The [paired experiment](../../../research/b32/frame/README.md) separates pre-submission timing from complete replies.
