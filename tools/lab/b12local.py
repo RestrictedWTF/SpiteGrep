@@ -11,14 +11,14 @@ from b12stats import pct, rows, write
 from host import affinity
 
 
-def sequences(root):
+def sequences(root, schedule_service=plan):
     schedules = defaultdict(list)
     for r in rows(root, "edits"):
         if r["arm"] == "B12":
             schedules[r["tree"], r["case"], int(r["seed"])].append(
                 (int(r["round"]), int(r["query"]), int(r["edit"]))
             )
-    for tree, case, arm, seed in plan():
+    for tree, case, arm, seed in schedule_service():
         if arm not in ("B12", "colocated"):
             continue
         series = schedules[tree, case, seed]
@@ -29,17 +29,17 @@ def sequences(root):
         yield tree, case, seed, 4 if arm == "B12" else 1, series
 
 
-def bench():
+def bench(root=ROOT, schedule_service=plan):
     b10.verify()
     exe = RELEASE / "examples/local.exe"
     write(
-        ROOT,
+        root,
         "local-program",
         "bytes sha256",
         [[exe.stat().st_size, digest(exe.read_bytes())]],
     )
     records = []
-    for tree, case, seed, n, seq in sequences(ROOT):
+    for tree, case, seed, n, seq in sequences(root, schedule_service):
         inp = "".join(f"{q} {b.bit_length() - 1}\n" for i, q, b in seq)
         with affinity(*([8] if n == 1 else [8, 10, 12, 14])):
             raw = subprocess.check_output(
@@ -50,17 +50,17 @@ def bench():
             records.append([tree, case, seed, n, *data, first, repeat])
     b10.verify()
     write(
-        ROOT,
+        root,
         "local",
         "tree case seed workers round query edit owned_ns repeat_ns",
         records,
     )
 
 
-def analyze(root):
+def analyze(root, schedule_service=plan):
     data = iter(rows(root, "local"))
     groups = defaultdict(list)
-    for tree, case, seed, n, seq in sequences(root):
+    for tree, case, seed, n, seq in sequences(root, schedule_service):
         for i, q, b in seq:
             r = next(data)
             if (tree, case, seed, n, i, q, b) != (

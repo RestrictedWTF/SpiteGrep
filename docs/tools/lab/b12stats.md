@@ -5,3 +5,5 @@
 Pass a directory containing fresh.csv and edits.csv. Validate schedules and sample counts before summarizing. The edit checks include query balance, fixture masks, answer lengths, match counts, input lengths, timing order and phase sums. Compare every arm at the same seed, tree, case and round. Negative rounds remain in the raw files.
 
 Compute medians and nearest-rank p95 and p99. In process.csv the ratio divides each arm's statistic by B12's corresponding statistic. For literal count bootstrap 5,000 sets of paired rounds and recompute differences between marginal medians and between marginal p95s. Positive savings favor B12. For phases.csv report arithmetic means for all requests and for the slowest 5% ranked by complete latency. These phase means add to the mean of the same requests.
+
+B13 supplies a different service schedule to the same validator, preserving the B12 default when run directly.

@@ -95,7 +95,7 @@ def process(root):
     write(root, "literal", "reference metric saving_ms low95 high95", intervals)
 
 
-def service(root):
+def service(root, schedule_service=plan):
     oracle = {
         (r["tree"], int(r["query"]), int(r["mask"])): r
         for r in rows(Path("docs/research/b10"), "fixtures")
@@ -103,7 +103,7 @@ def service(root):
     data = iter(rows(root, "edits"))
     groups = defaultdict(list)
     schedules = {}
-    for tree, case, arm, seed in plan():
+    for tree, case, arm, seed in schedule_service():
         mask = 0
         for i in range(-12, ROUNDS):
             r = next(data)

@@ -339,3 +339,22 @@ if ($LASTEXITCODE) { throw 'literal replication' }
 ```
 
 Use `python tools/lab/b12local.py docs/research/b12` and `python tools/lab/b12literal.py docs/research/b12` for offline reanalysis.
+
+## B13
+
+Use the same native environment, Windows host settings and verified disposable B10 trees as B12. Run sequentially from the repository root. Create `target/b13/initial`. Build the native command from `c48419e` and `9963eab` in separate clean checkouts with `cargo build --release --locked -p spitegrep --features native`. Copy their executables to `target/b13/spitegrep.exe` and `target/b13/initial/spitegrep.exe` respectively. Compare artifact identities with [programs.csv](../../research/b13/programs.csv). The runner records fresh digests.
+
+```powershell
+$env:RUSTFLAGS = '-C target-cpu=x86-64-v3'
+cargo build --release --locked -p spitegrep --features native,phases
+if ($LASTEXITCODE) { throw 'profile build' }
+Copy-Item target/release/spitegrep.exe target/b13/profile.exe
+cargo build --release --locked -p spitegrep --features native -p bench
+if ($LASTEXITCODE) { throw 'release build' }
+cargo build --release --locked -p spitegrep --features native --example local
+if ($LASTEXITCODE) { throw 'library build' }
+python tools/lab/b13.py run
+if ($LASTEXITCODE) { throw 'measurement' }
+```
+
+The [driver](b13.md) writes to `target/b13`. To revalidate the archived data and regenerate summaries without running executables, run `python tools/lab/b13.py docs/research/b13` and `python tools/lab/b13.py docs/research/b13/initial`.

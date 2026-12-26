@@ -1,6 +1,8 @@
 # SpiteGrep
 
-An experimental Rust search command for LF-delimited files, source trees and stdin on Windows x64. Archmage handles SIMD filtering by default. ISPC and Google Highway are optional comparison backends.
+An experimental Rust search library and command for LF-delimited files, source trees and stdin on Windows x64. Archmage handles SIMD filtering by default. ISPC and Google Highway are optional comparison backends.
+
+[B13](docs/research/b13/README.md) exposes a [Rust library](crates/cli/README.md) and adds opt-in mailbox IPC. The independent four-worker service reached **68.0 / 82.3 / 90.1 µs p95** after same-file, mixed and resizing edits during bursts on an i7-14650HX. With an idle pause, p95 rose to **277–295 µs**. Timings start after the file closes and end when the client can read the mapped answer.
 
 [B12](docs/research/b12/README.md) adds numbered lines and profiles automatic edits. On an i7-14650HX, the piped 50 MB regex took **25.58 ms** against **77.54 ms** for bgrep, **91.21 ms** for ripgrep 14 and **67.54 ms** for ripgrep 16. The source command uses a public compiler proxy. The four-worker in-process example reached **60–89 µs p95** across three pooled warm edit workloads, while the separate service took **152–176 µs p95**.
 
@@ -35,7 +37,7 @@ cargo build --locked --release
 .\target\release\spitegrep.exe 'svc-(0[0-9]|1[0-5]).*ms=[89][0-9]{2}' .\app.log
 ```
 
-The [command](docs/crates/cli/src/main.md) writes each matching line once. It uses the Rust bytes regex engine for patterns without a specialized search plan. Directory searches skip dot entries and reparse points. Ignore files and binary detection are unsupported. Directories and large files use automatic parallelism. Use `-j1` for streaming output or `-jN` to set the worker budget. Parallel workers buffer their results before merging. Tree sessions and services also accept `--trigram-index` to filter files on new queries.
+The [command](docs/crates/cli/src/command.md) writes each matching line once. It uses the Rust bytes regex engine for patterns without a specialized search plan. Directory searches skip dot entries and reparse points. Ignore files and binary detection are unsupported. Directories and large files use automatic parallelism. Use `-j1` for streaming output or `-jN` to set the worker budget. Parallel workers buffer their results before merging. Tree sessions and services also accept `--trigram-index` to filter files on new queries.
 
 For repeated searches on a stable file, send tab-separated commands to a session. PowerShell inserts a tab with `` `t `` inside double quotes.
 
@@ -80,13 +82,26 @@ With the service running, use a persistent client for interactive queries. In Po
 
 The client refreshes automatically and prints [length-prefixed replies](docs/crates/cli/src/session.md). It holds the service's only connection until quit or EOF. Add `--cache-queries=16` to the server command for a larger working set. The default is eight. Rust clients can [borrow the mapped answer](docs/crates/ipc/src/lib.md) until the next request. Replies over 4 MiB use the pipe.
 
+For active bursts, replace `--shared` with `--mailbox`. The [mailbox](docs/crates/ipc/src/mailbox.md) polls briefly on both sides before sleeping. The default transport avoids this CPU cost.
+
+## Embed in Rust
+
+Add `spitegrep = { path = "SpiteGrep/crates/cli" }` to your Cargo dependencies, adjusting the relative checkout path. See the [API guide](crates/cli/README.md) for limits and options.
+
+```rust
+let mut search = spitegrep::Searcher::open("src")?;
+let mut output = Vec::new();
+let matches = search.lines_into("TODO|FIXME", &mut output)?;
+let count = search.count("TODO")?;
+```
+
 ## Project structure
 
 | Path | Content |
 |---|---|
 | [crates/scan](crates/scan) | CPU selection, adaptive probes and byte classification |
 | [crates/engine](crates/engine) | Query planning, verification and streaming |
-| [crates/cli](crates/cli) | Command, file I/O, tree traversal and ordered parallel search |
+| [crates/cli](crates/cli) | Library, command, file I/O, tree traversal and ordered parallel search |
 | [crates/ipc](crates/ipc) | Windows named pipe listener and client |
 | [tools/bench](tools/bench) | Native Windows process and session benchmarks |
 | [tools/lab](tools/lab) | Opt-in benchmark harness and analysis |

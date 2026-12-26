@@ -100,3 +100,5 @@
 
 - [Decision](decisions/0013-mailbox.md), [library](crates/cli/src/lib.md), [API tests](crates/cli/tests/library.md), [command](crates/cli/src/command.md), [query cache](crates/cli/src/session.md) and [embedded replay](crates/cli/examples/local.md)
 - [IPC](crates/ipc/src/lib.md), [mailbox](crates/ipc/src/mailbox.md), [mappings](crates/ipc/src/shared.md), [service tests](crates/cli/tests/service.md) and [launcher](tools/bench/src/delivery.md)
+
+- [Tree storage](crates/cli/src/tree.md), [experiment](tools/lab/b13.md), [reproduction](tools/lab/README.md#b13) and [measurements](research/b13/README.md)

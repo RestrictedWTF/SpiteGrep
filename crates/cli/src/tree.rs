@@ -343,7 +343,7 @@ pub struct Tree {
     pending: Changes,
     results: Results,
     scratch: Vec<u8>,
-    spare: Vec<Vec<u8>>,
+    spare: Vec<(usize, Vec<u8>)>,
     pool: Vec<Worker>,
     docs: Arc<Vec<Entry>>,
     ranges: Vec<Range<usize>>,
@@ -511,7 +511,13 @@ impl Tree {
         let mut batch = Vec::with_capacity(known.len());
         let mut bytes = 0;
         for &(i, relative) in known {
-            let reusable = self.spare.pop().unwrap_or_default();
+            let reusable = self
+                .spare
+                .iter()
+                .position(|(slot, _)| *slot == i)
+                .or_else(|| (self.spare.len() == 4).then_some(0))
+                .map(|slot| self.spare.remove(slot).1)
+                .unwrap_or_default();
             let (doc, stamp) = if let Some(watch) = &self.watch {
                 phase!(Parent);
                 let file = watch.open_relative(relative)?;
@@ -547,7 +553,7 @@ impl Tree {
                 }) = Arc::try_unwrap(old)
                 && bytes.capacity() <= 1024 * 1024
             {
-                self.spare.push(bytes);
+                self.spare.push((i, bytes));
             }
             docs[i].stamp = stamp;
             self.results.mark(i);
@@ -634,6 +640,7 @@ impl Tree {
                 self.rebalance(&next);
             }
             if changes.lost || removed != 0 || retained != next.len() {
+                self.spare.clear();
                 self.results = Results::default();
             } else {
                 for index in dirty {
