@@ -53,3 +53,25 @@ The full CPython tree had 5 misses on fixed and 12 on movable across its 216 rep
 The pooled median / p95 / p99 went from 20.1 / 42.8 / 81.7 to 19.5 / 40.4 / 80.3. Misses dropped from 80 to 71. Five individual p99 values increased. Each workload combines three patterns. Split into 480 samples per pattern and four of the 27 movable cases exceeded the target. These were Blood mixed pattern 2 at 111.6, Blood resize pattern 1 at 112.5, small CPython hot pattern 0 at 100.3 and small CPython resize pattern 0 at 114.7. The slowest movable response took 315.4 µs.
 
 Both clients produced 2,190,607,128 answer bytes. The fixed client wrote 833,695,318 bytes after staging and the new one wrote 637,308,202, a 23.6% reduction in this part of the copy. The difference is concentrated on the largest Blood query. There, final assembly fell from 321.18 to 121.23 MB and median full latency from 30.3 to 18.9 µs. The new method costs extra work when shifts do not help. It is opt-in. This experiment uses a warm service and does not establish the 250 ms idle target.
+
+## Regular release after 250 ms idle
+
+**Zero of nine workloads passed with either policy.** This longer idle run uses the [same program hashes](parked/programs.csv) as the regular warm trial. There is no experimental read signal or phase instrumentation. The client checked the parked state before each save. Each arm kept 240 measurements per workload, including 80 per pattern, after excluding the scheduled warmups. The third slowest answer sets each workload's p99. The table uses µs.
+
+Run the smaller CPython subset with fixed first, full CPython with movable first, then Blood with fixed first. Background activity varied. The first small-tree fixed run included a repository commit and push. There were no CPU restrictions or priority changes. No timings were dropped. These measurements start after close and end at complete private ownership. The earlier instrumented trials also measure from save start. See [all replies](parked/idle1/), [per-pattern timing](parked/edits.csv), [copy accounting](parked/copies.csv) and [traffic](parked/traffic.csv).
+
+| Tree | Edit | Fixed p99 | Movable median / p95 / p99 | Fixed misses | Movable misses |
+|---|---|---:|---:|---:|---:|
+| CPython 725 | Hot | 168.0 | 48.9 / 111.4 / 150.3 | 25 | 25 |
+| CPython 725 | Mixed | 141.5 | 51.65 / 127.9 / 148.3 | 14 | 22 |
+| CPython 725 | Resize | 168.3 | 50.25 / 119.9 / 173.5 | 13 | 24 |
+| CPython 3,196 | Hot | 174.8 | 50.25 / 114.7 / 167.9 | 30 | 21 |
+| CPython 3,196 | Mixed | 167.4 | 51.25 / 116.9 / 159.6 | 16 | 23 |
+| CPython 3,196 | Resize | 162.6 | 50.3 / 125.7 / 145.1 | 22 | 27 |
+| Blood 6,228 | Hot | 165.6 | 42.15 / 109.7 / 163.9 | 26 | 23 |
+| Blood 6,228 | Mixed | 162.3 | 48.2 / 124.3 / 151.0 | 27 | 20 |
+| Blood 6,228 | Resize | 149.2 | 47.75 / 117.9 / 170.4 | 27 | 19 |
+
+The pooled median / p95 / p99 was 49.9 / 119.7 / 164.7 for fixed and 49.2 / 117.9 / 162.2 for movable. Total misses were 200 and 204 out of 2,160 respectively. Final assembly fell from 117,785,140 to 82,485,100 bytes for the same 365,101,188 answer bytes. Blood improved from 80 to 62 misses. The two CPython trees together rose from 120 to 142.
+
+Pattern 2 produced only 303,360 bytes across 720 requests in each arm, with zero staging. Its p99 was 163.0 and 163.9 µs. The largest pattern reached 162.6 µs for both arms even though the movable copy cut its remaining writes from 99.25 MB to 64.19 MB. This comparison cannot attribute the delays to one phase. It does show that cutting large-result copy work alone leaves a similar tail on small answers. Future tests should keep the small pattern as a control for service wakeup and file refresh changes.

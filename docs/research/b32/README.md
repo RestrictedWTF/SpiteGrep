@@ -158,3 +158,5 @@ The [changed-line follow-up](lines/README.md) uses SIMD to locate differences be
 The [cached read experiment](prepare/README.md) compared four preparations with the earlier read signal. Querying metadata early reduced median post-close file work, while the save-through-reply p99 rose from 453.6 to 513.7 µs. These switches remain research-only.
 
 The [movable private copy](window/README.md#regular-release) passed 9/9 warm workloads in the pilot and the regular release. With the release build, 23/27 groups passed when further split by pattern. The instrumented post-idle comparison with experimental read signals passed 0/9 for both copy policies.
+
+In the [longer 250 ms idle trial](window/README.md#regular-release-after-250-ms-idle) the same release binaries measured 164.7 µs p99 with fixed output and 162.2 µs with movable output. Both passed 0/9. Even the smallest pattern, with no staging, exceeded 160 µs p99 in both runs.
