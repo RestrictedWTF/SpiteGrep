@@ -1,0 +1,431 @@
+--- a/crates/watch/src/lib.rs
++++ b/crates/watch/src/lib.rs
+@@ -1,4 +1,4 @@
+ mod signal;
+-pub use signal::ReadSignals;
++pub use signal::{FileKey, Lease, Probe, ReadSignals};
+ use std::{
+     cell::UnsafeCell,
+--- a/crates/watch/src/signal.rs
++++ b/crates/watch/src/signal.rs
+@@ -291,2 +291,79 @@
+     }
+ }
++
++use std::os::windows::fs::FileExt;
++use std::sync::Arc;
++
++#[derive(Clone, Copy, PartialEq, Eq)]
++pub struct FileKey(u32, u32, u32);
++
++impl FileKey {
++    pub fn get(file: &File) -> Option<Self> {
++        use windows_sys::Win32::Storage::FileSystem::{
++            BY_HANDLE_FILE_INFORMATION, GetFileInformationByHandle,
++        };
++        let mut info = BY_HANDLE_FILE_INFORMATION::default();
++        let ok = unsafe { GetFileInformationByHandle(file.as_raw_handle(), &mut info) };
++        (ok != 0 && (info.nFileIndexHigh != 0 || info.nFileIndexLow != 0)).then_some(Self(
++            info.dwVolumeSerialNumber,
++            info.nFileIndexHigh,
++            info.nFileIndexLow,
++        ))
++    }
++}
++impl Watch {
++    pub fn anchor(&self) -> io::Result<File> {
++        self.dir.try_clone()
++    }
++}
++pub struct Lease(Arc<OwnedHandle>);
++impl Lease {
++    pub fn valid(&self) -> bool {
++        use windows_sys::Win32::{
++            Foundation::WAIT_TIMEOUT, System::Threading::WaitForSingleObject,
++        };
++        unsafe { WaitForSingleObject(self.0.as_raw_handle(), 0) == WAIT_TIMEOUT }
++    }
++}
++pub struct Probe {
++    key: FileKey,
++    path: PathBuf,
++    file: File,
++    guard: Signal,
++    event: Arc<OwnedHandle>,
++}
++impl Probe {
++    pub fn open(dir: &File, path: &Path, key: FileKey) -> io::Result<Self> {
++        let file = Watch::open_mode(dir, path, true, false)?;
++        let mut guard = Signal::new()?;
++        let event = Arc::new(guard.event()?);
++        let monitor = Watch::open_mode(dir, path, true, true)?;
++        if FileKey::get(&file) != Some(key) || FileKey::get(&monitor) != Some(key) {
++            return Err(io::ErrorKind::NotFound.into());
++        }
++        guard.target = Some((path.to_owned(), monitor));
++        Ok(Self {
++            key,
++            path: path.to_owned(),
++            file,
++            guard,
++            event,
++        })
++    }
++    pub fn matches(&self, path: &Path, key: FileKey) -> bool {
++        key == self.key && self.path == path && self.guard.target.is_some()
++    }
++    pub fn snapshot(&mut self, dir: &File, bytes: &mut Vec<u8>) -> Option<(Lease, Stamp)> {
++        let mut changes = Changes::default();
++        self.guard.collect(&mut changes);
++        self.guard.target.as_ref()?;
++        self.guard.arm(dir, &self.path).ok()?;
++        let n = self.file.seek_read(bytes, 0).ok()?;
++        let stamp = Stamp::query(&self.file, true).ok()?;
++        if n == 0 || stamp.len != n as u64 || self.guard.collect(&mut changes) {
++            return None;
++        }
++        bytes.truncate(n);
++        Some((Lease(self.event.clone()), stamp))
++    }
++}
+--- /dev/null
++++ b/tools/catalog/src/live/ahead.rs
+@@ -0,0 +1,172 @@
++use super::*;
++use spitegrep_watch::{FileKey, Lease, Probe};
++use std::{
++    sync::mpsc::{Receiver, SyncSender, sync_channel},
++    thread::JoinHandle,
++};
++
++struct Job {
++    generation: u64,
++    path: PathBuf,
++    key: FileKey,
++    size: usize,
++    bytes: Vec<u8>,
++}
++struct Answer {
++    job: Job,
++    state: Option<(Lease, Stamp)>,
++    cpu: u32,
++    started: u64,
++    finished: u64,
++}
++pub(super) struct Ahead {
++    worker: Option<JoinHandle<()>>,
++    jobs: Option<SyncSender<Job>>,
++    answers: Receiver<Answer>,
++    busy: bool,
++    reuse: bool,
++    sent: Option<u64>,
++    generation: u64,
++    spare: Vec<u8>,
++}
++
++impl Ahead {
++    pub fn new(watch: &Watch) -> io::Result<Option<Self>> {
++        let Ok(mode) = std::env::var("SPITE_HELPER") else {
++            return Ok(None);
++        };
++        let reuse = match mode.as_str() {
++            "shadow" => false,
++            "reuse" => true,
++            _ => return Err(invalid()),
++        };
++        let anchor = watch.anchor()?;
++        let (jobs, rx) = sync_channel::<Job>(1);
++        let (tx, answers) = sync_channel(1);
++        let worker = std::thread::Builder::new().spawn(move || {
++            let mut probes = Vec::<Probe>::new();
++            while let Ok(mut job) = rx.recv() {
++                let started = crate::timeline::now();
++                let cpu = crate::timeline::cpu();
++                let state = (|| {
++                    let i = if let Some(i) =
++                        probes.iter().position(|p| p.matches(&job.path, job.key))
++                    {
++                        i
++                    } else {
++                        if probes.len() == 8 {
++                            probes.remove(0);
++                        }
++                        probes.push(Probe::open(&anchor, &job.path, job.key).ok()?);
++                        probes.len() - 1
++                    };
++                    job.bytes.resize(job.size + 4096, 0);
++                    probes[i].snapshot(&anchor, &mut job.bytes)
++                })();
++                let finished = crate::timeline::now();
++                if tx
++                    .send(Answer {
++                        job,
++                        state,
++                        cpu,
++                        started,
++                        finished,
++                    })
++                    .is_err()
++                {
++                    break;
++                }
++            }
++        })?;
++        Ok(Some(Self {
++            worker: Some(worker),
++            jobs: Some(jobs),
++            answers,
++            busy: false,
++            reuse,
++            sent: None,
++            generation: 0,
++            spare: vec![],
++        }))
++    }
++    pub fn query(&mut self) {
++        self.generation += 1;
++    }
++    pub fn issue(&mut self, path: &Path, key: FileKey, size: usize) -> bool {
++        let generation = self.generation + 1;
++        if self.sent == Some(generation) || size > 262144 {
++            return false;
++        }
++        if self.busy {
++            let Ok(old) = self.answers.try_recv() else {
++                return false;
++            };
++            self.spare = old.job.bytes;
++            self.busy = false;
++        }
++        let job = Job {
++            generation,
++            key,
++            size,
++            path: path.to_owned(),
++            bytes: std::mem::take(&mut self.spare),
++        };
++        if self.jobs.as_ref().unwrap().try_send(job).is_err() {
++            return false;
++        }
++        self.sent = Some(generation);
++        self.busy = true;
++        true
++    }
++    pub fn obtain(&mut self, reader: &mut Reader, path: &Path, stats: &mut Refresh) -> bool {
++        if !self.busy || self.sent != Some(self.generation) {
++            return false;
++        }
++        let Ok(answer) = self.answers.try_recv() else {
++            stats.candidate = 4;
++            return false;
++        };
++        self.busy = false;
++        self.spare = answer.job.bytes;
++        stats.helper_start = answer.started;
++        stats.helper_end = answer.finished;
++        stats.helper_cpu = answer.cpu;
++        stats.candidate = 1;
++        if answer.job.generation != self.generation
++            || answer.job.path != path
++            || reader.key != Some(answer.job.key)
++        {
++            return false;
++        }
++        let Some((lease, stamp)) = answer.state else {
++            return false;
++        };
++        if reader
++            .file
++            .as_ref()
++            .and_then(|f| Stamp::query(f, true).ok())
++            != Some(stamp)
++            || !lease.valid()
++        {
++            stats.candidate = 5;
++            return false;
++        }
++        if self.reuse {
++            stats.candidate = 3;
++            std::mem::swap(&mut self.spare, &mut reader.bytes);
++            true
++        } else {
++            stats.candidate = 2;
++            false
++        }
++    }
++    pub fn verify(&self, bytes: &[u8]) {
++        assert!(self.spare == bytes, "ready worker candidate differs");
++    }
++}
++impl Drop for Ahead {
++    fn drop(&mut self) {
++        self.jobs.take();
++        self.worker.take().unwrap().join().unwrap();
++    }
++}
+--- a/tools/catalog/src/live.rs
++++ b/tools/catalog/src/live.rs
+@@ -1,5 +1,8 @@
++mod ahead;
+ use super::tracked::Tracked;
+ use crate::{Catalog, Item, View, Words, invalid};
++use ahead::Ahead;
+ use engine::{Backend, Query, Strategy};
++use spitegrep_watch::FileKey;
+ use spitegrep_watch::{Changes, ReadSignals, Stamp, Watch};
+ #[cfg(feature = "phases")]
+@@ -15,4 +18,8 @@
+ #[derive(Clone, Copy, Debug, Default, PartialEq)]
+ pub struct Refresh {
++    pub candidate: u8,
++    pub helper_start: u64,
++    pub helper_end: u64,
++    pub helper_cpu: u32,
+     pub notifications: usize,
+     pub changed: usize,
+@@ -29,4 +36,5 @@
+
+ struct Reader {
++    key: Option<FileKey>,
+     rank: usize,
+     file: Option<File>,
+@@ -79,4 +87,5 @@
+
+ pub struct Watched<'a> {
++    ahead: Option<Ahead>,
+     watch: Watch,
+     signals: Option<ReadSignals>,
+@@ -102,4 +111,5 @@
+         .snapshot();
+         let mut live = Watched {
++            ahead: None,
+             watch,
+             signals: None,
+@@ -210,4 +220,5 @@
+                 }
+                 self.readers.push(Reader {
++                    key: None,
+                     rank,
+                     file: None,
+@@ -221,11 +232,20 @@
+         #[cfg(feature = "phases")]
+         let start = Instant::now();
+-        reader.load(
+-            &self.watch,
+-            path,
+-            self.retain,
+-            #[cfg(feature = "phases")]
+-            stats,
+-        )?;
++        if !self
++            .ahead
++            .as_mut()
++            .is_some_and(|a| a.obtain(reader, path, stats))
++        {
++            reader.load(
++                &self.watch,
++                path,
++                self.retain,
++                #[cfg(feature = "phases")]
++                stats,
++            )?;
++            if stats.candidate == 2 {
++                self.ahead.as_ref().unwrap().verify(&reader.bytes)
++            }
++        }
+         #[cfg(feature = "phases")]
+         {
+@@ -296,4 +316,9 @@
+         };
+         let mut rebuild = retry || changes.lost;
++        if changes.lost || changes.paths.len() != 1 || !changes.structural.is_empty() || retry {
++            if let Some(a) = &mut self.ahead {
++                a.query();
++            }
++        }
+         if !changes.structural.is_empty() {
+             self.clear_readers();
+@@ -426,4 +451,5 @@
+         self.retain_handles(true);
+         self.signals = Some(ReadSignals::new(&self.watch)?);
++        self.ahead = Ahead::new(&self.watch)?;
+         self.serve(name, ready)
+     }
+@@ -476,4 +502,11 @@
+                 {
+                     arm_at = None;
++                    if self.ahead.is_some() {
++                        for reader in &mut self.readers {
++                            if reader.key.is_none() {
++                                reader.key = reader.file.as_ref().and_then(FileKey::get);
++                            }
++                        }
++                    }
+                     let paths = self
+                         .readers
+@@ -501,5 +534,21 @@
+                         sample.collected = timeline::now();
+                     }
++                    if !pending.lost
++                        && pending.structural.is_empty()
++                        && pending.paths.len() == 1
++                        && !interrupted()
++                        && let Some(a) = &mut self.ahead
++                        && let Some(path) = pending.paths.first()
++                        && let Some(r) = self
++                            .readers
++                            .iter()
++                            .find(|r| path.to_str() == Some(self.view.docs[r.rank].name.as_ref()))
++                        && let Some(key) = r.key
++                        && a.issue(path, key, self.view.docs[r.rank].data.len())
++                    {
++                        sample.attempts += 1;
++                    }
+                     self.prepare_read(&pending, interrupted);
++                    sample.prepared = timeline::now();
+                 }
+                 return Ok(u64::from(pending.paths.len() != count || pending.lost));
+@@ -509,4 +558,7 @@
+                 sample.enter = timeline::now();
+                 sample.first_cpu = timeline::cpu();
++            }
++            if let Some(a) = &mut self.ahead {
++                a.query();
+             }
+             if request == "resync" {
+--- a/tools/catalog/src/timeline.rs
++++ b/tools/catalog/src/timeline.rs
+@@ -37,4 +37,6 @@
+     pub armed: u64,
+     pub signals: u64,
++    pub attempts: u64,
++    pub prepared: u64,
+     pub enter: u64,
+     pub refreshed: u64,
+@@ -72,5 +74,5 @@
+         writeln!(
+             out,
+-            "serial,wake,collected,callbacks,enter,refreshed,updated,published,host_start,host_end,paths,changed,rescan,drain_ns,read_ns,transfer_ns,armed,signals"
++            "serial,wake,collected,callbacks,enter,refreshed,updated,published,host_start,host_end,paths,changed,rescan,drain_ns,read_ns,transfer_ns,armed,signals,attempts,prepared,candidate,helper_start,helper_end,helper_cpu"
+         )?;
+         for s in self.samples {
+@@ -78,5 +80,5 @@
+             writeln!(
+                 out,
+-                "{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{}",
++                "{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{}",
+                 s.serial,
+                 s.wake,
+@@ -96,5 +98,11 @@
+                 r.transfer_ns,
+                 s.armed,
+-                s.signals
++                s.signals,
++                s.attempts,
++                s.prepared,
++                r.candidate,
++                r.helper_start,
++                r.helper_end,
++                r.helper_cpu
+             )?;
+         }

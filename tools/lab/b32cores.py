@@ -91,7 +91,7 @@ def sensitivity(base):
     )
 
 
-def analyze(base):
+def analyze(base, *, modes=None):
     topology = read(base / "cpus.csv")
     assert all(int(r["group"]) == 0 for r in topology)
     classes = {int(r["cpu"]): int(r["efficiency"]) for r in topology}
@@ -101,6 +101,10 @@ def analyze(base):
     stage_rows = []
     reference = {}
     for trial in sorted(base.glob("idle*trace")):
+        if modes is not None and trial.name not in {
+            f"idle{mode}trace" for mode in modes
+        }:
+            continue
         rows = []
         for tree in TREES:
             records = list(join(trial, tree))

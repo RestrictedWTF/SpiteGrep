@@ -89,3 +89,5 @@ The [early read experiment](../research/b32/early/README.md) rejected blocking f
 The [read signal comparison](../research/b32/notify/README.md#profiling-the-save-and-reply-together) reduced post-close dispatch time. Keep the option explicit for compatible writers. Evaluate read and comparison together, preserve both file checks, and keep the service interruptible during prefetch. Record both clocks in future release comparisons. Require full answer bytes, same-size edits and all nine per-workload distributions.
 
 The [release driver now measures both clocks](../research/b32/clocks/README.md). Keep these paired measurements for future changes and distinguish any work moved into the save. The parked service target starts at file close and includes the client's entire owned result. A separate save-through-reply claim requires evidence about the writer as well.
+
+The [separate worker](../research/b32/reader/README.md) rarely completed its shadow read in time. Keep the normal live read on the request thread. Evaluate the cheaper archive metadata preparation against a matched control using release timings, with particular attention to Blood and the warm path.

@@ -45,3 +45,7 @@ The tradeoff is an extra walk through the relevant page entries for small length
 Keep the queued directory watcher for all clients. Offer local fixed NTFS users a separate service mode that requests read notifications on up to eight retained files. A break can let the parked host collect a path before the save is complete. Reuse the existing wait and bounded polling loop. Avoid scheduling a second polling thread. The [synchronous preparation trials](../research/b32/early/README.md) increased writer and response latency, so early callbacks continue to limit themselves to notification processing and memory hints. No speculative file contents survive into the query.
 
 Registration uses an additional shared handle per slot. A writer can conflict with these readers and a notification can arrive late. Keep reopening as the default and the retained directory-only mode available. Register only after a quiet interval within the existing polling budget to avoid repeated requests during bursts. Test the [tradeoffs](../research/b32/notify/README.md) on the same workload and binaries.
+
+## Speculative work during the save
+
+Keep the separate reader and the alternative archive preparations in [reproducible research patches](../research/b32/reader/README.md). The worker delivered too few usable candidates. The extra copy adds traffic. The archive stamp query needs a longer comparison before adoption. In all three cases preserve the ordinary post-request read, both live file checks and the complete first response as the correctness boundary.

@@ -1,0 +1,113 @@
+--- a/tools/catalog/src/live.rs
++++ b/tools/catalog/src/live.rs
+@@ -79,4 +79,6 @@
+
+ pub struct Watched<'a> {
++    archive: Option<(File, usize, usize)>,
++    warm_bytes: usize,
+     watch: Watch,
+     signals: Option<ReadSignals>,
+@@ -102,4 +104,6 @@
+         .snapshot();
+         let mut live = Watched {
++            archive: None,
++            warm_bytes: 0,
+             watch,
+             signals: None,
+@@ -365,5 +369,15 @@
+         Ok(refresh)
+     }
+-    fn prepare_read(&self, changes: &Changes, interrupted: &dyn Fn() -> bool) {
++    pub fn warm_archive(&mut self, source: &crate::Mapping) -> io::Result<()> {
++        if let Ok(bytes) = std::env::var("SPITE_PREFIX") {
++            let n = bytes.parse::<usize>().map_err(|_| invalid())?;
++            if !matches!(n, 0 | 4096 | 262144) {
++                return Err(invalid());
++            }
++            self.archive = Some((source._file.try_clone()?, source.map.as_ptr() as usize, n));
++        }
++        Ok(())
++    }
++    fn prepare_read(&mut self, changes: &Changes, interrupted: &dyn Fn() -> bool) {
+         use std::arch::x86_64::{_MM_HINT_T0, _mm_prefetch};
+         if changes.lost
+@@ -395,7 +409,25 @@
+         let buffer = self
+             .readers
+-            .iter()
++            .iter_mut()
+             .find(|r| r.rank == rank)
+-            .map_or(&[][..], |r| r.bytes.as_slice());
++            .map_or(&mut [][..], |r| r.bytes.as_mut_slice());
++        if let Some((file, base, limit)) = &self.archive
++            && !source.is_empty()
++            && !buffer.is_empty()
++            && !interrupted()
++        {
++            if *limit == 0 {
++                if Stamp::query(file, true).is_ok() {
++                    self.warm_bytes = 1;
++                }
++            } else {
++                let len = source.len().min(buffer.len()).min(*limit);
++                let offset = source.as_ptr() as usize - base;
++                self.warm_bytes = file
++                    .seek_read(&mut buffer[..len], offset as u64)
++                    .unwrap_or(0);
++            }
++        }
++        let buffer = &*buffer;
+         for page in 0..source
+             .len()
+@@ -501,5 +533,11 @@
+                         sample.collected = timeline::now();
+                     }
++                    self.warm_bytes = 0;
+                     self.prepare_read(&pending, interrupted);
++                    #[cfg(feature = "phases")]
++                    {
++                        sample.prepared = timeline::now();
++                        sample.warmed = self.warm_bytes;
++                    }
+                 }
+                 return Ok(u64::from(pending.paths.len() != count || pending.lost));
+--- a/tools/catalog/src/main.rs
++++ b/tools/catalog/src/main.rs
+@@ -145,4 +145,5 @@
+             };
+             if args.len() == 6 && args[5] == "signal" {
++                live.warm_archive(&source)?;
+                 return live.serve_signaled(name, ready);
+             }
+--- a/tools/catalog/src/timeline.rs
++++ b/tools/catalog/src/timeline.rs
+@@ -37,4 +37,6 @@
+     pub armed: u64,
+     pub signals: u64,
++    pub warmed: usize,
++    pub prepared: u64,
+     pub enter: u64,
+     pub refreshed: u64,
+@@ -72,5 +74,5 @@
+         writeln!(
+             out,
+-            "serial,wake,collected,callbacks,enter,refreshed,updated,published,host_start,host_end,paths,changed,rescan,drain_ns,read_ns,transfer_ns,armed,signals"
++            "serial,wake,collected,callbacks,enter,refreshed,updated,published,host_start,host_end,paths,changed,rescan,drain_ns,read_ns,transfer_ns,armed,signals,warmed,prepared"
+         )?;
+         for s in self.samples {
+@@ -78,5 +80,5 @@
+             writeln!(
+                 out,
+-                "{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{}",
++                "{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{}",
+                 s.serial,
+                 s.wake,
+@@ -96,5 +98,7 @@
+                 r.transfer_ns,
+                 s.armed,
+-                s.signals
++                s.signals,
++                s.warmed,
++                s.prepared
+             )?;
+         }

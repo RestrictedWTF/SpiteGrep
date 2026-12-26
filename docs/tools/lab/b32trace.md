@@ -9,3 +9,5 @@ The client records the beginning and end of each save. Dispatch runs from close 
 To compare release binaries, pass two ordinary edits executables after the output directory. Keep each in its own release/examples folder beside its respective release/catalog.exe. The driver runs all six permutations of tree order, alternating binary order by pass and tree position. Summaries pool raw calls per case and include individual query rows. The output path must be new for each replay.
 
 For [early-read diagnostics](b32early.md) the caller may opt into guarded trace validation. A zero transfer in the post-dispatch file step is permitted only with candidate code 3, at least one recorded preparation attempt, a callback and a positive post-dispatch validation time. Ordinary analyses still require a positive transfer for every measured edit.
+
+The optional modes argument restricts summaries to named idle trials. The [reader experiments](b32reader.md) use it to keep a CPython-only pilot out of the three-tree comparison. Existing callers retain the full folder scan.

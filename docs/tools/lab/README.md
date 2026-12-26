@@ -982,3 +982,16 @@ python tools/lab/b32notify.py docs/research/b32/clocks/warm
 python tools/lab/b32notify.py docs/research/b32/clocks/idle
 python tools/lab/b32view.py docs/research/b32 target/b32-clocks.html
 ```
+
+## B32 file read experiments
+
+Use two separate disposable checkouts of 3cd1829. Apply [worker.diff](../../research/b32/reader/worker/worker.diff) to one and [prime.diff](../../research/b32/reader/prime/prime.diff) to the other with git apply. The worker patch is only for the phases build. In each checkout set the x86-64-v3 release flags and use a separate target directory. Build with `cargo build --manifest-path tools/catalog/Cargo.toml --offline --locked --release --features phases --bins --example edits`. Point WORKER and PRIME to the respective absolute release directories. Back in the checkout with the [fixtures](#b32) and collector, run the following on the disposable CPython tree. The archived trial used equivalent individual process commands in the same order. Never run both writers at once.
+
+```powershell
+python tools/lab/b32reader.py target/b32/worker worker $WORKER
+python tools/lab/b32reader.py target/b32/prime prime $PRIME
+python tools/lab/b32reader.py docs/research/b32/reader/worker worker
+python tools/lab/b32reader.py docs/research/b32/reader/prime prime
+```
+
+The last two commands only analyze saved captures. The archive trial runs CPython 3,196 in page, control, stamp and copy order. The remaining order is Blood control, CPython 725 stamp, Blood stamp, CPython 725 control, Blood copy and CPython 725 copy. All runs use signal, 250 ms idle and 36 measured rounds per seed and case. Use only the shadow configuration of the worker prototype. The reuse path is outside this experiment.

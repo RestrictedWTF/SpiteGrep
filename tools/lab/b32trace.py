@@ -96,10 +96,14 @@ def compare(base, before, after):
                     )
 
 
-def summarize(base):
+def summarize(base, *, modes=None):
     out = []
     phases = []
     for folder in sorted(base.glob("*trace")):
+        if modes is not None and folder.name not in {
+            f"idle{mode}trace" for mode in modes
+        }:
+            continue
         sets = {t: list(join(folder, t)) for t in TREES}
         sets["combined"] = list(itertools.chain.from_iterable(sets.values()))
         for tree, records in sets.items():
