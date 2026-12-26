@@ -1,0 +1,9 @@
+# Search suite
+
+[Source](../../../../tools/bench/src/search.rs)
+
+Read the independent L and R line oracles from `target/b6`. Derive count text by counting LF bytes. Shuffle 20 single-process cases and two sessions together per round. One-shots use the B0 flags and patterns. Only the map arm adds `--mmap`. Require exact output bytes and empty stderr after timing.
+
+Each session begins with a count on an untouched input, alternating L and R first by round. Count the other pattern immediately afterward. Both patterns are then compiled. Shuffle repeated counts and lines, including requests preceded by `reload` on the mapped session only. A remap sample includes the reload round trip. A warm sample uses the current view. Each successful remap request has already scanned that view before the next request.
+
+Time from spawn through receipt of `ready` and each request from write through receipt of `ok`. Include frame parsing and pipe transfer. Verify payloads and counts after timing and require clean EOF and exit. Sessions can reuse a response buffer. The one-shot collector allocates for each child. Compare modes within the same timing boundary.

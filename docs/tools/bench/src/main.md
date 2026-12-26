@@ -1,0 +1,9 @@
+# Windows benchmark launcher
+
+[Source](../../../../tools/bench/src/main.rs)
+
+Build `cargo build -p bench --release --locked`. The `launch` executable takes a logical CPU index in the current group, positive measured round count and a shuffle seed, then a subcommand. Start with five negative warmup rounds. Pin the parent before reading QPC, spawn the child, restore parent affinity immediately and verify the inherited child mask. Time to completion includes pipe capture and waiting. The launcher expects trusted tools that terminate. Discard partial CSV output on failure.
+
+`startup LEFT RIGHT MODULE` checks that two separate paths contain identical bytes, randomizes the order of each pair, and runs the [entry example](../../../crates/cli/examples/entry.md) with `--version`. Verify a consistent version string. Collect QPC ticks and the module state on stderr. Split wall time at Rust main and command completion. Report the observed state without changing system settings. Use the [analysis](../../lab/b6stats.md) to check the expected assignments.
+
+`search B5 B6 BGREP RG` runs the [one-shot and persistent suite](search.md).

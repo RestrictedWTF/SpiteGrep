@@ -50,3 +50,9 @@
 - [ETW controller](tools/lab/capture.md), [launcher](tools/lab/trace_run.md), [clock alignment](tools/lab/native/clock.md) and [analysis](tools/lab/etw.md)
 - [Four-worker suite](tools/lab/b5.md) and [statistics](tools/lab/b5stats.md)
 - [B5 results, timing controls and ETW aggregates](research/b5/README.md)
+
+## B6
+
+- [Session decision](decisions/0006-sessions.md), [protocol](crates/cli/src/session.md) and [integration tests](crates/cli/tests/session.md)
+- [Rust launcher](tools/bench/src/main.md), [search suite](tools/bench/src/search.md) and [entry markers](crates/cli/examples/entry.md)
+- [Fixtures and launcher control](tools/lab/b6.md) and [analysis](tools/lab/b6stats.md)

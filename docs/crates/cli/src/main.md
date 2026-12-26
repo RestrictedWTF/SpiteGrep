@@ -9,3 +9,5 @@ The default selects Archmage when available and uses automatic planning. Select 
 [Input](input.md) accepts one file or directory. Workers range from 1 through 64 with a default of 1. Stdin always runs serially. Set `--buffer-kib=N` for a starting capacity of 1 through 4096 KiB per worker. The default is 256. Use `--mmap` only on a stable, single file with one worker. `--no-mmap` selects streaming.
 
 Directory searches with multiple workers default to `--schedule=queue`. Use `--schedule=static` to divide a sorted path list into contiguous groups. Both preserve per-file and path ordering. The scheduler option has no effect on stdin, serial searches or single-file partitioning.
+
+Use `--session [--no-mmap] FILE` for [persistent requests](session.md). Supply one regular file, one worker and no positional pattern or `-c`. Send the pattern and output mode in each request. Sessions map by default. The last explicit mapping flag wins.

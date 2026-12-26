@@ -1,4 +1,5 @@
 mod input;
+mod session;
 use engine::{Backend, Query, Strategy};
 use std::{
     env,
@@ -10,6 +11,8 @@ use std::{
 
 fn run() -> Result<bool, Box<dyn std::error::Error>> {
     let mut count = false;
+    let mut session = false;
+    let mut stream = false;
     let mut mapping = false;
     let mut workers = 1;
     let mut dynamic = true;
@@ -25,8 +28,15 @@ fn run() -> Result<bool, Box<dyn std::error::Error>> {
                 "--" => flags = false,
                 "--schedule=static" => dynamic = false,
                 "--schedule=queue" => dynamic = true,
-                "--mmap" => mapping = true,
-                "--no-mmap" => mapping = false,
+                "--session" => session = true,
+                "--mmap" => {
+                    mapping = true;
+                    stream = false;
+                }
+                "--no-mmap" => {
+                    mapping = false;
+                    stream = true;
+                }
                 "--no-config" | "--color=never" | "--no-ignore" | "-a" | "--text" => (),
                 flag if flag.starts_with("-j") => {
                     workers = flag[2..].parse::<usize>()?;
@@ -48,7 +58,7 @@ fn run() -> Result<bool, Box<dyn std::error::Error>> {
                 }
                 "-h" | "--help" => {
                     println!(
-                        "spitegrep [-c] [-jN] [--schedule=queue|static] [--buffer-kib=N] [--mmap] [--backend=archmage|scalar|ispc|highway] [--strategy=auto|first|sparse|fused|filtered|regex] PATTERN [PATH|-]\nLF text search. Directories skip dot entries and reparse points, with no ignore processing. Use --mmap only with stable files and -j1. ISPC and Highway require a native build."
+                        "spitegrep [-c] [-jN] [--schedule=queue|static] [--buffer-kib=N] [--mmap] [--backend=archmage|scalar|ispc|highway] [--strategy=auto|first|sparse|fused|filtered|regex] PATTERN [PATH|-]\nspitegrep --session [--no-mmap] FILE\nSession maps a stable file and holds a read lock. Send count<TAB>regex, lines<TAB>regex, release, reload or quit. --no-mmap reopens the file per request.\nLF text search. Directories skip dot entries and reparse points, with no ignore processing. Use --mmap only with stable files and -j1. ISPC and Highway require a native build."
                     );
                     return Ok(true);
                 }
@@ -71,6 +81,23 @@ fn run() -> Result<bool, Box<dyn std::error::Error>> {
         } else {
             args.push(value);
         }
+    }
+    if session {
+        if args.len() != 1 || args[0] == "-" || workers != 1 || count {
+            return Err(
+                "session requires one file, -j1 and count or lines commands on stdin".into(),
+            );
+        }
+        session::serve(
+            Path::new(&args[0]),
+            !stream,
+            backend,
+            strategy,
+            size,
+            io::stdin().lock(),
+            &mut BufWriter::with_capacity(128 * 1024, io::stdout().lock()),
+        )?;
+        return Ok(true);
     }
     if !(1..=2).contains(&args.len()) {
         return Err("expected PATTERN and optional PATH".into());

@@ -20,5 +20,14 @@ fn main() {
     let entry = stamp();
     command::invoke();
     let end = stamp();
-    eprintln!("{entry},{end}");
+    if let Ok(name) = std::env::var("SPITE_MEASURE_MODULE") {
+        unsafe extern "system" {
+            fn GetModuleHandleW(name: *const u16) -> isize;
+        }
+        let wide: Vec<_> = name.encode_utf16().chain([0]).collect();
+        let present = unsafe { GetModuleHandleW(wide.as_ptr()) } != 0;
+        eprintln!("{entry},{end},{}", u8::from(present));
+    } else {
+        eprintln!("{entry},{end}");
+    }
 }
