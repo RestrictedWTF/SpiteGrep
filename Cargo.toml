@@ -1,0 +1,11 @@
+[workspace]
+members = ["tools/lab"]
+resolver = "3"
+
+[workspace.package]
+edition = "2024"
+publish = false
+
+[profile.release]
+codegen-units = 1
+panic = "abort"
