@@ -15,3 +15,4 @@
 - [Statistics](tools/lab/summary.md)
 - [Reproduction guide](tools/lab/README.md)
 - [Run manifest](research/i7-14650hx/manifest.md)
+- [B0 and B1 results](research/i7-14650hx/README.md)
