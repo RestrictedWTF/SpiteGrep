@@ -11,3 +11,5 @@ Native calls receive at most 1,024 complete blocks, four little-endian key bytes
 ## Direct candidate iteration
 
 The Archmage starts function tests each 64-byte block for either of two byte values with two AVX2 loads. Combine two movemasks and visit the set bits from low to high. Process the remainder bytewise. Callback errors stop the scan. The engine can verify candidate offsets without a separate mask array.
+
+The [adaptive probe module](probe.md) reuses starts for the first-byte strategy and implements comparisons at separated offsets for dense candidates.

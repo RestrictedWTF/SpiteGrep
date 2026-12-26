@@ -54,3 +54,46 @@ fn start_offsets() {
         }
     }
 }
+
+#[test]
+fn shifted_probes() {
+    use scan::Probe;
+    let Some(Backend::Archmage(token)) = Backend::select("archmage") else {
+        return;
+    };
+    let src = b"ab\x00cd\xff".repeat(130);
+    for i in 0..31 {
+        for j in i + 1..32 {
+            for len in [0, 1, j, j + 1, j + 31, j + 32, j + 33, 127, 512] {
+                for key in [*b"abac", *b"acac", [0, 255, 255, 0]] {
+                    let mut offsets = vec![];
+                    Probe::Pair(i, j, key)
+                        .visit(token, &src[..len], |at| {
+                            offsets.push(at);
+                            Ok::<_, ()>(())
+                        })
+                        .unwrap();
+                    let expected: Vec<_> = (0..len.saturating_sub(j))
+                        .filter(|k| {
+                            let pair = [src[k + i], src[k + j]];
+                            key[..2] == pair || key[2..] == pair
+                        })
+                        .collect();
+                    assert_eq!(offsets, expected);
+                }
+            }
+        }
+    }
+    assert!(matches!(
+        Probe::choose(&[b'x'; 1024], b"abc", b"xyz"),
+        Probe::Pair(..)
+    ));
+    assert!(matches!(
+        Probe::choose(&[b'_'; 1024], b"abc", b"xyz"),
+        Probe::First(_)
+    ));
+    assert_ne!(
+        Probe::choose(&[b'a'; 1024], b"abc", b"axc"),
+        Probe::choose(&[b'c'; 1024], b"abc", b"axc")
+    );
+}

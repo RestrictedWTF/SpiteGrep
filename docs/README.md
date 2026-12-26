@@ -35,3 +35,11 @@
 - [Pinned source fixtures](tools/lab/trees.md)
 - [Process suite](tools/lab/b3.md) and [statistics](tools/lab/results.md)
 - [B3 results, controls and samples](research/b3/README.md)
+
+## B4
+
+- [Adaptive search decision](decisions/0004-adaptive.md) and [SIMD implementation](crates/scan/src/probe.md)
+- [Candidate and resident measurements](crates/engine/examples/probes.md)
+- [Windows input controls](crates/cli/examples/io.md), [entry timestamps](crates/cli/examples/entry.md) and [small control](crates/cli/examples/tiny.md)
+- [Windows launcher](tools/lab/windows.md), [process comparisons](tools/lab/b4.md) and [analysis](tools/lab/b4stats.md)
+- [B4 results, samples and controls](research/b4/README.md)

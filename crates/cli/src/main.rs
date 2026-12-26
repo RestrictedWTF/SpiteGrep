@@ -45,7 +45,7 @@ fn run() -> Result<bool, Box<dyn std::error::Error>> {
                 }
                 "-h" | "--help" => {
                     println!(
-                        "spitegrep [-c] [-jN] [--buffer-kib=N] [--mmap] [--backend=archmage|scalar|ispc|highway] [--strategy=auto|sparse|fused|filtered|regex] PATTERN [PATH|-]\nLF text search. Directories skip dot entries and reparse points, with no ignore processing. Use --mmap only with stable files and -j1. ISPC and Highway require a native build."
+                        "spitegrep [-c] [-jN] [--buffer-kib=N] [--mmap] [--backend=archmage|scalar|ispc|highway] [--strategy=auto|first|sparse|fused|filtered|regex] PATTERN [PATH|-]\nLF text search. Directories skip dot entries and reparse points, with no ignore processing. Use --mmap only with stable files and -j1. ISPC and Highway require a native build."
                     );
                     return Ok(true);
                 }
@@ -55,6 +55,7 @@ fn run() -> Result<bool, Box<dyn std::error::Error>> {
                 flag if flag.starts_with("--strategy=") => {
                     strategy = match &flag[11..] {
                         "auto" => Strategy::Auto,
+                        "first" => Strategy::First,
                         "sparse" => Strategy::Sparse,
                         "fused" => Strategy::Fused,
                         "filtered" => Strategy::Filtered,

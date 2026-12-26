@@ -10,6 +10,7 @@ use std::io::{self, Read};
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Strategy {
     Auto,
+    First,
     Sparse,
     Fused,
     Filtered,
@@ -48,7 +49,7 @@ impl Query {
         } else {
             plan::compile(pattern)
         };
-        let required = if plan.is_none() && strategy == Strategy::Auto {
+        let required = if plan.is_none() && matches!(strategy, Strategy::Auto | Strategy::First) {
             plan::required(pattern)
         } else {
             None
@@ -87,7 +88,7 @@ impl Query {
         src: &[u8],
         mut emit: impl FnMut(&[u8]) -> io::Result<()>,
     ) -> io::Result<u64> {
-        if self.strategy == Strategy::Auto
+        if matches!(self.strategy, Strategy::Auto | Strategy::First)
             && let Backend::Archmage(token) = self.backend
             && let Some(Plan {
                 check: Check::Literals(a, b),
@@ -102,7 +103,12 @@ impl Query {
             } else {
                 None
             };
-            scan::starts(token, src, [a[0], b[0]], |at| {
+            let probe = if self.strategy == Strategy::Auto {
+                scan::Probe::choose(src, a, b)
+            } else {
+                scan::Probe::First([a[0], b[0]])
+            };
+            probe.visit(token, src, |at| {
                 if at < floor {
                     return Ok(());
                 }

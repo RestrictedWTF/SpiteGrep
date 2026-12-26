@@ -30,6 +30,7 @@ fn check(pattern: &str, src: &[u8], widths: &[usize]) {
         };
         for st in [
             Strategy::Auto,
+            Strategy::First,
             Strategy::Sparse,
             Strategy::Fused,
             Strategy::Filtered,
@@ -126,5 +127,24 @@ fn held_out() {
         "client-[A-Z][0-9].*limit=[56][0-9]{2}",
     ] {
         check(p, &data, &[0, 1023]);
+    }
+}
+
+#[test]
+fn adaptive_literals() {
+    let mut data = b"PPP Py PyErr_ PyErr_SetStuff PyErr_Formatter\n".repeat(1200);
+    for len in 0..=70 {
+        data.extend(vec![b'a'; len]);
+        data.extend_from_slice(b"PyErr_SetString PyErr_Format\nalpha_xyz alpha_extra\n");
+    }
+    data.extend_from_slice(b"PyErr_Format");
+    for p in [
+        "PyErr_SetString|PyErr_Format",
+        "alpha_xyz|alpha_extra",
+        "PyErr_|PyErr_Format",
+        "aaaaZ|PQP",
+        "aa|aaaaa",
+    ] {
+        check(p, &data, &[0, 511, 512, 513, 1024, 4093]);
     }
 }

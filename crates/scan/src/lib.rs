@@ -1,4 +1,6 @@
+mod probe;
 use archmage::prelude::*;
+pub use probe::Probe;
 
 #[derive(Clone, Copy, Debug)]
 pub enum Backend {

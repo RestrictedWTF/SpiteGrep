@@ -72,3 +72,27 @@ python tools/lab/results.py
 The pinned tree commits must be present in their respective checkouts. These experiments target the recorded CPU topology with SPITE_CPU=8 and four P-cores at 8, 10, 12 and 14. The launcher and analysis use that layout. Source trees appear under target/b3/trees. Store fresh material in an empty target/b3 directory. Run `python tools/lab/results.py docs/research/b3` to recheck the archived rounds without rebuilding any executable. This rewrites summary.csv with the same statistics.
 
 For the original B2 CLI timings, use a separate checkout at 1ee0296. Later releases explicitly select the B2 strategies in the B2 harness but share the newer CLI.
+
+## B4
+
+Use the B3 source checkouts, reference executable paths, native tools, CPU layout, RUSTFLAGS and `$paths` array above. Preserve a copy of B3 as target/b4/b3.exe before rebuilding. To create a separate comparison build, run these commands from the repository root with B3 history available.
+
+```powershell
+New-Item -Type Directory -Force target/b4
+git archive --format=zip -o target/b4/source.zip eece6fd
+Expand-Archive target/b4/source.zip target/b4/source
+cargo build --manifest-path target/b4/source/Cargo.toml --target-dir target/b4/previous --release --locked --features native
+Copy-Item target/b4/previous/release/spitegrep.exe target/b4/b3.exe
+cargo fmt --all --check
+cargo clippy --workspace --locked --release --all-targets --all-features -- -D warnings
+cargo test --workspace --release --locked --all-features
+cargo build --release --locked --features native
+cargo build -p spitegrep --release --locked --features native --examples
+python tools/lab/windows.py
+python tools/lab/b4.py @paths
+python tools/lab/b4.py @paths --repeat
+python tools/lab/b4.py @paths --checks
+python tools/lab/b4stats.py
+```
+
+Use an empty target/b4 for a new run. The recorded B3 binary is the original measured image. Fresh builds can have different hashes. The Windows launcher regenerates the log, checks the expected results and profiles stable warm input. The process launcher verifies the pinned trees and uses the B3 oracle. The workspace test step builds the probes example with the test profile's panic settings. Leave that binary in place for the checks step, which writes probes.csv. An earlier resident-only pass is archived separately as initial.csv. Recompute the two summary files from archived rounds with `python tools/lab/b4stats.py docs/research/b4`.
