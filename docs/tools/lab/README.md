@@ -1045,3 +1045,32 @@ python tools/lab/b32gate.py docs/research/b32/gate
 ```
 
 See [the runner notes](b32gate.md) for the clock definitions and ordering checks.
+
+## B32 request timing
+
+Use the B32 fixtures with the x86-64-v3 release flags. The catalog phases feature also enables IPC timing. The captures require empty destination paths.
+
+```powershell
+cargo build --manifest-path tools/catalog/Cargo.toml --release --offline --locked --bins --example edits --features phases --target-dir target/b32/gatephase
+python tools/lab/b32gate.py target/b32/handoff/burst target/b32/gatephase/release burst
+python tools/lab/b32gate.py target/b32/handoff/phases target/b32/gatephase/release phases
+python tools/lab/b32handoff.py target/b32/handoff
+```
+
+To regenerate the [archived summaries](../../research/b32/handoff/README.md) use `python tools/lab/b32handoff.py docs/research/b32/handoff`. The [analysis](b32handoff.md) checks the client and host timeline before producing wait and timing reports.
+
+## B32 independent hosts
+
+Build the [research patch](../../research/b32/handoff/duet.diff) against 74ff553 in a separate checkout while keeping the working directory for measurements at the original repository with the B32 fixtures. Use a fresh scratch directory and regular release settings. Keep the phases feature off.
+
+```powershell
+$base = "target/b32/duet"
+git archive --format=zip --output=target/b32/duet-base.zip 74ff553 Cargo.toml Cargo.lock crates tools/catalog tools/bench/Cargo.toml tools/lab/Cargo.toml
+Expand-Archive -LiteralPath target/b32/duet-base.zip -DestinationPath $base
+git apply --directory=$base docs/research/b32/handoff/duet.diff
+cargo build --manifest-path "$base/tools/catalog/Cargo.toml" --release --offline --locked --bins --example edits --target-dir target/b32/duetbin
+python tools/lab/b32duet.py target/b32/replica/warm target/b32/duetbin/release 0 120
+python tools/lab/b32duet.py target/b32/replica/idle target/b32/duetbin/release 250 36
+```
+
+Regenerate the [race summaries](b32duet.md) independently with `python tools/lab/b32duet.py docs/research/b32/handoff/replica/warm` and the same command ending in `replica/idle`. Use `./tools/lab/b32cpu.ps1 -Destination target/b32/background.csv` after the timing runs for a separate [processor counter sample](b32cpu.md).

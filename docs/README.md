@@ -239,5 +239,7 @@
 - [Windows read signals](crates/watch/src/signal.md), [catalog option](tools/catalog/src/live.md#optional-read-signals), [decision](decisions/0032-postings.md#optional-read-signals), [measurements](research/b32/notify/README.md), [collector](tools/lab/b32notify.md) and [commands](tools/lab/README.md#b32-read-signals)
 - [Reader positions](tools/catalog/src/live.md#reader-positions), [matched client trials](research/b32/rank/README.md), [collector](tools/lab/b32pair.md) and [commands](tools/lab/README.md#b32-paired-hosts)
 - [Preparing the archive on wake](research/b32/gate/README.md), [paired runner](tools/lab/b32gate.md) and [commands](tools/lab/README.md#b32-parked-preparation)
+- [Request handoff](research/b32/handoff/README.md), [IPC clocks](crates/ipc/src/timing.md), [analysis](tools/lab/b32handoff.md) and [commands](tools/lab/README.md#b32-request-timing)
+- [Processor counters](tools/lab/b32cpu.md), [DPC analysis](tools/lab/b32dpc.md), [two independent hosts](tools/lab/b32duet.md) and [race commands](tools/lab/README.md#b32-independent-hosts)
 - [Independent reader and archive preparation](research/b32/reader/README.md), [analysis](tools/lab/b32reader.md) and [commands](tools/lab/README.md#b32-file-read-experiments)
 - [Release measurements from both sides of the save](research/b32/clocks/README.md), [report generator](tools/lab/b32view.md) and [reproduction](tools/lab/README.md#b32-release-clocks)

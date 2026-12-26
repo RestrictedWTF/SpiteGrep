@@ -25,3 +25,5 @@ The signal arm pairs the same movable private copy and overlap mailbox as window
 The release driver measures three consecutive instants before fs::write, immediately after its return and immediately after search finishes. The write_close_ns field covers the first interval. The original full_ns field covers the second interval through the complete owned answer. The transaction_ns field spans both using the same start and end. The optional sleep, preparation of the edit bytes, byte oracle, CSV output and resets are outside these clocks. The phases build keeps the historical cross-process format.
 
 The prime arm is identical to signal on the client side. Only the host argument changes. The client records both clocks in regular release mode. Its phases build retains the common timeline and still validates every first reply.
+
+The phases build takes a copy of the client submission timestamps before any reset queries. Submit and swapped bracket the atomic publish. Sleeping records the old mailbox state and sent follows the optional notification. No release CSV columns change.

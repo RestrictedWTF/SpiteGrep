@@ -1,0 +1,11 @@
+# Independent watcher race
+
+[Runner](../../../tools/lab/b32duet.py) · [Research patch](../../research/b32/handoff/duet.diff) · [Measurements](../../research/b32/handoff/README.md#two-independent-hosts)
+
+This test compares one prime service against two independent copies of the same service in parallel. Both arms use the same client executable. It starts the one-host arm first on CPython 725 and Blood. It starts the two-host arm first on CPython 3,196. Both replicas open the same immutable archive and occurrence index and maintain separate live overlays, watchers, handles and registered answers. Every host must report parked before each idle save. The edit, query order, sizes and counts match the B21 schedule. The driver checks complete bytes on every result and both client caches against the oracle. The single-service path performs the same two cache checks on its sole cache. Verification takes place outside the timers.
+
+The patched client submits both requests before starting to copy from its primary cache. It prefers the primary if both replies have arrived or if neither is ready at the end of a bounded poll. If the second host wins, all staged bytes from the primary are ineligible for reuse. The winner supplies the whole owned answer to a callback. Before returning, the client consumes the other reply and updates that cache too. Replay never delays the next call outside the complete clock to let the losing host catch up.
+
+The first clock ends inside the callback when the complete answer is available. Complete ends on return after consuming both replies. Retire measures the difference. Single-host first and complete are identical. Save measures the file write through close. Save_first and transaction include the write through first or complete respectively. The secondary column counts second-host wins. Traffic fields in raw rows describe only the winning copy. They exclude the other host's memory traffic and reply. Both services consume resources even if the secondary never wins.
+
+Run the analysis with only the trial directory to revalidate the pairing and regenerate times.csv. It contains per-pattern and aggregate clocks at each workload, tree and overall. See [the lab guide](README.md#b32-independent-hosts) for commands.

@@ -2,28 +2,15 @@ use crate::Refresh;
 use std::{
     fs::File,
     io::{self, Write},
-    sync::OnceLock,
 };
 
 #[link(name = "kernel32")]
 unsafe extern "system" {
-    fn QueryPerformanceCounter(ticks: *mut i64) -> i32;
-    fn QueryPerformanceFrequency(hz: *mut i64) -> i32;
+
     fn GetCurrentProcessorNumber() -> u32;
 }
 
-pub fn now() -> u64 {
-    static RATE: OnceLock<i64> = OnceLock::new();
-    let hz = *RATE.get_or_init(|| {
-        let mut rate = 0;
-        assert_ne!(unsafe { QueryPerformanceFrequency(&mut rate) }, 0);
-        assert!(rate > 0);
-        rate
-    });
-    let mut ticks = 0;
-    assert_ne!(unsafe { QueryPerformanceCounter(&mut ticks) }, 0);
-    ((ticks as u128 * 1_000_000_000) / hz as u128) as u64
-}
+pub use ipc::timing::now;
 
 pub fn cpu() -> u32 {
     unsafe { GetCurrentProcessorNumber() }
@@ -31,6 +18,7 @@ pub fn cpu() -> u32 {
 
 #[derive(Default)]
 pub(crate) struct Sample {
+    pub receipt: ipc::timing::Receipt,
     pub wake: u64,
     pub collected: u64,
     pub callbacks: u32,
@@ -77,13 +65,14 @@ impl Trace {
         let mut out = io::BufWriter::new(self.file);
         writeln!(
             out,
-            "serial,wake,collected,callbacks,enter,refreshed,updated,published,host_start,host_end,paths,changed,rescan,drain_ns,read_ns,transfer_ns,armed,signals,wakes,parked_breaks,probe,probed,success,prepared"
+            "serial,wake,collected,callbacks,enter,refreshed,updated,published,host_start,host_end,paths,changed,rescan,drain_ns,read_ns,transfer_ns,armed,signals,wakes,parked_breaks,probe,probed,success,prepared,wait,returned,slot,timeouts,peek,checked,ready,first_ns,last_ns"
         )?;
         for s in self.samples {
             let r = s.refresh;
+            let h = s.receipt;
             writeln!(
                 out,
-                "{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{}",
+                "{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{}",
                 s.serial,
                 s.wake,
                 s.collected,
@@ -107,7 +96,16 @@ impl Trace {
                 s.probe,
                 s.probed,
                 s.success,
-                s.prepared
+                s.prepared,
+                h.wait,
+                h.returned,
+                h.slot,
+                h.timeouts,
+                h.peek,
+                h.checked,
+                h.ready,
+                r.first_ns,
+                r.last_ns
             )?;
         }
         out.flush()

@@ -59,3 +59,7 @@ Keep an exact name, live rank and optional original rank with each of the eight 
 Expose `prime` as an explicit experiment for compatible in-place writers. Keep ordinary reopen as the default. Distinguish an actual event wake from an active poll in the mailbox and distinguish a successful read break from a failed completion. Only allow an archive metadata query when a wake supplies one clean break, the pending batch gains a single eligible path, both buffers exist and no request is already waiting. Failures of the optional probe have no bearing on source validity. This deliberately avoids scheduling an archive query on every edit during active polling.
 
 The cost can overlap the write or extend beyond it. Report both client clocks and a separate instrumented coverage check in the [parked comparison](../research/b32/gate/README.md). No extension to the spin budget or scheduler controls is required.
+
+## Distinguishing listener delay from preparation
+
+Retain the existing disconnect timeout. In [the timed IPC study](../research/b32/handoff/README.md), every liveness check completed before the write returned. Keep request and receipt timestamps thread-local behind the timing feature with no shared format changes. Continue with a single host. Two independently maintained overlays cost more even when only the first reply is timed. Processor-level associations warrant a concurrent trace and no scheduler overrides.

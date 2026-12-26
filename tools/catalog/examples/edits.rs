@@ -361,7 +361,7 @@ fn main() -> io::Result<()> {
     if remote.is_some() {
         write!(
             bytes,
-            ",serial,saving,closed,applied,finished,client_start,client_end"
+            ",serial,saving,closed,applied,finished,client_start,client_end,submit,swapped,sleeping,sent"
         )?;
     } else {
         write!(
@@ -451,9 +451,13 @@ fn main() -> io::Result<()> {
         #[cfg(feature = "phases")]
         let after = unsafe { GetCurrentProcessorNumber() };
         #[cfg(feature = "phases")]
-        let endpoint = remote
-            .as_ref()
-            .map(|r| (r.timing, catalog::timeline::now()));
+        let endpoint = remote.as_ref().map(|r| {
+            (
+                r.timing,
+                catalog::timeline::now(),
+                ipc::timing::submission(),
+            )
+        });
         if let Some(live) = &engine {
             assert!(
                 live.revision() > before && !refresh.rescanned,
@@ -501,10 +505,14 @@ fn main() -> io::Result<()> {
             end.duration_since(saving).as_nanos()
         )?;
         #[cfg(feature = "phases")]
-        if let Some(([serial, applied], finished)) = endpoint {
+        if let Some(([serial, applied], finished, push)) = endpoint {
             write!(
                 bytes,
-                ",{serial},{began},{closed},{applied},{finished},{cpu},{after}"
+                ",{serial},{began},{closed},{applied},{finished},{cpu},{after},{},{},{},{}",
+                push.begin,
+                push.end,
+                u8::from(push.sleeping),
+                push.sent
             )?;
         } else {
             write!(

@@ -4,6 +4,8 @@ mod edit;
 pub use edit::{Edit, edit_lines, parse_edits};
 mod event;
 mod mailbox;
+#[cfg(feature = "timing")]
+pub mod timing;
 use mailbox::Mailbox;
 mod shared;
 use shared::{CAP, Region};

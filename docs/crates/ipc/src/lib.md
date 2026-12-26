@@ -80,3 +80,5 @@ B32 also exports [PendingWindow and CompletedWindow](lines.md#owned-replies-with
 ## Dispatch source
 
 Listener::run_dispatch distinguishes Dispatch::Poll for an active wait, Dispatch::Wake for a watched event returned by the OS wait and Dispatch::Request for a submitted query. The existing run_interruptible adapter maps Poll and Wake to None. The interruption callback and reply sink keep their previous contract. A wake indicates how the callback was entered. More than one event may have completed by the time the callback drains the watcher.
+
+The optional [timing module](timing.md) exposes thread-local request measurements for diagnostic builds. It shares no data between processes.

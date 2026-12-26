@@ -13,3 +13,5 @@ B16 uses a wait set containing the request event first and, when configured, a d
 ## B19 directory event vector
 
 `wait_io` accepts up to 63 additional handles. Slot zero always contains the request event, so it wins simultaneous readiness. A result index from one through the number of extra handles invokes directory maintenance. Each wait uses a fixed stack array and retains the 250 ms pipe liveness check. Reply waits pass an empty slice.
+
+With [timing](timing.md) enabled, record the first wait, final returned event slot, timeout count and most recent PeekNamedPipe start and end. The 250 ms timeout and wait order stay unchanged.

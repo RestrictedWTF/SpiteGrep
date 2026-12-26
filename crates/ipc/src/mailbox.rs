@@ -102,12 +102,18 @@ impl Mailbox {
             }
         }
         request.len.store(query.len() as u64, Relaxed);
+        #[cfg(feature = "timing")]
+        let begin = super::timing::now();
         let prior = request.state.swap(READY, AcqRel);
+        #[cfg(feature = "timing")]
+        let end = super::timing::now();
         if let Some(pair) = &self.events
             && (!self.adaptive || prior == SLEEP)
         {
             pair.signal()?;
         }
+        #[cfg(feature = "timing")]
+        super::timing::submitted(begin, end, prior == SLEEP);
         if query.len() > INLINE {
             pipe.write_all(format!("{query}\n").as_bytes())?;
         } else if self.events.is_none() && prior == SLEEP {
@@ -148,6 +154,8 @@ impl Mailbox {
         poll: bool,
         mut idle: impl FnMut(super::Dispatch<'_>) -> Option<bool>,
     ) -> io::Result<bool> {
+        #[cfg(feature = "timing")]
+        super::timing::reset();
         let request = &self.control().request;
         let asleep = if let Some(pair) = &self.events {
             let sleep = if poll && self.linger && self.burst && !event.is_empty() {
@@ -209,6 +217,8 @@ impl Mailbox {
         if request.state.load(Acquire) != READY {
             return Err(io::Error::other("missing request"));
         }
+        #[cfg(feature = "timing")]
+        super::timing::ready();
         let len = request.len.load(Relaxed) as usize;
         if len > LIMIT {
             return Err(io::Error::other("invalid request size"));

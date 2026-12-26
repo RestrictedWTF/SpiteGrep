@@ -24,6 +24,10 @@ pub struct Refresh {
     #[cfg(feature = "phases")]
     pub transfer_ns: u128,
     #[cfg(feature = "phases")]
+    pub first_ns: u128,
+    #[cfg(feature = "phases")]
+    pub last_ns: u128,
+    #[cfg(feature = "phases")]
     pub copy_ns: u128,
 }
 
@@ -55,7 +59,13 @@ impl Reader {
             temporary = watch.open_relative(path)?;
             &temporary
         };
+        #[cfg(feature = "phases")]
+        let first = Instant::now();
         let size = Stamp::query(file, true)?;
+        #[cfg(feature = "phases")]
+        {
+            stats.first_ns += first.elapsed().as_nanos();
+        }
         let len = usize::try_from(size.len).map_err(io::Error::other)?;
         self.bytes.resize(len, 0);
         #[cfg(feature = "phases")]
@@ -72,8 +82,14 @@ impl Reader {
         {
             stats.transfer_ns += start.elapsed().as_nanos();
         }
+        #[cfg(feature = "phases")]
+        let last = Instant::now();
         if retain && size != Stamp::query(file, true)? {
             return Err(io::Error::other("file changed during refresh"));
+        }
+        #[cfg(feature = "phases")]
+        if retain {
+            stats.last_ns += last.elapsed().as_nanos();
         }
         Ok(())
     }
@@ -562,6 +578,7 @@ impl<'a> Watched<'a> {
             #[cfg(feature = "phases")]
             {
                 sample.enter = timeline::now();
+                sample.receipt = ipc::timing::receipt();
                 sample.first_cpu = timeline::cpu();
             }
             if request == "resync" {

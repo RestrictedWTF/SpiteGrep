@@ -1,0 +1,314 @@
+--- a/crates/ipc/src/lib.rs
++++ b/crates/ipc/src/lib.rs
+@@ -705,6 +705,10 @@
+                 .write_all(format!("{query}\n").as_bytes())?;
+             None
+         };
++        self.parts(direct, flat)
++    }
++
++    fn parts(&mut self, direct: Option<Response>, flat: bool) -> io::Result<Parts<'_>> {
+         let response = match direct {
+             Some(r) => r,
+             None => reply(&mut self.reader, &mut self.buffer)?,
+--- a/crates/ipc/src/lines.rs
++++ b/crates/ipc/src/lines.rs
+@@ -397,6 +397,90 @@
+ }
+
+ impl Channel {
++    fn launch(&mut self, pattern: &str, lines: &Lines) -> io::Result<(u64, u64)> {
++        if self.broken {
++            return Err(invalid());
++        }
++        let base = if lines
++            .owner
++            .as_ref()
++            .is_some_and(|id| Arc::ptr_eq(id, &self.identity))
++        {
++            lines.version
++        } else {
++            0
++        };
++        let query = format!("auto\tblocks-v1\t{base}\t{pattern}");
++        super::validate(&query)?;
++        self.broken = true;
++        self.buffer.clear();
++        let prior = self
++            .mailbox
++            .as_ref()
++            .ok_or_else(invalid)?
++            .begin(&query, self.reader.get_mut())?;
++        Ok((base, prior))
++    }
++    fn drain_update(&mut self, lines: &mut Lines, (base, prior): (u64, u64)) -> io::Result<()> {
++        let owner = Arc::clone(&self.identity);
++        let direct = self.mailbox.as_ref().ok_or_else(invalid)?.receive(
++            self.reader.get_mut(),
++            prior,
++            |_| {},
++        )?;
++        let response = self.parts(direct, true)?;
++        lines.apply(base, response.slices[0], response.matches)?;
++        lines.owner = Some(owner);
++        Ok(())
++    }
++    pub fn race(
++        &mut self,
++        peer: &mut Self,
++        pattern: &str,
++        left: &mut Lines,
++        right: &mut Lines,
++        mut output: Vec<u8>,
++        publish: impl FnOnce(CompletedWindow, u64, bool, usize),
++    ) -> io::Result<()> {
++        let a = self.launch(pattern, left)?;
++        let b = peer.launch(pattern, right)?;
++        let first = self.mailbox.as_ref().unwrap();
++        let second = peer.mailbox.as_ref().unwrap();
++        let start = std::time::Instant::now();
++        let original = left.len;
++        output.clear();
++        let padding = if original >= 32768 && output.capacity() >= 1024 {
++            1024
++        } else {
++            0
++        };
++        output.resize(padding, 0);
++        let through = left.stage(&mut output, &|| !first.complete() && !second.complete());
++        while !first.complete() && !second.complete() && start.elapsed().as_micros() < 160 {
++            std::hint::spin_loop();
++        }
++        let fallback = !first.complete() && second.complete();
++        let (winner, cache, pending, other, idle, retire) = if fallback {
++            (peer, right, b, self, left, a)
++        } else {
++            (self, left, a, peer, right, b)
++        };
++        winner.drain_update(cache, pending)?;
++        let matches = cache.matches();
++        let payload = cache.transferred();
++        let done = PendingWindow {
++            copy: PendingCopy {
++                lines: cache,
++                output,
++                through: if fallback { None } else { through },
++            },
++            padding,
++            original,
++        }
++        .finish();
++        publish(done, matches, fallback, payload);
++        other.drain_update(idle, retire)
++    }
+     pub fn stage_window<'a>(
+         &mut self,
+         pattern: &str,
+--- a/crates/ipc/src/mailbox.rs
++++ b/crates/ipc/src/mailbox.rs
+@@ -94,6 +94,10 @@
+         pipe: &mut File,
+         prepare: impl FnOnce(&dyn Fn() -> bool),
+     ) -> io::Result<Option<Response>> {
++        let prior = self.begin(query, pipe)?;
++        self.receive(pipe, prior, prepare)
++    }
++    pub(super) fn begin(&self, query: &str, pipe: &mut File) -> io::Result<u64> {
+         let Control { request, answer } = self.control();
+         answer.state.store(IDLE, Relaxed);
+         if query.len() <= INLINE {
+@@ -113,6 +117,18 @@
+         } else if self.events.is_none() && prior == SLEEP {
+             pipe.write_all(b"\n")?;
+         }
++        Ok(prior)
++    }
++    pub(super) fn complete(&self) -> bool {
++        self.control().answer.state.load(Acquire) != IDLE
++    }
++    pub(super) fn receive(
++        &self,
++        pipe: &mut File,
++        prior: u64,
++        prepare: impl FnOnce(&dyn Fn() -> bool),
++    ) -> io::Result<Option<Response>> {
++        let answer = &self.control().answer;
+         if let Some(pair) = &self.events {
+             if self.burst {
+                 prepare(&|| answer.state.load(Acquire) == IDLE);
+--- a/tools/catalog/examples/edits.rs
++++ b/tools/catalog/examples/edits.rs
+@@ -52,13 +52,18 @@
+     traffic: [usize; 3],
+     window: bool,
+     owned: Option<ipc::CompletedWindow>,
++    peer: Option<Box<Remote>>,
++    ready: Option<Instant>,
++    second: bool,
+     #[cfg(feature = "phases")]
+     timing: [u64; 2],
+ }
+
+ impl Remote {
+     fn start(dir: &Path, mode: &str) -> io::Result<Self> {
+-        let name = format!("sg32-{}", std::process::id());
++        let pair = mode == "duet";
++        let name = format!("sg32-{}-{mode}", std::process::id());
++        let mode = if pair { "prime" } else { mode };
+         let host = env::current_exe()?
+             .parent()
+             .unwrap()
+@@ -88,6 +93,9 @@
+             traffic: [0; 3],
+             window: matches!(mode, "window" | "signal" | "prime"),
+             owned: None,
++            peer: None,
++            ready: None,
++            second: false,
+             #[cfg(feature = "phases")]
+             timing: [0; 2],
+         };
+@@ -103,6 +111,9 @@
+                 ipc::Channel::burst(&remote.name)?
+             },
+         );
++        if pair {
++            remote.peer = Some(Box::new(Self::start(dir, "prime")?));
++        }
+         Ok(remote)
+     }
+     fn search(
+@@ -116,6 +127,24 @@
+                 .owned
+                 .take()
+                 .map_or_else(|| std::mem::take(out), ipc::CompletedWindow::recycle);
++            if let Some(other) = &mut self.peer {
++                let mut count = 0;
++                self.channel.as_mut().unwrap().race(
++                    other.channel.as_mut().unwrap(),
++                    &queries[q].0,
++                    &mut self.lines[q],
++                    &mut other.lines[q],
++                    storage,
++                    |done, n, second, payload| {
++                        self.traffic = [payload, done.staged, done.retained];
++                        self.owned = Some(done);
++                        self.second = second;
++                        count = n;
++                        self.ready = Some(Instant::now());
++                    },
++                )?;
++                return Ok(count);
++            }
+             let stage = self.channel.as_mut().unwrap().stage_window(
+                 &queries[q].0,
+                 &mut self.lines[q],
+@@ -148,7 +177,22 @@
+         *out = done.bytes;
+         Ok(n)
+     }
++    fn verify(&self, q: usize, expected: &(u64, Vec<u8>)) {
++        let other = self.peer.as_deref().unwrap_or(self);
++        for lines in [&self.lines[q], &other.lines[q]] {
++            assert_eq!(lines.matches(), expected.0);
++            let mut at = 0;
++            for part in lines.slices() {
++                assert!(expected.1[at..].starts_with(part));
++                at += part.len();
++            }
++            assert_eq!(at, expected.1.len());
++        }
++    }
+     fn finish(mut self) -> io::Result<()> {
++        if let Some(other) = self.peer.take() {
++            other.finish()?;
++        }
+         self.channel.take();
+         ipc::request(&self.name, "stop", io::sink())?;
+         assert!(self.child.wait()?.success());
+@@ -253,6 +297,7 @@
+             | "window"
+             | "signal"
+             | "prime"
++            | "duet"
+             | "strict"
+     ));
+     let pause = args[3].parse::<u64>().unwrap();
+@@ -313,7 +358,7 @@
+     let mut remote = None;
+     if matches!(
+         arm,
+-        "shared" | "adaptive" | "overlap" | "window" | "signal" | "prime" | "strict"
++        "shared" | "adaptive" | "overlap" | "window" | "signal" | "prime" | "duet" | "strict"
+     ) {
+         remote = Some(Remote::start(&dir, arm)?);
+     } else if arm == "pipe" {
+@@ -341,6 +386,9 @@
+         } else {
+             pipe.as_mut().unwrap().search(i, &mut out)?
+         };
++        if let Some(client) = &remote {
++            client.verify(i, &answers[i][0]);
++        }
+         assert_eq!(n, answers[i][0].0);
+         assert!(
+             result(&remote, &out) == answers[i][0].1,
+@@ -370,7 +418,7 @@
+         )?;
+     }
+     if remote.is_some() {
+-        write!(bytes, ",payload,staged,kept")?;
++        write!(bytes, ",payload,staged,kept,available_ns,secondary")?;
+     }
+     writeln!(bytes)?;
+     for row in schedule.lines().skip(1) {
+@@ -414,6 +462,9 @@
+             && let Some(client) = &remote
+         {
+             assert!(client.channel.as_ref().unwrap().server_sleeping());
++            if let Some(other) = &client.peer {
++                assert!(other.channel.as_ref().unwrap().server_sleeping());
++            }
+         }
+         #[cfg(feature = "phases")]
+         let cpu = unsafe { GetCurrentProcessorNumber() };
+@@ -466,6 +517,16 @@
+             count == expected.0 && result(&remote, &out) == expected.1,
+             "mismatch {row}"
+         );
++        let mut available = full;
++        let mut secondary = false;
++        if let Some(client) = &remote {
++            client.verify(q, expected);
++            if client.peer.is_some() {
++                available = client.ready.unwrap().duration_since(start).as_nanos();
++                assert!(available <= full);
++                secondary = client.second;
++            }
++        }
+         let reply_bytes = result(&remote, &out).len();
+         let traffic = remote.as_ref().map(|client| client.traffic);
+         if round == limit - 1 {
+@@ -482,6 +543,9 @@
+                     } else {
+                         pipe.as_mut().unwrap().search(i, &mut out)?
+                     };
++                    if let Some(client) = &remote {
++                        client.verify(i, &expected[0]);
++                    }
+                     assert!(n == expected[0].0 && result(&remote, &out) == expected[0].1);
+                 }
+             }
+@@ -518,7 +582,11 @@
+             )?;
+         }
+         if let Some([payload, staged, kept]) = traffic {
+-            writeln!(bytes, ",{payload},{staged},{kept}")?;
++            writeln!(
++                bytes,
++                ",{payload},{staged},{kept},{available},{}",
++                u8::from(secondary)
++            )?;
+         } else {
+             writeln!(bytes)?;
+         }

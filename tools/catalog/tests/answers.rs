@@ -731,7 +731,14 @@ fn shared_protocol(policy: &str) {
             let last = format!("Aaa {i:02}\n");
             fs::write(&y, &last).unwrap();
             output.clear();
+            #[cfg(feature = "phases")]
+            let begin = ipc::timing::now();
             let stage = overlap.stage_copy("Aaa", &mut lines, output).unwrap();
+            #[cfg(feature = "phases")]
+            {
+                let sent = ipc::timing::submission();
+                assert!([begin, sent.begin, sent.end, sent.sent, ipc::timing::now()].is_sorted());
+            }
             assert_eq!(stage.matches(), 2);
             output = stage.finish().bytes;
             assert_eq!(output, format!("a:Aaa!\ny:{last}").as_bytes());
@@ -785,7 +792,12 @@ fn shared_protocol(policy: &str) {
                 .split(',')
                 .map(|v| v.parse::<u64>().unwrap())
                 .collect::<Vec<_>>();
-            assert_eq!(nums.len(), 24);
+            assert_eq!(nums.len(), 33);
+            assert!(0 < nums[30] && nums[30] <= nums[4]);
+            assert!(nums[24] <= nums[25] && nums[25] <= nums[30]);
+            assert_eq!(nums[27] == 0, nums[28] == 0 && nums[29] == 0);
+            assert!(nums[28] <= nums[29] && nums[29] <= nums[30]);
+            assert!(nums[31] + nums[32] + nums[15] <= nums[14]);
             assert_eq!(nums[0], i as u64 + 1);
             assert!(nums[4] > 0 && nums[4..8].is_sorted());
             arms += nums[16];

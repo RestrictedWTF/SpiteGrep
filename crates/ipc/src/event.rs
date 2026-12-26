@@ -62,22 +62,34 @@ impl Event {
         for (dst, src) in handles[1..].iter_mut().zip(extra) {
             *dst = src.as_raw_handle();
         }
+        #[cfg(feature = "timing")]
+        super::timing::wait();
         loop {
-            match unsafe {
-                WaitForMultipleObjects(1 + extra.len() as u32, handles.as_ptr(), 0, 250)
-            } {
+            let result =
+                unsafe { WaitForMultipleObjects(1 + extra.len() as u32, handles.as_ptr(), 0, 250) };
+            #[cfg(feature = "timing")]
+            if result <= extra.len() as u32 {
+                super::timing::returned(result);
+            }
+            match result {
                 WAIT_OBJECT_0 => return Ok(false),
                 index if index as usize <= extra.len() => return Ok(true),
-                WAIT_TIMEOUT => check(unsafe {
-                    PeekNamedPipe(
-                        pipe.as_raw_handle(),
-                        null_mut(),
-                        0,
-                        null_mut(),
-                        null_mut(),
-                        null_mut(),
-                    )
-                })?,
+                WAIT_TIMEOUT => {
+                    #[cfg(feature = "timing")]
+                    let begin = super::timing::now();
+                    check(unsafe {
+                        PeekNamedPipe(
+                            pipe.as_raw_handle(),
+                            null_mut(),
+                            0,
+                            null_mut(),
+                            null_mut(),
+                            null_mut(),
+                        )
+                    })?;
+                    #[cfg(feature = "timing")]
+                    super::timing::checked(begin);
+                }
                 _ => return Err(io::Error::last_os_error()),
             }
         }

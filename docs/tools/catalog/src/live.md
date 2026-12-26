@@ -65,3 +65,5 @@ Watched::serve_primed takes the original Mapping and enables the same retained r
 Require a Dispatch::Wake callback, one ordinary successful file signal completion and an empty pending path set at entry. Collect the directory queue and skip preparation if there is notification loss, a structural event, more than one path, no known original position, empty original or scratch bytes, or a pending client interruption. Ordinary polling and client dispatch never issue this query. A long pause within a burst can still allow a real wake. The stamp operation is synchronous and can finish after the client submits a request.
 
 Continue with the same page-bounded cache hints. The eventual refresh drains the queue and performs the full live read with the ordinary stamp checks. See [the measurements](../../../research/b32/gate/README.md).
+
+In a phases build, save the current mailbox receipt at handler entry. The reader also times each file stamp lookup separately while preserving the enclosing file timer and the original pre-read and post-read checks.

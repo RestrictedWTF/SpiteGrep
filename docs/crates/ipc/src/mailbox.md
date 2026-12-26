@@ -45,3 +45,5 @@ When the listener explicitly opts in, the client uses overlap and the listener h
 [Results and rejected event probe](../../../research/b32/dispatch/README.md)
 
 The overlap callback now passes Dispatch::Poll during active polling. An auxiliary event accepted by wait_io leads to Dispatch::Wake. If a burst request wins the state transition the listener handles that request directly. A timeout that merely checks pipe liveness never calls the watcher. The 250 ms liveness timeout, 600 µs burst budget and 300 µs post-notification budget are unchanged. A Wake by itself cannot establish the duration of an OS sleep.
+
+The [diagnostic timing feature](timing.md) brackets the ready-state swap, records the prior sleep state, and marks completion of the optional signal. The receiver clears the previous receipt on entry and timestamps the ready-state validation before copying or decoding the inline request.

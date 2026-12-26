@@ -29,3 +29,7 @@ The independent protocol test runs against both retain and signal. It verifies s
 The reader-position regression creates twelve files, edits one, then adds a file that sorts before the originals. Repeated writes cover more than eight paths, including the new path with no saved rank. Restoration, eviction, movement of all live positions and eventual removal of the new path run with and without retained handles. Registered and unregistered line output and counts must agree with the scalar scan.
 
 The prime service runs the same end-to-end checks as retain and signal. With phase tracing enabled the test checks receipt of read breaks, verifies every probe is bounded by a qualifying wake and dispatch, requires a successful sample for prime and rejects any probe for other modes.
+
+The 33-field diagnostic host format must preserve ordering between event wait, optional timeout, event return, readiness and handler entry. Check that both file stamp durations and transfer combined fit inside reader elapsed time.
+
+Also bracket every overlap submission in the repeated save loop. Its local publication timestamps must be ordered inside the call.
