@@ -508,7 +508,7 @@ impl Tree {
         Ok(())
     }
 
-    pub fn idle(&mut self) -> io::Result<u64> {
+    pub fn idle(&mut self, interrupted: &dyn Fn() -> bool) -> io::Result<u64> {
         let watch = self
             .watch
             .as_mut()
@@ -520,10 +520,19 @@ impl Tree {
         watch.collect(&mut self.pending)?;
         for (i, path, _) in &self.handles {
             if self.pending.paths.contains(path) {
-                let bytes = self.docs[*i].document.bytes();
-                blocks::prefetch::<64>(&bytes[..bytes.len().min(512 * 1024)]);
-                if let Some((_, buf)) = self.spare.iter().find(|(slot, _)| slot == i) {
-                    blocks::prefetch::<64>(&buf[..buf.len().min(512 * 1024)]);
+                let old = self.docs[*i].document.bytes();
+                let spare = self
+                    .spare
+                    .iter()
+                    .find(|(slot, _)| slot == i)
+                    .map_or(&[][..], |(_, v)| v.as_slice());
+                for buf in [old, spare] {
+                    for chunk in buf[..buf.len().min(512 * 1024)].chunks(16384) {
+                        if interrupted() {
+                            return Ok(1);
+                        }
+                        blocks::prefetch::<64>(chunk);
+                    }
                 }
             }
         }
@@ -1110,15 +1119,35 @@ mod tests {
         for size in 1..=8 {
             fs::write(&path, vec![b'a'; size]).unwrap();
             assert!((WAIT_OBJECT_0..WAIT_OBJECT_0 + 5).contains(&wait(1000)));
-            assert_eq!(tree.idle().unwrap(), 1);
+            assert_eq!(tree.idle(&|| false).unwrap(), 1);
             assert!(tree.pending.paths.contains(Path::new("a")));
             if tree.watch.as_ref().unwrap().needs_refill() {
-                assert_eq!(tree.idle().unwrap(), 0);
+                assert_eq!(tree.idle(&|| false).unwrap(), 0);
             }
             assert_eq!(wait(0), WAIT_TIMEOUT);
             tree.automatic().unwrap();
             assert_eq!(tree.docs[0].document.bytes().len(), size);
         }
+        let before = vec![b'x'; 512 * 1024];
+        fs::write(&path, before).unwrap();
+        tree.automatic().unwrap();
+        tree.rearm().unwrap();
+        let after = vec![b'y'; 512 * 1024 + 1];
+        fs::write(&path, &after).unwrap();
+        assert!((WAIT_OBJECT_0..WAIT_OBJECT_0 + 5).contains(&wait(1000)));
+        let calls = std::cell::Cell::new(0);
+        assert_eq!(
+            tree.idle(&|| {
+                calls.set(calls.get() + 1);
+                calls.get() == 2
+            })
+            .unwrap(),
+            1
+        );
+        assert_eq!(calls.get(), 2);
+        assert!(tree.pending.paths.contains(Path::new("a")));
+        tree.automatic().unwrap();
+        assert_eq!(tree.docs[0].document.bytes(), after);
         drop(tree);
         fs::remove_file(path).unwrap();
         fs::remove_dir(root).unwrap();

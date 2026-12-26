@@ -63,3 +63,7 @@ The service can duplicate the tree notification event and call the tree's idle h
 ## B19 event collection
 
 `Session::events` returns owned duplicates of every active watch slot, or an empty vector when no directory is watched. `idle` forwards a maintenance result to the listener. A nonzero result opens a short polling window on the opt-in burst transport. A zero result indicates refill, so the listener can return directly to the kernel wait. A normal request always performs the automatic check before obtaining results.
+
+## B20 · Yielding to an incoming search
+
+The private session's `idle` accepts a borrowed predicate from the listener. Only the active tree uses it. A query still runs automatic refresh before accessing its cached results. The predicate carries no path, text or editor revision.

@@ -807,3 +807,32 @@ fn burst_falls_back_to_frames_and_reuses_the_connection() {
         n as u64
     );
 }
+
+#[test]
+fn burst_rereads_every_edit_during_preparation() {
+    let server = Server::with_options("burst-preempt", &["--eager", "--cache-lines"]);
+    let path = server.path.join("a");
+    let mut client = ipc::Channel::burst(&server.name).unwrap();
+    let mut lines = ipc::Lines::default();
+    let mut out = Vec::new();
+    let mut body = b"unmatched\n".repeat(48000);
+    for round in 0..96 {
+        let offset = (round * 379 % 47000) * 10;
+        let row = format!("hit-{round:05}\n");
+        body[offset..offset + 10].copy_from_slice(row.as_bytes());
+        fs::write(&path, &body).unwrap();
+        if round % 3 == 0 {
+            std::thread::sleep(std::time::Duration::from_millis(1));
+        }
+        assert_eq!(
+            client
+                .update_for_copy("hit-", &mut lines, &mut out)
+                .unwrap(),
+            1
+        );
+        lines.copy_into(&mut out);
+        assert_eq!(out, format!("{}:{row}", path.display()).as_bytes());
+        assert_eq!(client.request("auto\tcount\thit-").unwrap().matches, 1);
+        body[offset..offset + 10].copy_from_slice(b"unmatched\n");
+    }
+}

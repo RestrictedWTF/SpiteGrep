@@ -170,8 +170,16 @@ impl Listener {
 
     pub fn run_events(
         &self,
-        mut event: Vec<OwnedHandle>,
+        event: Vec<OwnedHandle>,
         mut handle: impl FnMut(Option<&str>, &mut Sink<'_>) -> io::Result<u64>,
+    ) -> io::Result<()> {
+        self.run_interruptible(event, |query, _, out| handle(query, out))
+    }
+
+    pub fn run_interruptible(
+        &self,
+        mut event: Vec<OwnedHandle>,
+        mut handle: impl FnMut(Option<&str>, &dyn Fn() -> bool, &mut Sink<'_>) -> io::Result<u64>,
     ) -> io::Result<()> {
         let raw = self.0.as_raw_handle();
         loop {
@@ -197,7 +205,7 @@ impl Listener {
             let mut mailbox: Option<Mailbox> = None;
             while let Ok(true) = match &mailbox {
                 Some(ctrl) => ctrl.next(&mut reader, &mut line, &mut event, || {
-                    let activity = handle(None, &mut |_, _| Ok(())).ok()?;
+                    let activity = handle(None, &|| ctrl.interrupted(), &mut |_, _| Ok(())).ok()?;
                     if activity != 0
                         && split
                         && let Some(view) = &region
@@ -264,7 +272,7 @@ impl Listener {
                 let mut offset = 0;
                 let mut patched = false;
                 let mut gap = 0..0;
-                let result = handle(Some(&line), &mut |bytes, patch| {
+                let result = handle(Some(&line), &|| false, &mut |bytes, patch| {
                     if let Some(view) = mapped.as_mut() {
                         if patched {
                             return Err(io::Error::other("unexpected data after cached answer"));

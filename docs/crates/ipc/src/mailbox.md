@@ -27,3 +27,9 @@ The `split-v1` handshake uses paired events without a polling interval. The park
 `burst-v1` uses the adaptive state machine with a different polling policy. The server advertises sleep immediately while idle. After a directory collection, it attempts to switch the request from sleeping to idle. If that transition succeeds, the server polls for at most 300 µs and accepts a request directly. A producer seeing idle omits the signal. If a client has already claimed the sleeping state, the server consumes its pending signal. This avoids leaving a stale wake for the next exchange. Refills have no polling window. Client closure remains a terminal state.
 
 After publishing, a burst client can issue cache hints while the answer is pending. It then polls for up to 160 µs before using the existing event wait. A waiting producer or consumer observes shared data through the existing release and acquire ordering. These are time budgets for polling, with possible scheduler overruns. A sustained stream of directory changes can still cause substantial active CPU time.
+
+## B20 · Claim the wait before prefetch
+
+On a directory wake, the burst server attempts `SLEEP → IDLE` before invoking the idle callback. If that fails, the client has already published a request or closed the channel and owes a signal. Consume that auto-reset signal before reading the state. On success, a client that observes `IDLE` publishes directly. An acquire load lets the callback end optional preparation early.
+
+After the callback, use the same compare-exchange as other polling paths to restore `SLEEP` or accept a racing request. A real collection allows the existing 300 µs poll budget. A refill or callback failure uses zero. Failure also disables the extra events for that connection. Closing remains terminal. The client and reply protocol are unchanged.

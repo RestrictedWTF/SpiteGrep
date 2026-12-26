@@ -53,12 +53,15 @@ def verify():
 
 
 def run(arm):
-    mode, exe, rounds = ARMS[arm]
-    root = ROOT / arm
+    version = "0.18.0" if arm in ("base", "reftrace") else "0.19.0"
+    measure(ROOT, arm, RELEASE / "launch.exe", ARMS[arm][1], version)
+
+
+def measure(folder, arm, launcher, exe, version):
+    mode, _, rounds = ARMS[arm]
+    root = folder / arm
     root.mkdir(parents=True, exist_ok=True)
     verify()
-    launcher = RELEASE / "launch.exe"
-    version = "0.18.0" if arm in ("base", "reftrace") else "0.19.0"
     if (
         subprocess.check_output([exe, "--version"], text=True).strip()
         != "spitegrep " + version

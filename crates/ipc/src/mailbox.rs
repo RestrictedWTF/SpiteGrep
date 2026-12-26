@@ -153,18 +153,20 @@ impl Mailbox {
             )? || !self.adaptive
             {
                 while pair.wait_io(pipe.get_ref(), event)? {
-                    let Some(changed) = idle() else {
-                        event.clear();
-                        continue;
-                    };
-                    if changed
-                        && self.burst
+                    let polling = self.burst
                         && request
                             .state
                             .compare_exchange(SLEEP, IDLE, AcqRel, Acquire)
-                            .is_ok()
-                        && !parked(&request.state, 300)?
-                    {
+                            .is_ok();
+                    if self.burst && !polling {
+                        pair.wait(pipe.get_ref())?;
+                        break;
+                    }
+                    let active = idle().unwrap_or_else(|| {
+                        event.clear();
+                        false
+                    });
+                    if polling && !parked(&request.state, if active { 300 } else { 0 })? {
                         break;
                     }
                 }
@@ -205,6 +207,10 @@ impl Mailbox {
         validate(line)?;
         request.state.store(IDLE, Release);
         Ok(true)
+    }
+
+    pub(super) fn interrupted(&self) -> bool {
+        self.burst && self.control().request.state.load(Acquire) != IDLE
     }
 
     pub(super) fn sleeping(&self) -> bool {

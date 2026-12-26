@@ -466,3 +466,34 @@ if ($LASTEXITCODE) { throw 'B19 campaign' }
 ```
 
 Use `python tools/lab/b19.py docs/research/b19` to validate and regenerate every summary directly from the published CSVs. See [method and sample sizes](b19.md).
+
+## B20
+
+Use the B19 setup and B10 fixtures. Copy the released B19 launcher and phase-enabled service from the `e4309e0` build into `target/b20/launch.exe` and `target/b20/b19trace.exe`. Preserve the exact [launcher identity](../../research/b19/burst/programs.csv) to validate against the historical results. For a new machine or different launcher, collect a fresh B19 baseline with the same launcher first and compare within that pair. The archived comparison enforces the recorded launcher hash.
+
+Run from the repository root with the Windows Performance Toolkit installed, sufficient free space for two ETLs and a CSV dump per service, and no competing kernel logger. Run only one writer at a time. Use a normal-priority parent shell with all CPUs eligible. Each capture starts a separate elevated logger. The service and launcher inherit the normal parent environment. Use fresh recording directories. Keep the raw traces private.
+
+```powershell
+$env:RUSTFLAGS = '-C target-cpu=x86-64-v3'
+New-Item -ItemType Directory -Force -Path target/b5,target/b20 | Out-Null
+clang++ -std=c++17 -O2 tools/lab/native/clock.cc -o target/b5/clock.exe -ladvapi32
+if ($LASTEXITCODE) { throw 'QPC reader' }
+cargo build --release --locked -p spitegrep --features native,phases
+if ($LASTEXITCODE) { throw 'profile build' }
+Copy-Item target/release/spitegrep.exe target/b20/b20trace.exe
+cargo build --release --locked -p spitegrep -p bench --features native
+if ($LASTEXITCODE) { throw 'release build' }
+Copy-Item target/release/spitegrep.exe target/b20/b20.exe
+foreach ($run in 'trace','updated') {
+    powershell.exe -NoProfile -File tools/lab/b20capture.ps1 -Run $run
+    if ($LASTEXITCODE) { throw 'capture failed' }
+}
+python tools/lab/b20trace.py
+if ($LASTEXITCODE) { throw 'trace join' }
+python tools/lab/b20.py measure
+if ($LASTEXITCODE) { throw 'campaign failed' }
+```
+
+To rebuild only the public summaries and timeline chart, run `python tools/lab/b20.py docs/research/b20` and `python tools/lab/b20trace.py docs/research/b20` on the Windows lab host. The latter uses the published relative timelines. Rejoining events requires the private captures, original CPU topology and binaries. See the [trace schema](b20trace.md) and [campaign](b20.md).
+
+For the separate alternating check, keep the [B19 native service](../../research/b19/burst/programs.csv) in `target/b20/b19.exe` and run `python tools/lab/b20.py control` after the main campaign. The public summary command also validates those rows when present.

@@ -159,9 +159,9 @@ impl<'a> Session<'a> {
             _ => Ok(vec![]),
         }
     }
-    pub fn idle(&mut self) -> io::Result<u64> {
+    pub fn idle(&mut self, interrupted: &dyn Fn() -> bool) -> io::Result<u64> {
         match &mut self.source {
-            Some(Source::Tree(tree)) => tree.idle(),
+            Some(Source::Tree(tree)) => tree.idle(interrupted),
             _ => Err(io::Error::other("tree unavailable")),
         }
     }

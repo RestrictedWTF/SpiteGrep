@@ -56,3 +56,7 @@ Server sinks receive physical bytes plus optional patch metadata. Use `ipc::slic
 `Channel::burst` negotiates `burst-v1` for [bounded polling around activity](mailbox.md). It uses ordinary mapped packets, with pipe fallback for large replies. Existing transport names keep their original wire behavior. `run_watched` still accepts an optional single event and delegates to `run_events` for an arbitrary supported wait set.
 
 The private `exchange_with` callback runs after request publication and any long pipe write. It allows [copy preparation](lines.md) on a burst connection. The response still uses normal bounds and publication checks. A client must connect to a service supporting the selected transport.
+
+## B20 · Interruptible listener
+
+`Listener::run_interruptible` accepts a callback with the optional query, a borrowed `Fn() -> bool` predicate and the sink. When processing a directory wake in burst mode, true means that optional preparation can end. Preserve any collected events. Actual queries and other transports receive a false predicate. The two-argument `run_events` interface delegates to this listener and ignores the predicate. No handshake or shared memory layout changed.

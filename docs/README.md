@@ -140,3 +140,9 @@
 - [Decision](decisions/0019-burst.md), [command](crates/cli/src/command.md), [session](crates/cli/src/session.md), [tree](crates/cli/src/tree.md), [watch](crates/cli/src/watch.md) and [tests](crates/cli/tests/service.md)
 - [Channel](crates/ipc/src/lib.md), [events](crates/ipc/src/event.md), [mailbox](crates/ipc/src/mailbox.md) and [copy preparation](crates/ipc/src/lines.md)
 - [Placement](tools/bench/src/main.md), [timers](tools/bench/src/delivery.md), [matrix](tools/lab/b19.md), [chart](tools/lab/b19plot.md), [reproduction](tools/lab/README.md#b19) and [results](research/b19/README.md)
+
+## B20
+
+- [Decision](decisions/0020-wake.md), [command](crates/cli/src/command.md), [session](crates/cli/src/session.md), [tree](crates/cli/src/tree.md) and [tests](crates/cli/tests/service.md)
+- [Listener](crates/ipc/src/lib.md), [mailbox](crates/ipc/src/mailbox.md), [shared runner](tools/lab/b19.md) and [matched campaign](tools/lab/b20.md)
+- [ETW capture](tools/lab/b20capture.md), [trace join](tools/lab/b20trace.md), [plot](tools/lab/b20plot.md), [reproduction](tools/lab/README.md#b20) and [measurements](research/b20/README.md)

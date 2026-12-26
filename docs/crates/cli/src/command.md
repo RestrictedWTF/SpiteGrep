@@ -53,3 +53,7 @@ The command passes eager mode into the tree at construction. A parked eager list
 ## B19 eager wait set
 
 The eager service passes all five cloned notification events to [the listener](../../ipc/src/lib.md). Both the existing segmented and new burst clients can use the same flag. The server still selects its priority independently. The [unpinned study](../../../research/b19/README.md) uses `--eager --cache-lines -j1`, leaving `--boost` off.
+
+## B20 · Interruptible preparation
+
+The filesystem listener passes a pending-request check to the session on idle callbacks. The editor ignores it. Request timing still starts at handler entry and ends on return. Any directory work between file close and handler entry remains in the client's measured interval. There is no new scheduling option.

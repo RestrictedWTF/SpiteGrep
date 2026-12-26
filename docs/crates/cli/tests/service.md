@@ -29,3 +29,7 @@ An additional test crosses the 4 MiB mapping limit with a reset, checks the full
 A real child service processes 120 alternating saves and replacements, including empty results, fast consecutive requests, pauses, invalid regexes and reconnection after deletion. The destination starts with a sentinel. Warming it must leave its length and bytes unchanged. Each subsequent full copy is compared against independently constructed output.
 
 A second case runs without an eager event set. It crosses the mapped payload limit, recovers from a 5,000-byte invalid pipe request and checks an unchanged subscription. The handshake string is rejected as a user request. A normal count must still work on the same channel.
+
+## B20 · Immediate reads during a save burst
+
+The burst regression moves a single matching line through a 480,000-byte file over 96 saves. Two thirds of queries follow immediately and the remainder allow a short park. The test compares the current full line including its path and revision, then checks a count request on the same connection. Reusing the previous result would return the right count and the wrong bytes.

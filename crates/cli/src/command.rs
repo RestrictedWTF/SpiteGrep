@@ -299,7 +299,7 @@ pub fn run() -> Result<bool, Box<dyn std::error::Error>> {
                 strategy,
                 capacity.unwrap_or(8),
             )?;
-            listen(name, vec![], |request, out| {
+            listen(name, vec![], |request, _, out| {
                 state.request(request.unwrap(), out)
             })?;
             return Ok(true);
@@ -324,9 +324,9 @@ pub fn run() -> Result<bool, Box<dyn std::error::Error>> {
                     return Err(io::Error::last_os_error().into());
                 }
             }
-            listen(&name, event, |request, out| match request {
+            listen(&name, event, |request, interrupted, out| match request {
                 Some(q) => state.search(q, out),
-                None => state.idle(),
+                None => state.idle(interrupted),
             })?;
         } else {
             state.serve(
@@ -375,18 +375,18 @@ pub fn run() -> Result<bool, Box<dyn std::error::Error>> {
 fn listen(
     name: &str,
     event: Vec<std::os::windows::io::OwnedHandle>,
-    mut handle: impl FnMut(Option<&str>, &mut ipc::Sink<'_>) -> io::Result<u64>,
+    mut handle: impl FnMut(Option<&str>, &dyn Fn() -> bool, &mut ipc::Sink<'_>) -> io::Result<u64>,
 ) -> io::Result<()> {
     let listener = ipc::Listener::bind(name)?;
     println!("ready");
     io::stdout().flush()?;
-    listener.run_events(event, |request, out| {
+    listener.run_interruptible(event, |request, interrupted, out| {
         if request.is_none() {
-            return handle(request, out);
+            return handle(request, interrupted, out);
         }
         #[cfg(feature = "phases")]
         phase::start();
-        let response = handle(request, out);
+        let response = handle(request, interrupted, out);
         #[cfg(feature = "phases")]
         phase::finish();
         response
