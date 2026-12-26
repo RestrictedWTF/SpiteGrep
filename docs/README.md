@@ -75,3 +75,8 @@
 - [Watch and cache decision](decisions/0009-watch.md), [notifications](crates/cli/src/watch.md), [result reuse](crates/cli/src/results.md) and [tree updates](crates/cli/src/tree.md)
 - [CLI](crates/cli/src/main.md), [session](crates/cli/src/session.md), [pipe client](crates/ipc/src/lib.md) and [service tests](crates/cli/tests/service.md)
 - [Fixtures](tools/lab/b9.md), [native launcher](tools/bench/src/watch.md), [statistics](tools/lab/b9stats.md) and [measurements](research/b9/README.md)
+
+## B10
+
+- [Shared output decision](decisions/0010-delivery.md), [transport](crates/ipc/src/lib.md), [mapped replies](crates/ipc/src/shared.md) and [dirty ranges](crates/cli/src/results.md)
+- [Batch updates](crates/cli/src/tree.md), [client commands](crates/cli/src/main.md), [sessions](crates/cli/src/session.md) and [service tests](crates/cli/tests/service.md)

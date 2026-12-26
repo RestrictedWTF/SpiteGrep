@@ -29,7 +29,7 @@ struct Document {
 }
 
 impl Document {
-    fn read(path: &Path) -> io::Result<(Self, Stamp)> {
+    fn read(path: &Path, mut bytes: Vec<u8>) -> io::Result<(Self, Stamp)> {
         use windows_sys::Win32::Storage::FileSystem::FILE_FLAG_OPEN_REPARSE_POINT;
         let mut file = File::options()
             .read(true)
@@ -41,7 +41,7 @@ impl Document {
             return Err(io::Error::other("expected a regular file, use refresh"));
         }
         let stamp = Stamp::from(&meta);
-        let mut bytes = vec![0; stamp.len.try_into().map_err(io::Error::other)?];
+        bytes.resize(stamp.len.try_into().map_err(io::Error::other)?, 0);
         file.read_exact(&mut bytes)?;
         if Stamp::from(&file.metadata()?) != stamp {
             return Err(io::Error::other(
@@ -64,7 +64,7 @@ impl Document {
                 contents: Contents::Mapped(Mapping::open(path)?),
             });
         }
-        let (document, loaded) = Self::read(path)?;
+        let (document, loaded) = Self::read(path, vec![])?;
         if loaded != stamp {
             return Err(io::Error::other(
                 "file changed while loading, retry refresh",
@@ -120,6 +120,25 @@ struct Entry {
 }
 
 type Files = Vec<(PathBuf, Stamp)>;
+
+fn reparse(path: &Path) -> io::Result<bool> {
+    use std::os::windows::ffi::OsStrExt;
+    use windows_sys::Win32::Storage::FileSystem::{
+        FILE_ATTRIBUTE_REPARSE_POINT, GetFileAttributesW, INVALID_FILE_ATTRIBUTES,
+    };
+    let mut name = path.as_os_str().encode_wide().collect::<Vec<_>>();
+    if name.len() >= 248 || name.contains(&0) {
+        return Ok(
+            fs::symlink_metadata(path)?.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0,
+        );
+    }
+    name.push(0);
+    let attrs = unsafe { GetFileAttributesW(name.as_ptr()) };
+    if attrs == INVALID_FILE_ATTRIBUTES {
+        return Err(io::Error::last_os_error());
+    }
+    Ok(attrs & FILE_ATTRIBUTE_REPARSE_POINT != 0)
+}
 
 fn inventory(root: &Path) -> io::Result<Files> {
     let mut files = vec![];
@@ -261,6 +280,7 @@ pub struct Tree {
     pending: Changes,
     results: Results,
     scratch: Vec<u8>,
+    spare: Vec<Vec<u8>>,
     pool: Vec<Worker>,
     docs: Arc<Vec<Entry>>,
     ranges: Vec<Range<usize>>,
@@ -310,6 +330,7 @@ impl Tree {
             pending: Changes::default(),
             results: Results::default(),
             scratch: vec![],
+            spare: vec![],
             pool,
             docs: Arc::new(docs),
             ranges,
@@ -348,12 +369,12 @@ impl Tree {
         if changes.lost {
             return self.reconcile(changes).map(drop);
         }
-        let mut known = None;
+        let mut known = vec![];
         let mut parents = vec![];
         for path in &changes.paths {
             let full = self.root.join(path);
             match self.docs.binary_search_by(|e| e.path.cmp(&full)) {
-                Ok(_) if known.is_none() => known = Some(path),
+                Ok(i) => known.push((i, path.as_path())),
                 Err(pos)
                     if self
                         .docs
@@ -374,10 +395,12 @@ impl Tree {
                 _ => return self.reconcile(changes).map(drop),
             }
         }
-        if let Some(path) = known
-            && parents.iter().all(|dir| path.starts_with(dir))
+        if !known.is_empty()
+            && parents
+                .iter()
+                .all(|dir| known.iter().any(|(_, path)| path.starts_with(dir)))
         {
-            match self.refresh(Some(path)) {
+            match self.update(&known) {
                 Ok(_) => return Ok(()),
                 Err(e)
                     if e.raw_os_error()
@@ -408,31 +431,51 @@ impl Tree {
                 .docs
                 .binary_search_by(|e| e.path.cmp(&path))
                 .map_err(|_| io::Error::other("unknown file, use refresh"))?;
+            return self.update(&[(i, relative)]);
+        }
+        self.reconcile(&Changes::default())
+    }
+
+    fn update(&mut self, known: &[(usize, &Path)]) -> io::Result<(usize, usize, u64)> {
+        let mut batch = Vec::with_capacity(known.len());
+        let mut resized = false;
+        let mut bytes = 0;
+        for &(i, relative) in known {
             let mut current = self.root.clone();
-            for part in relative.parent().unwrap().components() {
+            let parent = relative
+                .parent()
+                .ok_or_else(|| io::Error::other("no parent"))?;
+            for part in parent.components() {
                 current.push(part);
-                let meta = fs::symlink_metadata(&current)?;
-                if meta.file_attributes() & 0x400 != 0 {
+                if reparse(&current)? {
                     return Err(io::Error::other("reparse point, use refresh"));
                 }
             }
-            let (new, stamp) = Document::read(&self.docs[i].path)?;
-            let changed = stamp.len != self.docs[i].stamp.len;
-            let ranges = if changed {
-                Some(self.ranges_after(i, stamp.len))
-            } else {
-                None
-            };
-            let entry = &mut Arc::make_mut(&mut self.docs)[i];
-            entry.stamp = stamp;
-            entry.document = Arc::new(new);
-            self.results.mark(i);
-            if let Some(ranges) = ranges {
-                self.ranges = ranges;
-            }
-            return Ok((1, 0, stamp.len));
+            let reusable = self.spare.pop().unwrap_or_default();
+            let (doc, stamp) = Document::read(&self.docs[i].path, reusable)?;
+            resized |= stamp.len != self.docs[i].stamp.len;
+            bytes += stamp.len;
+            batch.push((i, Arc::new(doc), stamp));
         }
-        self.reconcile(&Changes::default())
+        let docs = Arc::make_mut(&mut self.docs);
+        for (i, document, stamp) in batch {
+            let old = std::mem::replace(&mut docs[i].document, document);
+            if self.spare.len() < 4
+                && let Ok(Document {
+                    contents: Contents::Owned(bytes),
+                    ..
+                }) = Arc::try_unwrap(old)
+                && bytes.capacity() <= 1024 * 1024
+            {
+                self.spare.push(bytes);
+            }
+            docs[i].stamp = stamp;
+            self.results.mark(i);
+        }
+        if resized {
+            self.ranges = self.ranges(&self.docs);
+        }
+        Ok((known.len(), 0, bytes))
     }
 
     fn reconcile(&mut self, changes: &Changes) -> io::Result<(usize, usize, u64)> {
@@ -495,17 +538,6 @@ impl Tree {
         Ok((loaded, removed, bytes))
     }
 
-    fn ranges_after(&self, index: usize, len: u64) -> Vec<Range<usize>> {
-        partition(
-            self.docs
-                .iter()
-                .enumerate()
-                .map(|(i, e)| if i == index { len } else { e.stamp.len }),
-            self.options.workers,
-            self.options.balanced,
-        )
-    }
-
     pub fn layout(&self) -> String {
         let mut output = String::from("layout");
         for range in &self.ranges {
@@ -522,7 +554,7 @@ impl Tree {
         &mut self,
         q: &Arc<Query>,
         count: bool,
-        mut emit: impl FnMut(&[u8]) -> io::Result<()>,
+        mut emit: impl FnMut(&[u8], Option<ipc::Patch>) -> io::Result<()>,
     ) -> io::Result<u64> {
         let enabled = if count {
             self.options.counts
@@ -544,7 +576,8 @@ impl Tree {
                 }
             }
             if fits {
-                emit(&set.bytes)?;
+                let patch = set.patch();
+                emit(&set.bytes, Some(patch))?;
                 let n = set.total;
                 self.results.save(set, limit);
                 return Ok(n);
@@ -578,7 +611,7 @@ impl Tree {
                     capture = None;
                 }
                 worker.buffer = bytes;
-                emit(&worker.buffer)?;
+                emit(&worker.buffer, None)?;
                 Ok(total + n)
             });
         }
@@ -619,7 +652,7 @@ mod tests {
         let read = |tree: &mut Tree| {
             let mut out = vec![];
             assert_eq!(
-                tree.search(&query, false, |b| {
+                tree.search(&query, false, |b, _| {
                     out.extend_from_slice(b);
                     Ok(())
                 })

@@ -12,6 +12,8 @@ pub struct Part {
 
 pub struct ResultSet {
     key: Weak<Query>,
+    id: u64,
+    change: Option<std::ops::Range<usize>>,
     count: bool,
     pub dirty: BTreeSet<usize>,
     parts: Vec<Part>,
@@ -21,13 +23,24 @@ pub struct ResultSet {
 
 impl ResultSet {
     pub fn new(q: &Arc<Query>, count: bool) -> Self {
+        use std::sync::atomic::{AtomicU64, Ordering};
+        static NEXT: AtomicU64 = AtomicU64::new(1);
         Self {
+            id: NEXT.fetch_add(1, Ordering::Relaxed),
+            change: None,
             key: Arc::downgrade(q),
             count,
             parts: vec![],
             dirty: BTreeSet::new(),
             bytes: vec![],
             total: 0,
+        }
+    }
+
+    pub fn patch(&mut self) -> ipc::Patch {
+        ipc::Patch {
+            id: self.id,
+            range: self.change.take().unwrap_or(0..0),
         }
     }
 
@@ -69,6 +82,15 @@ impl ResultSet {
         } else if matches == 0 {
             return true;
         }
+        let stop = if end - start == bytes.len() {
+            end
+        } else {
+            length
+        };
+        self.change = Some(match self.change.take() {
+            Some(prev) => prev.start.min(start)..prev.end.max(stop).min(length),
+            None => start..stop,
+        });
         if end - start == bytes.len() {
             self.bytes[start..end].copy_from_slice(bytes);
         } else {

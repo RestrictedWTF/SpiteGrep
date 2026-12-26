@@ -219,3 +219,129 @@ fn oversized_lines_remain_complete() {
         }
     }
 }
+
+#[test]
+fn channels_publish_complete_replies_and_recover() {
+    let server = Server::with_options("channel", &["--cache-lines"]);
+    let a = server.path.join("a");
+    let b = server.path.join("b");
+    let prefix = format!("{}:", a.display());
+    for shared in [true, false, true] {
+        let mut channel = ipc::Channel::connect(&server.name, shared).unwrap();
+        for size in [9, 4 * 1024 * 1024 - prefix.len() - 1, 4 * 1024 * 1024, 7] {
+            let mut data = vec![b'x'; size];
+            data[2] = 0;
+            data[3] = 255;
+            fs::write(&a, &data).unwrap();
+            let reply = channel.request("auto\tlines\tx").unwrap();
+            assert_eq!(reply.matches, 1);
+            assert_eq!(
+                reply.mapped,
+                shared && size + prefix.len() < (4 * 1024 * 1024)
+            );
+            assert_eq!(reply.bytes.len(), size + prefix.len() + 1);
+            assert!(reply.bytes.starts_with(prefix.as_bytes()) && reply.bytes.ends_with(b"\n"));
+            assert!(reply.bytes[prefix.len()..reply.bytes.len() - 1] == data);
+            assert!(channel.request("auto\tlines\t(").is_err());
+            assert!(channel.request("lines\tx\nstop").is_err());
+            let empty = channel.request("auto\tlines\tabsent").unwrap();
+            assert_eq!(
+                (empty.matches, empty.bytes, empty.mapped),
+                (0, &[][..], shared)
+            );
+            let count = channel.request("auto\tcount\tx").unwrap();
+            assert_eq!(count.bytes, format!("{prefix}1\n").as_bytes());
+        }
+        fs::write(&a, vec![b'y'; 2_500_000]).unwrap();
+        fs::write(&b, vec![b'y'; 2_500_000]).unwrap();
+        let reply = channel.request("auto\tlines\ty").unwrap();
+        assert!(!reply.mapped);
+        assert_eq!(reply.matches, 2);
+        let expected = [a.clone(), b.clone()]
+            .map(|p| format!("{}:{}\n", p.display(), "y".repeat(2_500_000)))
+            .concat();
+        assert!(reply.bytes == expected.as_bytes());
+        fs::remove_file(&b).unwrap();
+    }
+    fs::write(&a, b"xyz").unwrap();
+    server.check(&["--shared", "xyz"], 0, format!("{prefix}xyz\n").as_bytes());
+    server.check(&["--shared", "none"], 1, b"");
+    server.check(&["--shared", "--stop"], 2, b"");
+    server.check(&["xyz"], 0, format!("{prefix}xyz\n").as_bytes());
+}
+
+#[test]
+fn failed_batch_keeps_all_old_answers() {
+    use std::os::windows::fs::OpenOptionsExt;
+    let server = Server::with_options("batch", &["--cache-lines", "--cache-queries=2"]);
+    let a = server.path.join("a");
+    let b = server.path.join("b");
+    fs::write(&b, b"b").unwrap();
+    let mut channel = ipc::Channel::connect(&server.name, true).unwrap();
+    let records = |x: &str, y: &str| format!("{}:{x}\n{}:{y}\n", a.display(), b.display());
+    assert_eq!(
+        channel.request("auto\tlines\t.").unwrap().bytes,
+        records("a", "b").as_bytes()
+    );
+    fs::write(&a, b"aaaa").unwrap();
+    fs::write(&b, b"bb").unwrap();
+    let lock = fs::File::options()
+        .read(true)
+        .share_mode(0)
+        .open(&b)
+        .unwrap();
+    assert!(channel.request("auto\tlines\t.").is_err());
+    assert_eq!(
+        channel.request("lines\t.").unwrap().bytes,
+        records("a", "b").as_bytes()
+    );
+    drop(lock);
+    assert_eq!(
+        channel.request("auto\tlines\t.").unwrap().bytes,
+        records("aaaa", "bb").as_bytes()
+    );
+    for p in ["a", "b", "bb", "x", "aaaa"] {
+        let reply = channel.request(&format!("auto\tlines\t{p}")).unwrap();
+        assert_eq!(reply.matches, u64::from(p != "x"));
+    }
+    assert_eq!(
+        channel.request("auto\tlines\t.").unwrap().bytes,
+        records("aaaa", "bb").as_bytes()
+    );
+}
+
+#[test]
+fn pipe_client_session_refreshes_and_releases() {
+    use std::io::{Read, Write};
+    let server = Server::with_options("shared-cli", &["--cache-lines"]);
+    let file = server.path.join("a");
+    let mut child = Command::new(EXE)
+        .arg(format!("--connect={}", server.name))
+        .args(["--shared", "--session"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut input = child.stdin.take().unwrap();
+    let mut reader = BufReader::new(child.stdout.take().unwrap());
+    let mut header = String::new();
+    reader.read_line(&mut header).unwrap();
+    assert_eq!(header, "ready\n");
+    for size in [1, 4200, 11, 12, 12, 5900, 2] {
+        let text = "x".repeat(size);
+        fs::write(&file, &text).unwrap();
+        writeln!(input, "lines\tx").unwrap();
+        let expected = format!("{}:{text}\n", file.display());
+        let frame = format!("data\t{}\n{expected}ok\t1\n", expected.len());
+        let mut data = vec![0; frame.len()];
+        reader.read_exact(&mut data).unwrap();
+        assert!(data == frame.as_bytes());
+    }
+    writeln!(input, "quit").unwrap();
+    assert!(child.wait().unwrap().success());
+    server.check(
+        &["--cached", "xx"],
+        0,
+        format!("{}:xx\n", file.display()).as_bytes(),
+    );
+}

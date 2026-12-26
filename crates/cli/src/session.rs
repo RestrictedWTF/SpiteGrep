@@ -66,10 +66,9 @@ impl Source {
         }
     }
 }
-fn chunk(out: &mut impl Write, pending: &mut Vec<u8>) -> io::Result<()> {
+fn chunk(out: &mut ipc::Sink<'_>, pending: &mut Vec<u8>) -> io::Result<()> {
     if !pending.is_empty() {
-        writeln!(out, "data\t{}", pending.len())?;
-        out.write_all(pending)?;
+        out(pending, None)?;
         pending.clear();
     }
     Ok(())
@@ -92,6 +91,7 @@ pub struct Session<'a> {
     backend: Backend,
     strategy: Strategy,
     source: Option<Source>,
+    capacity: usize,
     queries: VecDeque<(String, Arc<Query>)>,
     buf: Vec<u8>,
     pending: Vec<u8>,
@@ -104,6 +104,7 @@ impl<'a> Session<'a> {
         backend: Backend,
         strategy: Strategy,
         size: usize,
+        capacity: usize,
     ) -> io::Result<Self> {
         let source = Some(Source::open(path, mode)?);
         let buf = if matches!(mode, Mode::Live) {
@@ -117,6 +118,7 @@ impl<'a> Session<'a> {
             backend,
             strategy,
             source,
+            capacity,
             queries: VecDeque::new(),
             buf,
             pending: Vec::with_capacity(128 * 1024),
@@ -171,11 +173,11 @@ impl<'a> Session<'a> {
     }
 
     pub fn respond(&mut self, request: &str, out: &mut impl Write) -> io::Result<()> {
-        let result = self.search(request, out);
+        let result = self.search(request, &mut |bytes, _| ipc::frames(out, bytes));
         answer(result, out)
     }
 
-    fn search(&mut self, request: &str, out: &mut impl Write) -> io::Result<u64> {
+    pub fn search(&mut self, request: &str, out: &mut ipc::Sink<'_>) -> io::Result<u64> {
         let request = if let Some(cmd) = request.strip_prefix("auto\t") {
             match &mut self.source {
                 Some(Source::Tree(tree)) => tree.automatic()?,
@@ -206,7 +208,7 @@ impl<'a> Session<'a> {
         } else {
             let q = Query::new(pattern, self.backend, self.strategy)
                 .map_err(|_| io::Error::other("invalid regex"))?;
-            if queries.len() == 8 {
+            if queries.len() == self.capacity {
                 queries.pop_back();
             }
             queries.push_front((pattern.to_owned(), Arc::new(q)));
@@ -224,13 +226,7 @@ impl<'a> Session<'a> {
             Ok(())
         };
         let n = match src {
-            Source::Tree(tree) => tree.search(q, count, |bytes| {
-                for part in bytes.chunks(128 * 1024) {
-                    writeln!(out, "data\t{}", part.len())?;
-                    out.write_all(part)?;
-                }
-                Ok(())
-            }),
+            Source::Tree(tree) => return tree.search(q, count, out),
             Source::Mapped(m) if count => q.count(m.data()),
             Source::Mapped(m) => q.search(m.data(), &mut emit),
             Source::Live => File::open(self.path).and_then(|file| {
@@ -244,4 +240,33 @@ impl<'a> Session<'a> {
         chunk(out, pending)?;
         Ok(n)
     }
+}
+
+pub fn client(
+    mut channel: ipc::Channel,
+    input: impl BufRead,
+    out: &mut impl Write,
+) -> io::Result<()> {
+    writeln!(out, "ready")?;
+    out.flush()?;
+    for line in input.lines() {
+        let line = line?;
+        if line == "quit" {
+            break;
+        }
+        let result = if line.starts_with("lines\t") || line.starts_with("count\t") {
+            match channel.request(&format!("auto\t{line}")) {
+                Ok(reply) => {
+                    ipc::frames(out, reply.bytes)?;
+                    Ok(reply.matches)
+                }
+                Err(e) => Err(e),
+            }
+        } else {
+            Err(io::Error::other("expected count or lines"))
+        };
+        answer(result, out)?;
+        out.flush()?;
+    }
+    Ok(())
 }

@@ -1,3 +1,5 @@
+mod shared;
+use shared::{CAP, Region};
 use std::{
     fs::File,
     io::{self, BufRead, BufReader, BufWriter, Read, Write},
@@ -104,6 +106,12 @@ fn permissions() -> io::Result<SECURITY_ATTRIBUTES> {
     }
 }
 
+pub struct Patch {
+    pub id: u64,
+    pub range: std::ops::Range<usize>,
+}
+
+pub type Sink<'a> = dyn FnMut(&[u8], Option<Patch>) -> io::Result<()> + 'a;
 pub struct Listener(File);
 
 impl Listener {
@@ -132,7 +140,7 @@ impl Listener {
 
     pub fn run(
         &self,
-        mut handle: impl FnMut(&str, &mut BufWriter<&File>) -> io::Result<()>,
+        mut handle: impl FnMut(&str, &mut Sink<'_>) -> io::Result<u64>,
     ) -> io::Result<()> {
         let raw = self.0.as_raw_handle();
         loop {
@@ -148,19 +156,90 @@ impl Listener {
                     _ => return Err(e),
                 }
             }
-            let mut line = String::new();
+            let mut reader = BufReader::new(&self.0);
             let mut out = BufWriter::with_capacity(128 * 1024, &self.0);
-            let read = BufReader::new((&self.0).take((LIMIT + 1) as u64)).read_line(&mut line);
-            let request = line
-                .strip_suffix('\n')
-                .filter(|s| read.is_ok() && s.len() <= LIMIT && !s.contains('\r'));
-            let stop = request == Some("stop");
-            let response = match request {
-                Some("stop") => writeln!(out, "ok\t0"),
-                Some(s) => handle(s, &mut out),
-                None => writeln!(out, "error\tinvalid request"),
-            };
-            if response.is_ok() && out.flush().is_ok() {
+            let mut line = String::new();
+            let mut region = None;
+            let mut stop = false;
+            let mut persistent = false;
+            while let Ok(true) = read_line(&mut reader, &mut line, LIMIT) {
+                if !persistent && matches!(line.as_str(), "shared-v1" | "stream-v1") {
+                    let hello = if line == "shared-v1" {
+                        match Region::create() {
+                            Ok((view, id)) => {
+                                region = Some(view);
+                                writeln!(out, "map\t{id}")
+                            }
+                            Err(_) => {
+                                let _ = writeln!(out, "error\tmapping unavailable");
+                                break;
+                            }
+                        }
+                    } else {
+                        writeln!(out, "stream-v1")
+                    };
+                    if hello.and_then(|_| out.flush()).is_err() {
+                        break;
+                    }
+                    persistent = true;
+                    continue;
+                }
+                if !persistent && line == "stop" {
+                    stop = true;
+                    let _ = writeln!(out, "ok\t0");
+                    break;
+                }
+                let mut len = 0;
+                let mut mapped = region.as_mut();
+                let mut offset = 0;
+                let mut patched = false;
+                let result = handle(&line, &mut |bytes, patch| {
+                    if let Some(view) = mapped.as_mut() {
+                        if patched {
+                            return Err(io::Error::other("unexpected data after cached answer"));
+                        }
+                        if len == 0
+                            && bytes.len() <= CAP
+                            && let Some(change) = patch
+                        {
+                            offset = view.patch(bytes, change);
+                            len = bytes.len();
+                            patched = true;
+                            return Ok(());
+                        }
+                        if len == 0 {
+                            view.clear();
+                        }
+                        if bytes.len() <= CAP - len {
+                            view.write(len, bytes);
+                            len += bytes.len();
+                            return Ok(());
+                        }
+                        frames(&mut out, view.bytes(0, len))?;
+                        mapped = None;
+                    }
+                    frames(&mut out, bytes)
+                });
+                let response = match result {
+                    Ok(n) => {
+                        if let Some(view) = mapped {
+                            view.publish();
+                            writeln!(out, "view\t{n}\t{offset}\t{len}")
+                        } else {
+                            writeln!(out, "ok\t{n}")
+                        }
+                    }
+                    Err(e) => writeln!(
+                        out,
+                        "error\t{}",
+                        e.to_string().replace(['\r', '\n', '\t'], " ")
+                    ),
+                };
+                if response.and_then(|_| out.flush()).is_err() || !persistent {
+                    break;
+                }
+            }
+            if !persistent && out.flush().is_ok() {
                 unsafe {
                     FlushFileBuffers(raw);
                 }
@@ -174,6 +253,25 @@ impl Listener {
             }
         }
     }
+}
+
+pub fn frames(out: &mut impl Write, bytes: &[u8]) -> io::Result<()> {
+    for part in bytes.chunks(128 * 1024) {
+        writeln!(out, "data\t{}", part.len())?;
+        out.write_all(part)?;
+    }
+    Ok(())
+}
+
+fn read_line(reader: &mut impl BufRead, line: &mut String, max: usize) -> io::Result<bool> {
+    line.clear();
+    if reader.take((max + 1) as u64).read_line(line)? == 0 {
+        return Ok(false);
+    }
+    if line.pop() != Some('\n') || line.contains('\r') {
+        return Err(io::Error::other("invalid line"));
+    }
+    Ok(true)
 }
 
 fn connect(name: &str) -> io::Result<File> {
@@ -197,28 +295,50 @@ fn connect(name: &str) -> io::Result<File> {
     }
 }
 
-pub fn request(name: &str, query: &str, mut out: impl Write) -> io::Result<u64> {
-    if query.len() > LIMIT || query.contains(['\n', '\r']) {
+fn validate(query: &str) -> io::Result<()> {
+    if query.len() > LIMIT
+        || query.contains(['\n', '\r'])
+        || matches!(query, "shared-v1" | "stream-v1")
+    {
         return Err(io::Error::other("invalid request line"));
     }
-    let mut file = connect(name)?;
-    file.write_all(format!("{query}\n").as_bytes())?;
-    let mut reader = BufReader::with_capacity(64 * 1024, file);
+    Ok(())
+}
+
+enum Response {
+    Data(u64),
+    Mapped(u64, usize, usize),
+    Error(String),
+}
+
+fn reply(reader: &mut impl BufRead, mut out: impl Write) -> io::Result<Response> {
     let mut header = String::new();
-    loop {
-        header.clear();
-        reader.read_line(&mut header)?;
+    let mut started = false;
+    while read_line(reader, &mut header, LIMIT)? {
         let (key, value) = header
-            .strip_suffix('\n')
-            .and_then(|s| s.split_once('\t'))
+            .split_once('\t')
             .ok_or_else(|| io::Error::other("incomplete reply"))?;
         if key == "error" {
-            return Err(io::Error::other(value.to_string()));
+            return Ok(Response::Error(value.into()));
+        }
+        if key == "view" && !started {
+            let (n, len) = value
+                .split_once('\t')
+                .ok_or_else(|| io::Error::other("invalid view"))?;
+            let (offset, len) = len
+                .split_once('\t')
+                .ok_or_else(|| io::Error::other("invalid range"))?;
+            return Ok(Response::Mapped(
+                n.parse().map_err(io::Error::other)?,
+                offset.parse().map_err(io::Error::other)?,
+                len.parse().map_err(io::Error::other)?,
+            ));
         }
         let n = value.parse::<u64>().map_err(io::Error::other)?;
         match key {
-            "ok" => return Ok(n),
+            "ok" => return Ok(Response::Data(n)),
             "data" if (1..=131072).contains(&n) => {
+                started = true;
                 let mut left = n as usize;
                 while left > 0 {
                     let bytes = reader.fill_buf()?;
@@ -233,5 +353,89 @@ pub fn request(name: &str, query: &str, mut out: impl Write) -> io::Result<u64> 
             }
             _ => return Err(io::Error::other("invalid reply")),
         }
+    }
+    Err(io::ErrorKind::UnexpectedEof.into())
+}
+
+pub fn request(name: &str, query: &str, out: impl Write) -> io::Result<u64> {
+    validate(query)?;
+    let mut file = connect(name)?;
+    file.write_all(format!("{query}\n").as_bytes())?;
+    match reply(&mut BufReader::with_capacity(64 * 1024, file), out)? {
+        Response::Data(n) => Ok(n),
+        Response::Error(s) => Err(io::Error::other(s)),
+        _ => Err(io::Error::other("unexpected mapped reply")),
+    }
+}
+
+pub struct Channel {
+    reader: BufReader<File>,
+    region: Option<Region>,
+    buffer: Vec<u8>,
+    broken: bool,
+}
+
+pub struct Reply<'a> {
+    pub matches: u64,
+    pub bytes: &'a [u8],
+    pub mapped: bool,
+}
+
+impl Channel {
+    pub fn connect(name: &str, shared: bool) -> io::Result<Self> {
+        let mut file = connect(name)?;
+        file.write_all(if shared {
+            b"shared-v1\n"
+        } else {
+            b"stream-v1\n"
+        })?;
+        let mut reader = BufReader::with_capacity(64 * 1024, file);
+        let mut line = String::new();
+        read_line(&mut reader, &mut line, 256)?;
+        let region = match (shared, line.strip_prefix("map\t")) {
+            (true, Some(id)) => Some(Region::open(id)?),
+            (false, None) if line == "stream-v1" => None,
+            _ => return Err(io::Error::other("channel negotiation failed")),
+        };
+        Ok(Self {
+            reader,
+            region,
+            buffer: vec![],
+            broken: false,
+        })
+    }
+
+    pub fn request(&mut self, query: &str) -> io::Result<Reply<'_>> {
+        validate(query)?;
+        if self.broken {
+            return Err(io::Error::other("channel closed"));
+        }
+        self.broken = true;
+        self.reader
+            .get_mut()
+            .write_all(format!("{query}\n").as_bytes())?;
+        self.buffer.clear();
+        let result = match reply(&mut self.reader, &mut self.buffer)? {
+            Response::Mapped(matches, offset, len) => {
+                let view = self
+                    .region
+                    .as_mut()
+                    .ok_or_else(|| io::Error::other("missing mapping"))?;
+                let bytes = view.receive(offset, len)?;
+                Ok(Reply {
+                    matches,
+                    bytes,
+                    mapped: true,
+                })
+            }
+            Response::Data(matches) => Ok(Reply {
+                matches,
+                bytes: &self.buffer,
+                mapped: false,
+            }),
+            Response::Error(s) => Err(io::Error::other(s)),
+        };
+        self.broken = false;
+        result
     }
 }

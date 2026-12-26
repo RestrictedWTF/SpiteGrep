@@ -45,3 +45,9 @@ Both single-file modes keep up to eight recently used compiled patterns. A hit p
 The two combined forms also accept `lines`. An explicit successful refresh replies `refreshed<TAB>loaded<TAB>removed<TAB>bytes` with file counts and bytes reread. A failed refresh returns an error and retains the previous snapshot. It does not run the attached query. A mapped tree requires release and reload for updates.
 
 A metadata pass compares size, creation time and last-write time. Same-size rewrites that preserve both timestamps may go unnoticed. Force a reread for that path or use `reload`. Additions and deletions require the inventory pass. Use raw `count` or `lines` only when the caller wants the current snapshot. The [service](../../ipc/src/lib.md) uses the combined forms for ordinary clients. `--cache-counts` and `--cache-lines` control [output reuse](results.md) independently. Services watch by default. Standard-input tree sessions use metadata unless `--watch` is set. With either setting, only `auto` selects automatic refresh. See [watch semantics](watch.md).
+
+## Persistent client session
+
+`--connect=NAME --shared --session` negotiates one [channel](../../ipc/src/lib.md) and prints `ready`. Send `lines<TAB>pattern` or `count<TAB>pattern`. The client prefixes each with `auto<TAB>` and converts replies into the same data and status frames used by tree sessions. Send `quit` or close stdin to release the channel. The service stays alive. Reconnect on transport failure.
+
+The session passes byte slices to a sink, together with a dirty interval when the tree has a cached result. File sessions, standard output and ordinary pipe clients use length frames. Tree sessions and servers can retain 1–64 compiled patterns. Evicting one allows its weakly keyed results to expire.

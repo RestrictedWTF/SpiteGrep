@@ -19,3 +19,9 @@ For a directory use `--session --tree [-jN] [--mmap] DIR`. The default copies re
 `--serve=NAME [-jN] [--no-watch] [--cache-counts] [--cache-lines] [--cache-mib=N] [--schedule=bytes|files] DIR` owns an editable tree snapshot. It prints `ready` when the named pipe is bound. Keep the process running. Use `--connect=NAME [-c] PATTERN` from another command. Output and match exit codes follow the directory CLI. Configure the backend, strategy and workers on the server. Use `--connect=NAME --stop` to shut it down.
 
 Ordinary requests drain [filesystem events](watch.md) before searching. Use `--no-watch` on the server to poll metadata instead. An owned standard-input tree can opt into notifications with `--watch` and the automatic commands. Use `--cache-lines` for incremental responses with full text. Both [cache modes](results.md) share a 16 MiB budget. Set `--cache-mib=N` with either mode to select 1–4096 MiB. `--changed=relative/path` forces one existing file update and skips all other checks. `--cached` skips all refresh work. These options are mutually exclusive. See [examples](../../../decisions/0008-refresh.md) and the [local transport](../../ipc/src/lib.md).
+
+## Shared client
+
+Add `--shared` to `--connect=NAME` for a mapped result, or combine it with `--session` for an interactive client. The persistent form reads tab-separated [queries](session.md) and automatically refreshes the service on each one. The client holds the only connection until quit or EOF. Close it before sending `--stop`. A single CLI invocation pays process and mapping setup each time.
+
+For a tree session or server, `--cache-queries=N` sets the number of compiled patterns retained, from 1 to 64. The default is eight. Retaining a pattern enables reuse of its line or count entry when that mode is enabled and the result still fits the byte budget.
