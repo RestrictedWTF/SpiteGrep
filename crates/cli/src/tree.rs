@@ -432,7 +432,7 @@ impl Tree {
         let watch = options
             .watch
             .then(|| {
-                if options.retain && !options.eager {
+                if options.retain {
                     Watch::queued(root, 5)
                 } else {
                     Watch::open(root)
@@ -495,8 +495,10 @@ impl Tree {
         )
     }
 
-    pub fn event(&self) -> io::Result<Option<std::os::windows::io::OwnedHandle>> {
-        self.watch.as_ref().map(Watch::event).transpose()
+    pub fn events(&self) -> io::Result<Vec<std::os::windows::io::OwnedHandle>> {
+        self.watch
+            .as_ref()
+            .map_or_else(|| Ok(vec![]), Watch::events)
     }
 
     pub fn rearm(&mut self) -> io::Result<()> {
@@ -507,11 +509,15 @@ impl Tree {
     }
 
     pub fn idle(&mut self) -> io::Result<u64> {
-        self.watch
+        let watch = self
+            .watch
             .as_mut()
-            .ok_or_else(|| io::Error::other("watch unavailable"))?
-            .drain(&mut self.pending)?;
-        self.rearm()?;
+            .ok_or_else(|| io::Error::other("watch unavailable"))?;
+        if watch.needs_refill() {
+            watch.fill()?;
+            return Ok(0);
+        }
+        watch.collect(&mut self.pending)?;
         for (i, path, _) in &self.handles {
             if self.pending.paths.contains(path) {
                 let bytes = self.docs[*i].document.bytes();
@@ -521,12 +527,17 @@ impl Tree {
                 }
             }
         }
-        Ok(0)
+        Ok(1)
     }
 
     pub fn automatic(&mut self) -> io::Result<()> {
         if let Some(watch) = self.watch.as_mut() {
-            if let Err(e) = watch.drain(&mut self.pending) {
+            let result = if self.options.eager {
+                watch.collect(&mut self.pending)
+            } else {
+                watch.drain(&mut self.pending)
+            };
+            if let Err(e) = result {
                 eprintln!("spitegrep: watch failed ({e}), switching to metadata refresh");
                 self.watch = None;
                 self.pending.lost = true;
@@ -1067,7 +1078,7 @@ mod tests {
         use std::os::windows::io::AsRawHandle;
         use windows_sys::Win32::{
             Foundation::{WAIT_OBJECT_0, WAIT_TIMEOUT},
-            System::Threading::WaitForSingleObject,
+            System::Threading::WaitForMultipleObjects,
         };
         let root = std::env::temp_dir().join(format!("b17-eager-{}", std::process::id()));
         fs::create_dir(&root).unwrap();
@@ -1089,13 +1100,21 @@ mod tests {
             },
         )
         .unwrap();
-        let event = tree.event().unwrap().unwrap();
-        let wait = |ms| unsafe { WaitForSingleObject(event.as_raw_handle(), ms) };
+        let events = tree.events().unwrap();
+        assert_eq!(events.len(), 5);
+        let handles = events
+            .iter()
+            .map(AsRawHandle::as_raw_handle)
+            .collect::<Vec<_>>();
+        let wait = |ms| unsafe { WaitForMultipleObjects(5, handles.as_ptr(), 0, ms) };
         for size in 1..=8 {
             fs::write(&path, vec![b'a'; size]).unwrap();
-            assert_eq!(wait(1000), WAIT_OBJECT_0);
-            tree.idle().unwrap();
+            assert!((WAIT_OBJECT_0..WAIT_OBJECT_0 + 5).contains(&wait(1000)));
+            assert_eq!(tree.idle().unwrap(), 1);
             assert!(tree.pending.paths.contains(Path::new("a")));
+            if tree.watch.as_ref().unwrap().needs_refill() {
+                assert_eq!(tree.idle().unwrap(), 0);
+            }
             assert_eq!(wait(0), WAIT_TIMEOUT);
             tree.automatic().unwrap();
             assert_eq!(tree.docs[0].document.bytes().len(), size);

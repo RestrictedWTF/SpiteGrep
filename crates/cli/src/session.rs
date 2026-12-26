@@ -153,10 +153,10 @@ impl<'a> Session<'a> {
         })
     }
 
-    pub fn event(&self) -> io::Result<Option<std::os::windows::io::OwnedHandle>> {
+    pub fn events(&self) -> io::Result<Vec<std::os::windows::io::OwnedHandle>> {
         match &self.source {
-            Some(Source::Tree(tree)) => tree.event(),
-            _ => Ok(None),
+            Some(Source::Tree(tree)) => tree.events(),
+            _ => Ok(vec![]),
         }
     }
     pub fn idle(&mut self) -> io::Result<u64> {

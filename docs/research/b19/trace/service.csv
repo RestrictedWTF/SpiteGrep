@@ -1,0 +1,4 @@
+tree,case,arm,n,median_us,p95_us,p99_us,max_us,owned_us,owned_p95_us,repeat_us,repeat_p95_us,below_100us
+all,resize,trace,120,56.65,144.6,216.1,218.5,64.25,148.6,0.0,0.0,105
+changed,resize,trace,60,56.65,144.6,216.1,216.1,69.25,176.5,0.0,0.0,52
+cpython,resize,trace,120,56.65,144.6,216.1,218.5,64.25,148.6,0.0,0.0,105

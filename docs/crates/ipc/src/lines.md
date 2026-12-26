@@ -33,3 +33,17 @@ The last four fields repeat to the end of the payload in strictly ascending key 
 Check the revision, reset mode, complete record boundaries, ordering, count bounds and transmitted count sum before editing any page. Validation does not authenticate the local service or re-run a search. Read the records again to apply replacements. Same-length replacements overwrite in place. Size changes move the shorter side when the leading space permits and adjust subsequent logical end offsets. The flat buffer starts with 4 KiB of leading space, capped at 8 KiB when shifting the prefix. Only logical bytes are visible. An empty page is removed.
 
 The unit tests exercise hundreds of varying replacement sizes against an ordered reference, including insertion and deletion. Invalid packets must leave the previous result intact. [Integration coverage](../../cli/tests/service.md) also checks reconnects, replacements, eviction and stale revisions.
+
+## B19 preparing a second result
+
+```rust
+let mut client = ipc::Channel::burst(name)?;
+let mut lines = ipc::Lines::default();
+let mut output = Vec::new();
+let n = client.update_for_copy(pattern, &mut lines, &mut output)?;
+lines.copy_into(&mut output);
+```
+
+Keep both allocations across calls, with a separate `Lines` value for each active pattern. `update_for_copy` returns the updated private pages and match count. Only `copy_into` writes the second answer. With a burst channel on x86-64, the client issues cache hints for up to 512 KiB of the previous answer and up to that much already allocated destination capacity. Hints use in-bounds addresses, including spare storage whose bytes are never read as Rust values. The client checks for reply publication between groups of at most 8 KiB. A cache miss or a larger result simply leaves more work for the copy.
+
+Use `update_lines` when the caller only needs the private answer. Other transports skip these hints. A rejected request leaves both the prior lines and output vector intact.

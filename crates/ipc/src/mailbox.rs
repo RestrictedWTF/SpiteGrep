@@ -42,6 +42,7 @@ pub(super) struct Mailbox {
     mapping: Mapping,
     events: Option<Pair>,
     adaptive: bool,
+    burst: bool,
 }
 
 fn parked(state: &AtomicU64, micros: u64) -> io::Result<bool> {
@@ -77,14 +78,20 @@ impl Mailbox {
         Ok(Self {
             mapping,
             events,
-            adaptive: transport == "adaptive-v1",
+            adaptive: matches!(transport, "adaptive-v1" | "burst-v1"),
+            burst: transport == "burst-v1",
         })
     }
     fn control(&self) -> &Control {
         unsafe { &*self.mapping.base.Value.cast::<Control>() }
     }
 
-    pub(super) fn submit(&self, query: &str, pipe: &mut File) -> io::Result<Option<Response>> {
+    pub(super) fn submit(
+        &self,
+        query: &str,
+        pipe: &mut File,
+        prepare: impl FnOnce(&dyn Fn() -> bool),
+    ) -> io::Result<Option<Response>> {
         let Control { request, answer } = self.control();
         answer.state.store(IDLE, Relaxed);
         if query.len() <= INLINE {
@@ -105,7 +112,14 @@ impl Mailbox {
             pipe.write_all(b"\n")?;
         }
         if let Some(pair) = &self.events {
-            let budget = if prior == SLEEP { 0 } else { 160 };
+            if self.burst {
+                prepare(&|| answer.state.load(Acquire) == IDLE);
+            }
+            let budget = if prior == SLEEP && !self.burst {
+                0
+            } else {
+                160
+            };
             if !self.adaptive || parked(&answer.state, budget)? {
                 pair.wait(pipe)?;
             }
@@ -128,15 +142,30 @@ impl Mailbox {
         &self,
         pipe: &mut BufReader<&File>,
         line: &mut String,
-        event: &mut Option<std::os::windows::io::OwnedHandle>,
-        mut idle: impl FnMut() -> bool,
+        event: &mut Vec<std::os::windows::io::OwnedHandle>,
+        mut idle: impl FnMut() -> Option<bool>,
     ) -> io::Result<bool> {
         let request = &self.control().request;
         let asleep = if let Some(pair) = &self.events {
-            if parked(&request.state, if self.adaptive { 600 } else { 0 })? || !self.adaptive {
-                while pair.wait_io(pipe.get_ref(), event.as_ref())? {
-                    if !idle() {
-                        *event = None;
+            if parked(
+                &request.state,
+                if self.adaptive && !self.burst { 600 } else { 0 },
+            )? || !self.adaptive
+            {
+                while pair.wait_io(pipe.get_ref(), event)? {
+                    let Some(changed) = idle() else {
+                        event.clear();
+                        continue;
+                    };
+                    if changed
+                        && self.burst
+                        && request
+                            .state
+                            .compare_exchange(SLEEP, IDLE, AcqRel, Acquire)
+                            .is_ok()
+                        && !parked(&request.state, 300)?
+                    {
+                        break;
                     }
                 }
             }

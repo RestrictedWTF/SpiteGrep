@@ -299,7 +299,7 @@ pub fn run() -> Result<bool, Box<dyn std::error::Error>> {
                 strategy,
                 capacity.unwrap_or(8),
             )?;
-            listen(name, None, |request, out| {
+            listen(name, vec![], |request, out| {
                 state.request(request.unwrap(), out)
             })?;
             return Ok(true);
@@ -313,7 +313,7 @@ pub fn run() -> Result<bool, Box<dyn std::error::Error>> {
             capacity.unwrap_or(8),
         )?;
         if let Some(name) = server {
-            let event = if eager { state.event()? } else { None };
+            let event = if eager { state.events()? } else { vec![] };
             if boost {
                 use windows_sys::Win32::System::Threading::{
                     GetCurrentThread, SetThreadPriority, THREAD_PRIORITY_ABOVE_NORMAL,
@@ -374,13 +374,13 @@ pub fn run() -> Result<bool, Box<dyn std::error::Error>> {
 
 fn listen(
     name: &str,
-    event: Option<std::os::windows::io::OwnedHandle>,
+    event: Vec<std::os::windows::io::OwnedHandle>,
     mut handle: impl FnMut(Option<&str>, &mut ipc::Sink<'_>) -> io::Result<u64>,
 ) -> io::Result<()> {
     let listener = ipc::Listener::bind(name)?;
     println!("ready");
     io::stdout().flush()?;
-    listener.run_watched(event, |request, out| {
+    listener.run_events(event, |request, out| {
         if request.is_none() {
             return handle(request, out);
         }

@@ -127,6 +127,42 @@ impl Lines {
     pub fn transferred(&self) -> usize {
         self.transferred
     }
+    fn prepare_copy(&self, output: &mut Vec<u8>, waiting: &dyn Fn() -> bool) {
+        #[cfg(target_arch = "x86_64")]
+        {
+            use std::arch::x86_64::*;
+            let mut budget = self.len.min(512 * 1024);
+            let len = budget.min(output.capacity());
+            for page in self.slices() {
+                let n = page.len().min(budget);
+                for group in page[..n].chunks(8192) {
+                    if !waiting() {
+                        return;
+                    }
+                    for block in group.chunks(64) {
+                        unsafe {
+                            _mm_prefetch::<_MM_HINT_T0>(block.as_ptr().cast());
+                        }
+                    }
+                }
+                budget -= n;
+                if budget == 0 {
+                    break;
+                }
+            }
+            for start in (0..len).step_by(8192) {
+                if !waiting() {
+                    return;
+                }
+                for offset in (start..len.min(start + 8192)).step_by(64) {
+                    unsafe {
+                        _mm_prefetch::<_MM_HINT_T0>(output.as_ptr().add(offset).cast());
+                    }
+                }
+            }
+        }
+    }
+
     pub fn copy_into(&self, out: &mut Vec<u8>) {
         out.clear();
         out.reserve(self.len);
@@ -186,6 +222,22 @@ impl Lines {
 
 impl Channel {
     pub fn update_lines(&mut self, pattern: &str, lines: &mut Lines) -> io::Result<u64> {
+        self.update(pattern, lines, None)
+    }
+    pub fn update_for_copy(
+        &mut self,
+        pattern: &str,
+        lines: &mut Lines,
+        output: &mut Vec<u8>,
+    ) -> io::Result<u64> {
+        self.update(pattern, lines, Some(output))
+    }
+    fn update(
+        &mut self,
+        pattern: &str,
+        lines: &mut Lines,
+        output: Option<&mut Vec<u8>>,
+    ) -> io::Result<u64> {
         let owner = Arc::clone(&self.identity);
         let base = if lines
             .owner
@@ -196,8 +248,16 @@ impl Channel {
         } else {
             0
         };
-        let response = self.request(&format!("auto\tblocks-v1\t{base}\t{pattern}"))?;
-        lines.apply(base, response.bytes, response.matches)?;
+        let response = self.exchange_with(
+            &format!("auto\tblocks-v1\t{base}\t{pattern}"),
+            true,
+            |waiting| {
+                if let Some(output) = output {
+                    lines.prepare_copy(output, waiting);
+                }
+            },
+        )?;
+        lines.apply(base, response.slices[0], response.matches)?;
         lines.owner = Some(owner);
         Ok(lines.total)
     }

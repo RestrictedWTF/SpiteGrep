@@ -162,7 +162,15 @@ impl Listener {
 
     pub fn run_watched(
         &self,
-        mut event: Option<OwnedHandle>,
+        event: Option<OwnedHandle>,
+        handle: impl FnMut(Option<&str>, &mut Sink<'_>) -> io::Result<u64>,
+    ) -> io::Result<()> {
+        self.run_events(event.into_iter().collect(), handle)
+    }
+
+    pub fn run_events(
+        &self,
+        mut event: Vec<OwnedHandle>,
         mut handle: impl FnMut(Option<&str>, &mut Sink<'_>) -> io::Result<u64>,
     ) -> io::Result<()> {
         let raw = self.0.as_raw_handle();
@@ -189,14 +197,14 @@ impl Listener {
             let mut mailbox: Option<Mailbox> = None;
             while let Ok(true) = match &mailbox {
                 Some(ctrl) => ctrl.next(&mut reader, &mut line, &mut event, || {
-                    let ok = handle(None, &mut |_, _| Ok(())).is_ok();
-                    if ok
+                    let activity = handle(None, &mut |_, _| Ok(())).ok()?;
+                    if activity != 0
                         && split
                         && let Some(view) = &region
                     {
                         view.prefetch();
                     }
-                    ok
+                    Some(activity != 0)
                 }),
                 None => read_line(&mut reader, &mut line, LIMIT),
             } {
@@ -209,6 +217,7 @@ impl Listener {
                             | "park-v1"
                             | "adaptive-v1"
                             | "split-v1"
+                            | "burst-v1"
                     )
                 {
                     split = line == "split-v1";
@@ -217,7 +226,11 @@ impl Listener {
                             Ok((view, id)) => {
                                 if matches!(
                                     line.as_str(),
-                                    "mailbox-v1" | "park-v1" | "adaptive-v1" | "split-v1"
+                                    "mailbox-v1"
+                                        | "park-v1"
+                                        | "adaptive-v1"
+                                        | "split-v1"
+                                        | "burst-v1"
                                 ) {
                                     let Ok(ctrl) = Mailbox::create(&id, &line) else {
                                         break;
@@ -391,7 +404,13 @@ fn validate(query: &str) -> io::Result<()> {
         || query.contains(['\n', '\r'])
         || matches!(
             query,
-            "shared-v1" | "stream-v1" | "mailbox-v1" | "park-v1" | "adaptive-v1" | "split-v1"
+            "shared-v1"
+                | "stream-v1"
+                | "mailbox-v1"
+                | "park-v1"
+                | "adaptive-v1"
+                | "split-v1"
+                | "burst-v1"
         )
     {
         return Err(io::Error::other("invalid request line"));
@@ -558,6 +577,9 @@ impl Channel {
     pub fn parked(name: &str) -> io::Result<Self> {
         Self::negotiate(name, "park-v1")
     }
+    pub fn burst(name: &str) -> io::Result<Self> {
+        Self::negotiate(name, "burst-v1")
+    }
     pub fn adaptive(name: &str) -> io::Result<Self> {
         Self::negotiate(name, "adaptive-v1")
     }
@@ -568,7 +590,7 @@ impl Channel {
         let shared = transport != "stream-v1";
         let fast = matches!(
             transport,
-            "mailbox-v1" | "park-v1" | "adaptive-v1" | "split-v1"
+            "mailbox-v1" | "park-v1" | "adaptive-v1" | "split-v1" | "burst-v1"
         );
         let mut file = connect(name)?;
         file.write_all(format!("{transport}\n").as_bytes())?;
@@ -612,6 +634,15 @@ impl Channel {
     }
 
     fn exchange(&mut self, query: &str, flat: bool) -> io::Result<Parts<'_>> {
+        self.exchange_with(query, flat, |_| {})
+    }
+
+    fn exchange_with(
+        &mut self,
+        query: &str,
+        flat: bool,
+        prepare: impl FnOnce(&dyn Fn() -> bool),
+    ) -> io::Result<Parts<'_>> {
         validate(query)?;
         if self.broken {
             return Err(io::Error::other("channel closed"));
@@ -619,7 +650,7 @@ impl Channel {
         self.broken = true;
         self.buffer.clear();
         let direct = if let Some(ctrl) = &self.mailbox {
-            ctrl.submit(query, self.reader.get_mut())?
+            ctrl.submit(query, self.reader.get_mut(), prepare)?
         } else {
             self.reader
                 .get_mut()

@@ -23,3 +23,9 @@ A reply that grows past the 4 MiB mapping must return the complete byte stream o
 B18 exercises contiguous and paged [client results](../../ipc/src/lines.md) against independently constructed output. The test alternates sizes, invalid UTF-8 content, no-match results, renames, stale revisions, query eviction, deletion and reconnect. An unchanged query returns only the 16-byte header. The old answer stays readable after disconnect.
 
 An additional test crosses the 4 MiB mapping limit with a reset, checks the full framed response, shrinks the file to a single matching line and interleaves updates with mapped queries. A failed pattern must leave the client's previous answer readable.
+
+## B19 burst regression tests
+
+A real child service processes 120 alternating saves and replacements, including empty results, fast consecutive requests, pauses, invalid regexes and reconnection after deletion. The destination starts with a sentinel. Warming it must leave its length and bytes unchanged. Each subsequent full copy is compared against independently constructed output.
+
+A second case runs without an eager event set. It crosses the mapped payload limit, recovers from a 5,000-byte invalid pipe request and checks an unchanged subscription. The handshake string is rejected as a user request. A normal count must still work on the same channel.

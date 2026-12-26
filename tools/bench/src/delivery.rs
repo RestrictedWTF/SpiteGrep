@@ -119,7 +119,11 @@ impl Client<'_> {
                 }
             });
             let channel = self.channel.as_mut().unwrap();
-            let n = channel.update_lines(pattern, dest)?;
+            let n = if self.contiguous {
+                channel.update_lines(pattern, dest)?
+            } else {
+                channel.update_for_copy(pattern, dest, &mut self.output)?
+            };
             let ready = now();
             dest.copy_into(&mut self.output);
             let owned = now();
@@ -254,6 +258,7 @@ pub(super) fn run(lab: &mut Lab, exe: &str, tree: &str, arm: &str, case: &str) -
                 | "idle-adaptive"
                 | "idle-park"
                 | "idle-local"
+                | "idle-split-burst"
                 | "idle-split-pages"
                 | "idle-split-flat"
                 | "idle-split-retain"
@@ -270,6 +275,13 @@ pub(super) fn run(lab: &mut Lab, exe: &str, tree: &str, arm: &str, case: &str) -
             case,
             "hot" | "mixed" | "batch" | "cold" | "churn" | "wide" | "resize"
         ),
+    )?;
+    require(
+        lab.cpu != 0
+            || matches!(
+                arm,
+                "idle-split-burst" | "idle-split-pages" | "idle-split-flat"
+            ),
     )?;
     let rotating = matches!(case, "cold" | "churn" | "wide");
     let mut work = Work::load(tree, if rotating { 12 } else { 3 })?;
@@ -313,7 +325,7 @@ pub(super) fn run(lab: &mut Lab, exe: &str, tree: &str, arm: &str, case: &str) -
     let name = format!("b10-{}", std::process::id());
     let mut cmd = Command::new(exe);
     cmd.arg(format!("--serve={name}"))
-        .arg(format!("-j{}", lab.cpu.count_ones()))
+        .arg(format!("-j{}", lab.cpu.count_ones().max(1)))
         .arg("--cache-lines")
         .stdin(Stdio::null());
     if editor {
@@ -323,7 +335,7 @@ pub(super) fn run(lab: &mut Lab, exe: &str, tree: &str, arm: &str, case: &str) -
         "idle-split-retain" => {
             cmd.arg("--retain");
         }
-        "idle-split-eager" | "idle-split-pages" | "idle-split-flat" => {
+        "idle-split-eager" | "idle-split-burst" | "idle-split-pages" | "idle-split-flat" => {
             cmd.arg("--eager");
         }
         "idle-split" => {
@@ -365,7 +377,9 @@ pub(super) fn run(lab: &mut Lab, exe: &str, tree: &str, arm: &str, case: &str) -
                     | "indexed"
                     | "trigram"
             );
-        let channel = if split {
+        let channel = if arm == "idle-split-burst" {
+            Some(ipc::Channel::burst(&name)?)
+        } else if split {
             Some(ipc::Channel::segmented(&name)?)
         } else if matches!(arm, "adaptive" | "idle-adaptive") {
             Some(ipc::Channel::adaptive(&name)?)
@@ -385,8 +399,12 @@ pub(super) fn run(lab: &mut Lab, exe: &str, tree: &str, arm: &str, case: &str) -
         };
         let mut client = Client {
             embedded: None,
-            updates: matches!(arm, "idle-split-pages" | "idle-split-flat").then(Default::default),
-            contiguous: arm != "idle-split-pages",
+            updates: matches!(
+                arm,
+                "idle-split-burst" | "idle-split-pages" | "idle-split-flat"
+            )
+            .then(Default::default),
+            contiguous: !matches!(arm, "idle-split-burst" | "idle-split-pages"),
             transferred: 0,
             split,
             name: &name,
@@ -448,6 +466,16 @@ fn exercise(
     let profile = std::env::var_os("SPITE_PHASES").is_some();
     let observe = std::env::var_os("SPITE_OBSERVE_PARK").is_some();
     require(!rearm || (single && client.embedded.is_some()))?;
+    let cpus = if lab.cpu == 0 {
+        super::unrestricted(unsafe { super::GetCurrentProcess() })
+    } else {
+        0
+    };
+    let placement = if cpus != 0 {
+        ",allowed,cpu_before,cpu_after"
+    } else {
+        ""
+    };
     let traffic = if client.updates.is_some() {
         ",payload_bytes"
     } else {
@@ -457,7 +485,7 @@ fn exercise(
     let fields = if observe { ",pause_ns,sleeping" } else { "" };
     let suffix = if profile { ",close_qpc,frequency" } else { "" };
     println!(
-        "tree,arm,case,seed,round,query,edit,mask,input_bytes,matches,bytes,setup_ns,write_ns,ready_ns,owned_ns,repeat_ns{suffix}{fields}{maintenance}{traffic}"
+        "tree,arm,case,seed,round,query,edit,mask,input_bytes,matches,bytes,setup_ns,write_ns,ready_ns,owned_ns,repeat_ns{suffix}{fields}{maintenance}{traffic}{placement}"
     );
     for round in -12..lab.rounds {
         let pos = round.rem_euclid(12) as usize;
@@ -496,6 +524,11 @@ fn exercise(
                 .channel
                 .as_ref()
                 .is_some_and(ipc::Channel::server_sleeping);
+        let cpu = if cpus != 0 {
+            unsafe { super::GetCurrentProcessorNumber() }
+        } else {
+            0
+        };
         let before = now();
         let size = work.write(bits, state)?;
         let close = now();
@@ -522,6 +555,13 @@ fn exercise(
             query
         };
         let (ready, owned) = client.check(first, answer, close)?;
+        let location = if cpus != 0 {
+            format!(",{cpus},{cpu},{}", unsafe {
+                super::GetCurrentProcessorNumber()
+            })
+        } else {
+            String::new()
+        };
         let transfer = if client.updates.is_some() {
             format!(",{}", client.transferred)
         } else {
@@ -550,7 +590,7 @@ fn exercise(
             String::new()
         };
         println!(
-            "{tree},{arm},{case},{seed},{round},{q},{bits},{state},{size},{},{},{setup},{},{},{},{}{extra}{parking}{refill}{transfer}",
+            "{tree},{arm},{case},{seed},{round},{q},{bits},{state},{size},{},{},{setup},{},{},{},{}{extra}{parking}{refill}{transfer}{location}",
             answer.total,
             answer.bytes.len(),
             lab.ns(close - before),

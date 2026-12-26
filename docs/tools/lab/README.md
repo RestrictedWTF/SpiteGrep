@@ -449,3 +449,20 @@ The [six configurations](b18.md) have different timing boundaries and pause leng
 For the separate CPython long-pause trace, use `python tools/lab/b18.py wake` after the main run. Rebuild only its summaries with `python tools/lab/b18.py docs/research/b18/wake`.
 
 Run `python tools/lab/b18.py check` for the paged confirmation after 250 ms before all three query sizes. Regenerate it from the archive with `python tools/lab/b18.py docs/research/b18/check`. Run campaigns sequentially because they edit the same fixtures.
+
+## B19
+
+Follow the [B18](#b18) toolchain and B10 fixture preparation. Keep the native release from `3da2604` in `target/b19/base.exe`. Keep the B18 build with phases in `target/b19/baseprofile.exe`. The runner checks both hashes against the B18 record. Use a normal-priority shell with access to the full Windows processor mask. The two programs share the same fixture directories, so run campaigns serially.
+
+```powershell
+$env:RUSTFLAGS = '-C target-cpu=x86-64-v3'
+cargo build --release --locked -p spitegrep -p bench --features native,phases
+if ($LASTEXITCODE) { throw 'profile build' }
+Copy-Item target/release/spitegrep.exe target/b19/profile.exe
+cargo build --release --locked -p spitegrep -p bench --features native
+if ($LASTEXITCODE) { throw 'native build' }
+python tools/lab/b19.py burst trace base short reftrace compare
+if ($LASTEXITCODE) { throw 'B19 campaign' }
+```
+
+Use `python tools/lab/b19.py docs/research/b19` to validate and regenerate every summary directly from the published CSVs. See [method and sample sizes](b19.md).

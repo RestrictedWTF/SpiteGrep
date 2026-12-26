@@ -734,3 +734,76 @@ fn owned_updates_cross_frame_limit_and_coexist_with_mapped_queries() {
         line.as_bytes()
     );
 }
+
+#[test]
+fn burst_wakes_on_edits_and_preserves_private_copies() {
+    use std::time::Duration;
+    let server = Server::with_options("burst", &["--eager", "--cache-lines"]);
+    let mut client = ipc::Channel::burst(&server.name).unwrap();
+    let a = server.path.join("a");
+    let b = server.path.join("b");
+    let mut lines = ipc::Lines::default();
+    let mut out = Vec::new();
+    for i in 0..120 {
+        let n = if i % 7 == 0 { 0 } else { 17 * i + 1 };
+        let row = format!("hit-{i}\n");
+        let bytes = row.repeat(n);
+        if i % 3 == 0 {
+            fs::write(&b, bytes).unwrap();
+            fs::rename(&b, &a).unwrap();
+        } else {
+            fs::write(&a, bytes).unwrap();
+        }
+        if i % 4 == 0 {
+            std::thread::sleep(Duration::from_millis(2));
+        }
+        out.clear();
+        out.push(0xff);
+        assert_eq!(
+            client.update_for_copy("hit", &mut lines, &mut out).unwrap(),
+            n as u64
+        );
+        assert_eq!(out, [0xff]);
+        lines.copy_into(&mut out);
+        let expected = format!("{}:{row}", a.display()).repeat(n);
+        assert!(out == expected.as_bytes());
+        if i % 5 == 0 {
+            assert!(client.update_for_copy("[", &mut lines, &mut out).is_err());
+            assert!(out == expected.as_bytes());
+            assert_eq!(lines.matches(), n as u64);
+        }
+    }
+    drop(client);
+    let mut again = ipc::Channel::burst(&server.name).unwrap();
+    fs::remove_file(a).unwrap();
+    assert_eq!(again.update_lines("hit", &mut lines).unwrap(), 0);
+    assert!(lines.is_empty());
+}
+
+#[test]
+fn burst_falls_back_to_frames_and_reuses_the_connection() {
+    let server = Server::with_options("burst-frames", &["--cache-lines"]);
+    let path = server.path.join("a");
+    let mut channel = ipc::Channel::burst(&server.name).unwrap();
+    let mut lines = ipc::Lines::contiguous();
+    let row = format!("{}:hit\n", path.display());
+    let n = 4 * 1024 * 1024 / row.len() + 1;
+    fs::write(&path, b"hit\n".repeat(n)).unwrap();
+    let mut out = Vec::with_capacity(1);
+    assert_eq!(
+        channel
+            .update_for_copy("hit", &mut lines, &mut out)
+            .unwrap(),
+        n as u64
+    );
+    lines.copy_into(&mut out);
+    assert!(out == row.repeat(n).as_bytes());
+    assert!(channel.request(&"x".repeat(5000)).is_err());
+    assert_eq!(channel.update_lines("hit", &mut lines).unwrap(), n as u64);
+    assert_eq!(lines.transferred(), 16);
+    assert!(channel.request("burst-v1").is_err());
+    assert_eq!(
+        channel.request("auto\tcount\thit").unwrap().matches,
+        n as u64
+    );
+}

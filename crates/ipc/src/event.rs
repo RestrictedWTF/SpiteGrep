@@ -53,17 +53,21 @@ impl Event {
         check(unsafe { SetEvent(self.0.as_raw_handle()) })
     }
 
-    fn wait(&self, pipe: &File, extra: Option<&OwnedHandle>) -> io::Result<bool> {
-        let handles = [
-            self.0.as_raw_handle(),
-            extra.map_or(null_mut(), AsRawHandle::as_raw_handle),
-        ];
+    fn wait(&self, pipe: &File, extra: &[OwnedHandle]) -> io::Result<bool> {
+        if extra.len() >= 64 {
+            return Err(io::ErrorKind::InvalidInput.into());
+        }
+        let mut handles = [null_mut(); 64];
+        handles[0] = self.0.as_raw_handle();
+        for (dst, src) in handles[1..].iter_mut().zip(extra) {
+            *dst = src.as_raw_handle();
+        }
         loop {
             match unsafe {
-                WaitForMultipleObjects(1 + u32::from(extra.is_some()), handles.as_ptr(), 0, 250)
+                WaitForMultipleObjects(1 + extra.len() as u32, handles.as_ptr(), 0, 250)
             } {
                 WAIT_OBJECT_0 => return Ok(false),
-                1 if extra.is_some() => return Ok(true),
+                index if index as usize <= extra.len() => return Ok(true),
                 WAIT_TIMEOUT => check(unsafe {
                     PeekNamedPipe(
                         pipe.as_raw_handle(),
@@ -105,9 +109,9 @@ impl Pair {
         self.send.signal()
     }
     pub(super) fn wait(&self, pipe: &File) -> io::Result<()> {
-        self.receive.wait(pipe, None).map(drop)
+        self.receive.wait(pipe, &[]).map(drop)
     }
-    pub(super) fn wait_io(&self, pipe: &File, event: Option<&OwnedHandle>) -> io::Result<bool> {
+    pub(super) fn wait_io(&self, pipe: &File, event: &[OwnedHandle]) -> io::Result<bool> {
         self.receive.wait(pipe, event)
     }
 }

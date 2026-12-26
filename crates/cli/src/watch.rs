@@ -179,8 +179,12 @@ impl Watch {
         watch.fill()?;
         Ok(watch)
     }
-    pub fn event(&self) -> io::Result<OwnedHandle> {
-        self.requests[0].event.try_clone()
+    pub fn events(&self) -> io::Result<Vec<OwnedHandle>> {
+        self.requests.iter().map(|r| r.event.try_clone()).collect()
+    }
+
+    pub fn needs_refill(&self) -> bool {
+        self.requests.iter().any(|r| !r.pending)
     }
     pub fn open_relative(&self, relative: &Path) -> io::Result<File> {
         self.open_file(relative, false)
@@ -266,6 +270,9 @@ impl Watch {
     }
     pub fn drain(&mut self, changes: &mut Changes) -> io::Result<()> {
         self.fill()?;
+        self.collect(changes)
+    }
+    pub fn collect(&mut self, changes: &mut Changes) -> io::Result<()> {
         for _ in 0..64 {
             let mut active = 0;
             for r in &mut self.requests {

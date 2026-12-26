@@ -59,3 +59,7 @@ The service can duplicate the tree notification event and call the tree's idle h
 ## B18 block requests
 
 `Channel::update_lines` uses the automatic prefix on every call. The session applies normal filesystem refresh before splitting the revision from the pattern and looking up its compiled query. The underlying `blocks-v1` operation requires a tree with line caching. The request uses a version token from the previous response and has no fields for changed files or content.
+
+## B19 event collection
+
+`Session::events` returns owned duplicates of every active watch slot, or an empty vector when no directory is watched. `idle` forwards a maintenance result to the listener. A nonzero result opens a short polling window on the opt-in burst transport. A zero result indicates refill, so the listener can return directly to the kernel wait. A normal request always performs the automatic check before obtaining results.

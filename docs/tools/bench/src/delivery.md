@@ -41,3 +41,9 @@ The segmented modes record readiness once both slices are available and ownershi
 `idle-split-flat` and `idle-split-pages` start a separate normal-priority eager server. The launcher keeps one private `ipc::Lines` per requested pattern, selected by pattern text after file close. It times `Channel::update_lines` through the complete client-owned answer as `ready_ns`. `owned_ns` includes a second linear copy into an independent reusable vector. Record `payload_bytes` before any repeat. Verify the count, length, all slices, the single-slice accessor in flat mode and the final vector against the independent oracle after stopping the clocks.
 
 `SPITE_LARGE_IDLE_MS` sets the measured query-zero pause. `SPITE_IDLE_ALL` extends it to all three measured queries. Keep twelve short warmups. B18 requests no repeats. A single-answer trace has one phase record per first response plus three final checks. [Analysis](../../lab/b18.md).
+
+## B19 independent scheduling
+
+The `free` placement accepts `idle-split-pages`, `idle-split-flat` and `idle-split-burst`. The new mode negotiates `Channel::burst` on a separate eager service. The paged benchmark calls `update_for_copy`, whose cache preparation runs only on burst connections. Both arms still call `copy_into` after recording readiness. The strict timer includes the entire copy. Both answers and counts are checked before recording each sample.
+
+The unrestricted CSV adds the inherited process mask, the launcher's CPU just before the write and its CPU after verification. Different identifiers show at least one placement change during that wider interval. The samples cannot locate it within the transaction, identify the service CPU or prove that equal identifiers mean uninterrupted execution.

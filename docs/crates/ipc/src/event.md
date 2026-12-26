@@ -9,3 +9,7 @@ One request can be outstanding. Each direction has one producer and one waiter. 
 The events carry readiness. The actual data travels through the [control and result mappings](shared.md) or the existing pipe. Acquire and release operations publish each record independently of event timing.
 
 B16 uses a wait set containing the request event first and, when configured, a duplicated directory notification event second. A ready request wins a simultaneous wake. A directory wake runs the idle callback then returns to the blocking wait. Pipe liveness checks keep their existing timeout. The client waits only for replies.
+
+## B19 directory event vector
+
+`wait_io` accepts up to 63 additional handles. Slot zero always contains the request event, so it wins simultaneous readiness. A result index from one through the number of extra handles invokes directory maintenance. Each wait uses a fixed stack array and retains the 250 ms pipe liveness check. Reply waits pass an empty slice.

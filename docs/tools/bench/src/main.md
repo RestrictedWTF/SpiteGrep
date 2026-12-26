@@ -17,3 +17,7 @@ B8 adds [`edit B7 B8` and `burst B8`](edit.md) for shuffled post-edit controls a
 B9 adds [`watch EXE TREE ARM`](watch.md) to time the first automatic reply and repeat after a save. Each run starts one foreground service.
 
 B10 adds [`delivery EXE TREE ARM CASE`](delivery.md) for automatic full-line searches after single-file and paired edits. Use the [B10 lab guide](../../lab/README.md#b10) to prepare the independent answers.
+
+## B19 unrestricted placement
+
+`launch free ROUNDS SEED delivery EXE TREE ARM CASE` uses a zero sentinel internally and skips both affinity writes in `Lab::spawn`. It requires equal current and system masks and the Windows normal process priority class for parent and child. Their masks must match. This option is restricted to the normal-priority line-update arms. The service uses one search worker independently of the number of eligible logical processors.

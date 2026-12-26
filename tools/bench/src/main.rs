@@ -11,6 +11,8 @@ use std::{
 };
 
 unsafe extern "system" {
+    fn GetPriorityClass(proc: isize) -> u32;
+    fn GetCurrentProcessorNumber() -> u32;
     fn GetCurrentProcess() -> isize;
     fn GetProcessAffinityMask(proc: isize, mask: *mut usize, system: *mut usize) -> i32;
     fn SetProcessAffinityMask(proc: isize, mask: usize) -> i32;
@@ -22,6 +24,17 @@ fn mask(proc: isize) -> usize {
     let mut m = 0;
     assert_ne!(unsafe { GetProcessAffinityMask(proc, &mut m, &mut 0) }, 0);
     m
+}
+
+fn unrestricted(proc: isize) -> usize {
+    let (mut allowed, mut system) = (0, 0);
+    assert_ne!(
+        unsafe { GetProcessAffinityMask(proc, &mut allowed, &mut system) },
+        0
+    );
+    assert_eq!(allowed, system);
+    assert_eq!(unsafe { GetPriorityClass(proc) }, 0x20);
+    system
 }
 
 fn now() -> i64 {
@@ -53,6 +66,13 @@ impl Lab {
     fn spawn(&self, cmd: &mut Command) -> io::Result<(i64, Child)> {
         cmd.stdout(Stdio::piped()).stderr(Stdio::piped());
         let parent = unsafe { GetCurrentProcess() };
+        if self.cpu == 0 {
+            let allowed = unrestricted(parent);
+            let start = now();
+            let child = cmd.spawn()?;
+            assert_eq!(unrestricted(child.as_raw_handle() as isize), allowed);
+            return Ok((start, child));
+        }
         let original = mask(parent);
         assert_ne!(unsafe { SetProcessAffinityMask(parent, self.cpu) }, 0);
         let start = now();
@@ -126,9 +146,13 @@ fn main() -> io::Result<()> {
     let mut freq = 0;
     assert_ne!(unsafe { QueryPerformanceFrequency(&mut freq) }, 0);
     let mut lab = Lab {
-        cpu: cpu.split(',').fold(0usize, |set, i| {
-            set | 1usize.checked_shl(i.parse().unwrap()).unwrap()
-        }),
+        cpu: if cpu == "free" && mode == "delivery" {
+            0
+        } else {
+            cpu.split(',').fold(0usize, |set, i| {
+                set | 1usize.checked_shl(i.parse().unwrap()).unwrap()
+            })
+        },
         freq,
         seed: seed.parse().unwrap(),
         rounds: rounds.parse().unwrap(),

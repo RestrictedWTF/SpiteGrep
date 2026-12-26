@@ -49,3 +49,7 @@ All three require a watched service. They cannot be combined with editor mode or
 ## B17 eager compatibility
 
 The command passes eager mode into the tree at construction. A parked eager listener waits on one duplicated directory event, so it keeps one directory read. The queued `--retain` mode polls all five slots at request time. Neither flag changes priority. B17 benchmarks use `--retain` without `--eager` or `--boost`.
+
+## B19 eager wait set
+
+The eager service passes all five cloned notification events to [the listener](../../ipc/src/lib.md). Both the existing segmented and new burst clients can use the same flag. The server still selects its priority independently. The [unpinned study](../../../research/b19/README.md) uses `--eager --cache-lines -j1`, leaving `--boost` off.

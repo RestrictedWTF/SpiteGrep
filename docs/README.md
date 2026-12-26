@@ -134,3 +134,9 @@
 - [Decision](decisions/0018-lines.md), [session](crates/cli/src/session.md), [tree](crates/cli/src/tree.md), [cache](crates/cli/src/results.md) and [service tests](crates/cli/tests/service.md)
 - [IPC](crates/ipc/src/lib.md), [owned line buffers](crates/ipc/src/lines.md) and [shared region](crates/ipc/src/shared.md)
 - [Launcher](tools/bench/src/delivery.md), [validation](tools/lab/b12stats.md), [legacy campaign](tools/lab/b14.md), [matrix](tools/lab/b18.md), [reproduction](tools/lab/README.md#b18) and [results](research/b18/README.md)
+
+## B19
+
+- [Decision](decisions/0019-burst.md), [command](crates/cli/src/command.md), [session](crates/cli/src/session.md), [tree](crates/cli/src/tree.md), [watch](crates/cli/src/watch.md) and [tests](crates/cli/tests/service.md)
+- [Channel](crates/ipc/src/lib.md), [events](crates/ipc/src/event.md), [mailbox](crates/ipc/src/mailbox.md) and [copy preparation](crates/ipc/src/lines.md)
+- [Placement](tools/bench/src/main.md), [timers](tools/bench/src/delivery.md), [matrix](tools/lab/b19.md), [chart](tools/lab/b19plot.md), [reproduction](tools/lab/README.md#b19) and [results](research/b19/README.md)

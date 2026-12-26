@@ -57,3 +57,9 @@ The [block protocol](../../ipc/src/lines.md) reads the current snapshot after th
 Keep one new revision after successful emission. Reuse the temporary serialization vector only if its capacity fits the configured line-cache limit. This limit does not bound the size of a cold result under construction or the client's retained bytes. Large responses can use ordinary pipe framing.
 
 The eager handler also hints up to 512 KiB of the existing spare read buffer for each pending retained path. This can shift work into the save interval. Reading the file and verifying both stamps remain mandatory.
+
+## B19 eager queue
+
+Retained modes now both use five [directory reads](watch.md). The eager listener waits on every slot. A directory completion triggers a collection pass and prefetch of old bytes and the spare buffer for each pending retained path. Consumed slots stay signaled. The next maintenance callback sees `needs_refill`, resubmits those slots, and reports zero activity. On the [burst transport](../../ipc/src/mailbox.md) this allows a request to run during the short interval between collection and refill.
+
+The eager automatic path collects all pending completions before committing changes. A completely consumed queue must refill and drain again. Overflow and errors still fall back to reconciliation. The saved file goes through the full read, two stamp checks and exact byte comparison. No speculative read is accepted. The regression test waits for any of the five events after each save and checks both collection and refill.

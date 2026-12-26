@@ -50,3 +50,9 @@ Server sinks receive physical bytes plus optional patch metadata. Use `ipc::slic
 ## B18 owned results
 
 [Lines](lines.md) keeps a private answer beyond the lifetime of a mapped reply. Each channel owns a unique reference-counted identity used to reject updates across connections. The service emits block packets through the existing reply channel. Plain `request` and `request_parts` retain their semantics. When the optional directory event fires, the listener runs the idle handler and can prefetch [shared result slots](shared.md) for segmented clients.
+
+## B19 burst client
+
+`Channel::burst` negotiates `burst-v1` for [bounded polling around activity](mailbox.md). It uses ordinary mapped packets, with pipe fallback for large replies. Existing transport names keep their original wire behavior. `run_watched` still accepts an optional single event and delegates to `run_events` for an arbitrary supported wait set.
+
+The private `exchange_with` callback runs after request publication and any long pipe write. It allows [copy preparation](lines.md) on a burst connection. The response still uses normal bounds and publication checks. A client must connect to a service supporting the selected transport.
