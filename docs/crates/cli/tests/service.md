@@ -9,3 +9,5 @@ B9 also exercises the Rust client directly after writes. Preserve timestamps on 
 B10 compares persistent framed and mapped channels with binary lines, no hits, malformed requests, multiple reconnects, exact arena capacity and overflow spanning multiple workers. Check that a locked second file leaves both prior answers intact and both updates appear after unlocking. Test query eviction, a mapped CLI request and a persistent client that queries after size changes, quits and releases the pipe.
 
 B13 runs the mapped boundary cases over the mailbox too. Exercise idle wakeup, a failed regex followed by success, a reserved handshake, request sizes around the 4 KiB limit and above the pipe buffer, alternating UTF-8 hit and miss requests, reconnects and conflicting CLI flags.
+
+B14 extends boundary, error and reconnect coverage to the blocking event transport. Kill a disposable session client after its handshake. Confirm the server releases the wait, accepts another client, advertises sleep, answers a query and then permits an ordinary pipe-controlled client.

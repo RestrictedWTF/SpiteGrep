@@ -1,0 +1,103 @@
+use super::{check, permissions, wide};
+use std::{
+    fs::File,
+    io,
+    os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle},
+    ptr::null_mut,
+};
+use windows_sys::Win32::{
+    Foundation::{ERROR_ALREADY_EXISTS, GetLastError, LocalFree, WAIT_OBJECT_0, WAIT_TIMEOUT},
+    System::{
+        Pipes::PeekNamedPipe,
+        Threading::{
+            CreateEventW, EVENT_MODIFY_STATE, OpenEventW, SYNCHRONIZATION_SYNCHRONIZE, SetEvent,
+            WaitForSingleObject,
+        },
+    },
+};
+
+struct Event(OwnedHandle);
+
+impl Event {
+    fn new(name: &str, owner: bool, send: bool) -> io::Result<Self> {
+        let name = wide(name);
+        if !owner {
+            let rights = if send {
+                EVENT_MODIFY_STATE
+            } else {
+                SYNCHRONIZATION_SYNCHRONIZE
+            };
+            let h = unsafe { OpenEventW(rights, 0, name.as_ptr()) };
+            if h.is_null() {
+                return Err(io::Error::last_os_error());
+            }
+            return Ok(Self(unsafe { OwnedHandle::from_raw_handle(h) }));
+        }
+        let attrs = permissions()?;
+        unsafe {
+            let h = CreateEventW(&attrs, 0, 0, name.as_ptr());
+            let code = GetLastError();
+            LocalFree(attrs.lpSecurityDescriptor);
+            if h.is_null() {
+                return Err(io::Error::from_raw_os_error(code as i32));
+            }
+            let handle = OwnedHandle::from_raw_handle(h);
+            if code == ERROR_ALREADY_EXISTS {
+                return Err(io::ErrorKind::AlreadyExists.into());
+            }
+            Ok(Self(handle))
+        }
+    }
+
+    fn signal(&self) -> io::Result<()> {
+        check(unsafe { SetEvent(self.0.as_raw_handle()) })
+    }
+
+    fn wait(&self, pipe: &File) -> io::Result<()> {
+        loop {
+            match unsafe { WaitForSingleObject(self.0.as_raw_handle(), 250) } {
+                WAIT_OBJECT_0 => return Ok(()),
+                WAIT_TIMEOUT => check(unsafe {
+                    PeekNamedPipe(
+                        pipe.as_raw_handle(),
+                        null_mut(),
+                        0,
+                        null_mut(),
+                        null_mut(),
+                        null_mut(),
+                    )
+                })?,
+                _ => return Err(io::Error::last_os_error()),
+            }
+        }
+    }
+}
+
+pub(super) struct Pair {
+    send: Event,
+    receive: Event,
+    pub(super) client: bool,
+}
+
+impl Pair {
+    pub(super) fn new(id: &str, client: bool) -> io::Result<Self> {
+        let request = Event::new(&format!("{id}-request"), !client, true)?;
+        let answer = Event::new(&format!("{id}-answer"), !client, false)?;
+        let (send, receive) = if client {
+            (request, answer)
+        } else {
+            (answer, request)
+        };
+        Ok(Self {
+            send,
+            receive,
+            client,
+        })
+    }
+    pub(super) fn signal(&self) -> io::Result<()> {
+        self.send.signal()
+    }
+    pub(super) fn wait(&self, pipe: &File) -> io::Result<()> {
+        self.receive.wait(pipe)
+    }
+}

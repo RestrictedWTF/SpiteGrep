@@ -226,8 +226,11 @@ fn channels_publish_complete_replies_and_recover() {
     let a = server.path.join("a");
     let b = server.path.join("b");
     let prefix = format!("{}:", a.display());
-    for (shared, fast) in [(true, false), (false, false), (true, true), (true, false)] {
-        let mut channel = if fast {
+    for mode in ["shared", "stream", "mailbox", "park", "shared"] {
+        let shared = mode != "stream";
+        let mut channel = if mode == "park" {
+            ipc::Channel::parked(&server.name)
+        } else if mode == "mailbox" {
             ipc::Channel::mailbox(&server.name)
         } else {
             ipc::Channel::connect(&server.name, shared)
@@ -356,11 +359,17 @@ fn mailbox_sleeps_recovers_and_reconnects() {
     let server = Server::with_options("mailbox", &["--cache-lines"]);
     let file = server.path.join("a");
     let expected = format!("{}:a\n", file.display());
-    for _ in 0..3 {
-        let mut channel = ipc::Channel::mailbox(&server.name).unwrap();
+    for park in [true, false, true] {
+        let mut channel = if park {
+            ipc::Channel::parked(&server.name)
+        } else {
+            ipc::Channel::mailbox(&server.name)
+        }
+        .unwrap();
         std::thread::sleep(std::time::Duration::from_millis(8));
         assert!(channel.request("auto\tlines\t[").is_err());
         assert!(channel.request("mailbox-v1").is_err());
+        assert!(channel.request("park-v1").is_err());
         for length in [4085, 4086, 8192, 32768] {
             let q = format!("auto\tlines\t{}", "x".repeat(length));
             assert_eq!(channel.request(&q).unwrap().matches, 0);
@@ -374,7 +383,43 @@ fn mailbox_sleeps_recovers_and_reconnects() {
             );
         }
     }
+    server.check(&["--park", "a"], 0, expected.as_bytes());
+    server.check(&["--mailbox", "--park", "a"], 2, b"");
+    server.check(&["--park", "--stop"], 2, b"");
     server.check(&["--mailbox", "a"], 0, expected.as_bytes());
     server.check(&["--mailbox", "--shared", "a"], 2, b"");
     server.check(&["--mailbox", "--stop"], 2, b"");
+}
+
+#[test]
+fn parked_client_exit_releases_idle_server() {
+    use std::time::{Duration, Instant};
+    let server = Server::with_options("parked-exit", &["--cache-lines"]);
+    let mut child = Command::new(EXE)
+        .arg(format!("--connect={}", server.name))
+        .args(["--park", "--session"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut ready = String::new();
+    BufReader::new(child.stdout.take().unwrap())
+        .read_line(&mut ready)
+        .unwrap();
+    assert_eq!(ready, "ready\n");
+    child.kill().unwrap();
+    child.wait().unwrap();
+    let mut client = ipc::Channel::parked(&server.name).unwrap();
+    let deadline = Instant::now() + Duration::from_secs(2);
+    while !client.server_sleeping() {
+        assert!(Instant::now() < deadline);
+        std::thread::sleep(Duration::from_millis(1));
+    }
+    assert_eq!(client.request("auto\tcount\ta").unwrap().matches, 1);
+    drop(client);
+    server.check(
+        &["--shared", "a"],
+        0,
+        format!("{}:a\n", server.path.join("a").display()).as_bytes(),
+    );
 }

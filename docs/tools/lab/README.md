@@ -358,3 +358,21 @@ if ($LASTEXITCODE) { throw 'measurement' }
 ```
 
 The [driver](b13.md) writes to `target/b13`. To revalidate the archived data and regenerate summaries without running executables, run `python tools/lab/b13.py docs/research/b13` and `python tools/lab/b13.py docs/research/b13/initial`.
+
+## B14
+
+Use the B13 native environment including ISPC and HIGHWAY_DIR, the same Windows x64 host topology and the prepared B10 fixtures. In a separate checkout of `8ac3712`, build `spitegrep` with `--release --locked --features native` and separately with `--features native,phases`. Preserve the binaries in the current workspace as `target/b14/spitegrep.exe` and `target/b14/b13-profile.exe`. Set `RUSTFLAGS=-C target-cpu=x86-64-v3` in both workspaces.
+
+```powershell
+cargo build --release --locked -p spitegrep -p bench --features native,phases
+if ($LASTEXITCODE) { throw 'profile build' }
+Copy-Item target/release/spitegrep.exe target/b14/profile.exe
+cargo build --release --locked -p spitegrep -p bench --features native
+if ($LASTEXITCODE) { throw 'native build' }
+python tools/lab/b14.py run
+if ($LASTEXITCODE) { throw 'service comparison' }
+python tools/lab/b14cpu.py
+if ($LASTEXITCODE) { throw 'quiet CPU samples' }
+```
+
+Run sequentially from the root on a quiet host. The [service driver](b14.md) and [idle check](b14cpu.md) write to `target/b14`. Run `python tools/lab/b14.py docs/research/b14` to audit the archived samples and regenerate latency summaries.

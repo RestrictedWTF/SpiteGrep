@@ -29,3 +29,5 @@ For a tree session or server, `--cache-queries=N` sets the number of compiled pa
 A build with `phases` adds a [service recorder](phase.md) around request handling. The normal CLI and service use the uninstrumented native release.
 
 Use `--connect=NAME --mailbox --session` to keep the client open with [mailbox delivery](../../ipc/src/mailbox.md). `--shared` selects pipe control with mapped results. The switches are mutually exclusive. Either can also run a single request. Use the plain client for shutdown. The parser and command runner are exposed only for the executable and entry timing harness.
+
+Use `--connect=NAME --park --session` for an immediate event wait on both sides. `--park`, `--mailbox` and `--shared` are mutually exclusive client transport flags. Omit the flag for `--stop`. A parked client works with the usual `--serve` command.

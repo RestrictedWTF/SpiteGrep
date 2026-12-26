@@ -1,0 +1,9 @@
+# Cross-process event pair
+
+[Source](../../../../crates/ipc/src/event.rs) · [Mailbox](mailbox.md)
+
+For the `park-v1` handshake the listener creates two named auto-reset events with the pipe's per-user ACL. Names derive from the fresh, validated result region ID and use the suffixes `-request` and `-answer`. Reject existing objects. The connecting side requests modify access to the request event and synchronize access to the answer event. Owned handles close on drop.
+
+One request can be outstanding. Each direction has one producer and one waiter. A signal before the wait stays pending until consumed. The waiter blocks immediately and checks pipe liveness after a 250 ms timeout so an abruptly terminated peer cannot leave it asleep forever. Normal client teardown marks the control record closed and signals the server immediately. An unresponsive peer holding its pipe open can still occupy the service.
+
+The events carry readiness. The actual data travels through the [control and result mappings](shared.md) or the existing pipe. Acquire and release operations publish each record independently of event timing.

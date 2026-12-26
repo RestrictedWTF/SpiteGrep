@@ -25,3 +25,5 @@ Workers can report matching document indices, totals and byte offsets alongside 
 With `--trigram-index`, build [signatures](../../engine/src/index.md) alongside initial document loading. Each immutable document owns its own lazy cell. Replacement invalidates it automatically. A cached result refresh scans only dirty files and defers new signature construction until a worker needs that document on a full query.
 
 B13 tags each spare with its previous document index. Prefer an exact match. At four spares repurpose the oldest on a miss. Drop the spares after lost notifications or a membership change. These entries supply storage only. Always resize to the current length and reread the entire document before committing a new version.
+
+B14 requests FileNetworkOpenInformation on synchronous handles opened through the watcher. It supplies size, creation and write timestamps together with file attributes. Validate the returned structure length, size and attributes, falling back to ordinary file metadata when necessary. Check the stamp on the same guarded handle both before and after the full read. Initial inventory still uses the regular metadata path.

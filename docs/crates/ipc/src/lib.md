@@ -19,3 +19,7 @@ A cooperative client sends exactly one request and consumes its complete reply b
 ## Mailbox
 
 `Channel::mailbox` negotiates `mailbox-v1` on the same trusted endpoint. The server creates both mappings before sending the usual region name. The [control record](mailbox.md) handles the active request and answer. Oversized and parked transfers retain the existing pipe framing. The server serializes clients as before. A transport failure leaves the channel closed, while a query error permits another request.
+
+## Immediate event waits
+
+`Channel::parked` requests `park-v1`. Use this for blocking on both sides without a polling interval. `server_sleeping` samples the control record at one instant. A true value indicates the server has committed to the wait path. It may still be entering the kernel. An event connection retains the existing data limits and borrowing contract. See the [event pair](event.md).

@@ -13,7 +13,7 @@ use std::{
     ptr::{null, null_mut},
 };
 use windows_sys::Win32::{
-    Foundation::{ERROR_IO_PENDING, ERROR_NOTIFY_ENUM_DIR, WAIT_OBJECT_0, WAIT_TIMEOUT},
+    Foundation::{ERROR_IO_INCOMPLETE, ERROR_IO_PENDING, ERROR_NOTIFY_ENUM_DIR},
     Storage::FileSystem::{
         FILE_FLAG_BACKUP_SEMANTICS, FILE_FLAG_OVERLAPPED, FILE_LIST_DIRECTORY,
         FILE_NOTIFY_CHANGE_ATTRIBUTES, FILE_NOTIFY_CHANGE_CREATION, FILE_NOTIFY_CHANGE_DIR_NAME,
@@ -22,7 +22,7 @@ use windows_sys::Win32::{
     },
     System::{
         IO::{CancelIoEx, GetOverlappedResult, OVERLAPPED},
-        Threading::{CreateEventW, ResetEvent, WaitForSingleObject},
+        Threading::{CreateEventW, ResetEvent},
     },
 };
 
@@ -206,18 +206,17 @@ impl Watch {
 
     pub fn drain(&mut self, changes: &mut Changes) -> io::Result<()> {
         for _ in 0..64 {
-            match unsafe { WaitForSingleObject(self.event.as_raw_handle(), 0) } {
-                WAIT_TIMEOUT => return Ok(()),
-                WAIT_OBJECT_0 => (),
-                _ => return Err(io::Error::last_os_error()),
-            }
             let mut used = 0;
             let ok = unsafe {
-                GetOverlappedResult(self.dir.as_raw_handle(), self.op.get(), &mut used, 1)
+                GetOverlappedResult(self.dir.as_raw_handle(), self.op.get(), &mut used, 0)
             };
+            let error = (ok == 0).then(io::Error::last_os_error);
+            if error.as_ref().and_then(io::Error::raw_os_error) == Some(ERROR_IO_INCOMPLETE as i32)
+            {
+                return Ok(());
+            }
             self.pending = false;
-            if ok == 0 {
-                let error = io::Error::last_os_error();
+            if let Some(error) = error {
                 if error.raw_os_error() != Some(ERROR_NOTIFY_ENUM_DIR as i32) {
                     return Err(error);
                 }

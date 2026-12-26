@@ -95,7 +95,10 @@ def process(root):
     write(root, "literal", "reference metric saving_ms low95 high95", intervals)
 
 
-def service(root, schedule_service=plan):
+def service(root, schedule_service=plan, profiles=None):
+    is_multi = profiles is not None
+    if profiles is None:
+        profiles = {"profile"}
     oracle = {
         (r["tree"], int(r["query"]), int(r["mask"])): r
         for r in rows(Path("docs/research/b10"), "fixtures")
@@ -142,7 +145,7 @@ def service(root, schedule_service=plan):
             ready = int(r["ready_ns"])
             if ready < 1 or ready > int(r["owned_ns"]) or int(r["repeat_ns"]) < 1:
                 raise ValueError(r)
-            if arm == "profile":
+            if arm in profiles:
                 phases = [int(r[k]) for k in PHASES]
                 if min(phases) < 0 or sum(phases) != ready:
                     raise ValueError(r)
@@ -178,14 +181,14 @@ def service(root, schedule_service=plan):
                 sum(t < 100 for t in ready),
             ]
         )
-        if key[2] == "profile":
+        if key[2] in profiles:
             slow = sorted(v, key=lambda r: int(r["ready_ns"]))[
                 -math.ceil(len(v) * 0.05) :
             ]
             for label, sample in [("all", v), ("slowest5", slow)]:
                 timing.append(
                     [
-                        *key[:2],
+                        *(key if is_multi else key[:2]),
                         label,
                         len(sample),
                         *[
@@ -200,7 +203,14 @@ def service(root, schedule_service=plan):
         "tree case arm n median_us p95_us p99_us max_us owned_us owned_p95_us repeat_us repeat_p95_us below_100us",
         summary,
     )
-    write(root, "phases", "tree case sample n " + " ".join(PHASES) + " total", timing)
+    write(
+        root,
+        "phases",
+        ("tree case arm sample n " if is_multi else "tree case sample n ")
+        + " ".join(PHASES)
+        + " total",
+        timing,
+    )
 
 
 if __name__ == "__main__":

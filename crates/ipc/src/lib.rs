@@ -1,3 +1,4 @@
+mod event;
 mod mailbox;
 use mailbox::Mailbox;
 mod shared;
@@ -169,13 +170,17 @@ impl Listener {
                 Some(ctrl) => ctrl.next(&mut reader, &mut line),
                 None => read_line(&mut reader, &mut line, LIMIT),
             } {
-                if !persistent && matches!(line.as_str(), "shared-v1" | "stream-v1" | "mailbox-v1")
+                if !persistent
+                    && matches!(
+                        line.as_str(),
+                        "shared-v1" | "stream-v1" | "mailbox-v1" | "park-v1"
+                    )
                 {
                     let hello = if line != "stream-v1" {
                         match Region::create() {
                             Ok((view, id)) => {
-                                if line == "mailbox-v1" {
-                                    let Ok(ctrl) = Mailbox::create(&id) else {
+                                if matches!(line.as_str(), "mailbox-v1" | "park-v1") {
+                                    let Ok(ctrl) = Mailbox::create(&id, line == "park-v1") else {
                                         break;
                                     };
                                     mailbox = Some(ctrl);
@@ -228,20 +233,31 @@ impl Listener {
                             len += bytes.len();
                             return Ok(());
                         }
+                        if let Some(ctrl) = &mailbox {
+                            ctrl.frames()?;
+                        }
                         frames(&mut out, view.bytes(0, len))?;
                         mapped = None;
                     }
                     frames(&mut out, bytes)
                 });
+                if result.is_err()
+                    && mapped.is_some()
+                    && let Some(ctrl) = &mailbox
+                    && ctrl.frames().is_err()
+                {
+                    break;
+                }
                 let response = match result {
                     Ok(n) => {
                         if let Some(view) = mapped {
                             view.publish();
-                            if mailbox
-                                .as_ref()
-                                .is_some_and(|ctrl| ctrl.publish(n, offset, len))
-                            {
-                                continue;
+                            if let Some(ctrl) = &mailbox {
+                                match ctrl.publish(n, offset, len) {
+                                    Ok(true) => continue,
+                                    Ok(false) => (),
+                                    Err(_) => break,
+                                }
                             }
                             writeln!(out, "view\t{n}\t{offset}\t{len}")
                         } else {
@@ -317,7 +333,7 @@ fn connect(name: &str) -> io::Result<File> {
 fn validate(query: &str) -> io::Result<()> {
     if query.len() > LIMIT
         || query.contains(['\n', '\r'])
-        || matches!(query, "shared-v1" | "stream-v1" | "mailbox-v1")
+        || matches!(query, "shared-v1" | "stream-v1" | "mailbox-v1" | "park-v1")
     {
         return Err(io::Error::other("invalid request line"));
     }
@@ -403,22 +419,25 @@ pub struct Reply<'a> {
 
 impl Channel {
     pub fn connect(name: &str, shared: bool) -> io::Result<Self> {
-        Self::negotiate(name, shared, false)
+        Self::negotiate(name, if shared { "shared-v1" } else { "stream-v1" })
     }
 
     pub fn mailbox(name: &str) -> io::Result<Self> {
-        Self::negotiate(name, true, true)
+        Self::negotiate(name, "mailbox-v1")
     }
 
-    fn negotiate(name: &str, shared: bool, fast: bool) -> io::Result<Self> {
+    pub fn parked(name: &str) -> io::Result<Self> {
+        Self::negotiate(name, "park-v1")
+    }
+    pub fn server_sleeping(&self) -> bool {
+        self.mailbox.as_ref().is_some_and(Mailbox::sleeping)
+    }
+    fn negotiate(name: &str, transport: &str) -> io::Result<Self> {
+        let shared = transport != "stream-v1";
+        let events = transport == "park-v1";
+        let fast = events || transport == "mailbox-v1";
         let mut file = connect(name)?;
-        file.write_all(if fast {
-            b"mailbox-v1\n"
-        } else if shared {
-            b"shared-v1\n"
-        } else {
-            b"stream-v1\n"
-        })?;
+        file.write_all(format!("{transport}\n").as_bytes())?;
         let mut reader = BufReader::with_capacity(64 * 1024, file);
         let mut line = String::new();
         read_line(&mut reader, &mut line, 256)?;
@@ -431,7 +450,7 @@ impl Channel {
             reader,
             region,
             mailbox: if fast {
-                Some(Mailbox::open(line.strip_prefix("map\t").unwrap())?)
+                Some(Mailbox::open(line.strip_prefix("map\t").unwrap(), events)?)
             } else {
                 None
             },

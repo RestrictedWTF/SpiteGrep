@@ -37,21 +37,22 @@ impl Document {
             .share_mode(1)
             .custom_flags(FILE_FLAG_OPEN_REPARSE_POINT)
             .open(path)?;
-        Self::read_handle(path, bytes, file)
+        Self::read_handle(path, bytes, file, false)
     }
 
-    fn read_handle(path: &Path, mut bytes: Vec<u8>, mut file: File) -> io::Result<(Self, Stamp)> {
+    fn read_handle(
+        path: &Path,
+        mut bytes: Vec<u8>,
+        mut file: File,
+        rooted: bool,
+    ) -> io::Result<(Self, Stamp)> {
         phase!(Open);
-        let meta = file.metadata()?;
-        if !meta.is_file() || meta.file_attributes() & 0x400 != 0 {
-            return Err(io::Error::other("expected a regular file, use refresh"));
-        }
-        let stamp = Stamp::from(&meta);
+        let stamp = Stamp::query(&file, rooted)?;
         phase!(Stat);
         bytes.resize(stamp.len.try_into().map_err(io::Error::other)?, 0);
         file.read_exact(&mut bytes)?;
         phase!(Read);
-        if Stamp::from(&file.metadata()?) != stamp {
+        if Stamp::query(&file, rooted)? != stamp {
             return Err(io::Error::other(
                 "file changed while loading, retry refresh",
             ));
@@ -121,6 +122,48 @@ struct Stamp {
     len: u64,
     created: u64,
     modified: u64,
+}
+
+impl Stamp {
+    fn query(file: &File, rooted: bool) -> io::Result<Self> {
+        use std::os::windows::io::AsRawHandle;
+        use windows_sys::{
+            Wdk::Storage::FileSystem::{
+                FILE_NETWORK_OPEN_INFORMATION, FileNetworkOpenInformation, NtQueryInformationFile,
+            },
+            Win32::Storage::FileSystem::{FILE_ATTRIBUTE_DIRECTORY, FILE_ATTRIBUTE_REPARSE_POINT},
+        };
+        if rooted {
+            let mut data = FILE_NETWORK_OPEN_INFORMATION::default();
+            let mut iosb = Default::default();
+            let status = unsafe {
+                NtQueryInformationFile(
+                    file.as_raw_handle(),
+                    &mut iosb,
+                    std::ptr::from_mut(&mut data).cast(),
+                    size_of_val(&data) as u32,
+                    FileNetworkOpenInformation,
+                )
+            };
+            if status == 0
+                && iosb.Information >= size_of_val(&data)
+                && data.FileAttributes & (FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT)
+                    == 0
+                && data.EndOfFile >= 0
+            {
+                return Ok(Self {
+                    len: data.EndOfFile as u64,
+                    created: data.CreationTime as u64,
+                    modified: data.LastWriteTime as u64,
+                });
+            }
+        }
+        let meta = file.metadata()?;
+        if !meta.is_file() || meta.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0 {
+            return Err(io::Error::other("expected a regular file, use refresh"));
+        }
+        Ok(Self::from(&meta))
+    }
 }
 
 impl From<&Metadata> for Stamp {
@@ -521,7 +564,7 @@ impl Tree {
             let (doc, stamp) = if let Some(watch) = &self.watch {
                 phase!(Parent);
                 let file = watch.open_relative(relative)?;
-                Document::read_handle(&self.docs[i].path, reusable, file)?
+                Document::read_handle(&self.docs[i].path, reusable, file, true)?
             } else {
                 let mut current = self.root.clone();
                 let parent = relative

@@ -1,6 +1,7 @@
-use super::{LIMIT, Response, read_line, shared::Mapping, validate};
+use super::{LIMIT, Response, event::Pair, read_line, shared::Mapping, validate};
 use std::{
-    io::{self, BufRead, Write},
+    fs::File,
+    io::{self, BufReader, Write},
     sync::atomic::{
         AtomicU8, AtomicU64,
         Ordering::{AcqRel, Acquire, Relaxed, Release},
@@ -13,6 +14,8 @@ const INLINE: usize = 4096;
 const IDLE: u64 = 0;
 const SLEEP: u64 = 1;
 const READY: u64 = 2;
+const FRAMES: u64 = 3;
+const CLOSED: u64 = 4;
 
 #[repr(C, align(64))]
 struct Request {
@@ -35,7 +38,7 @@ struct Control {
     answer: Answer,
 }
 
-pub(super) struct Mailbox(Mapping);
+pub(super) struct Mailbox(Mapping, Option<Pair>);
 
 fn parked(state: &AtomicU64, micros: u64) -> io::Result<bool> {
     let start = Instant::now();
@@ -50,26 +53,27 @@ fn parked(state: &AtomicU64, micros: u64) -> io::Result<bool> {
 }
 
 impl Mailbox {
-    pub(super) fn create(id: &str) -> io::Result<Self> {
-        Mapping::create(&format!("{id}-control"), size_of::<Control>()).map(Self)
+    pub(super) fn create(id: &str, events: bool) -> io::Result<Self> {
+        Ok(Self(
+            Mapping::create(&format!("{id}-control"), size_of::<Control>())?,
+            events.then(|| Pair::new(id, false)).transpose()?,
+        ))
     }
-    pub(super) fn open(id: &str) -> io::Result<Self> {
-        Mapping::open(
-            &format!("{id}-control"),
-            FILE_MAP_WRITE,
-            size_of::<Control>(),
-        )
-        .map(Self)
+    pub(super) fn open(id: &str, events: bool) -> io::Result<Self> {
+        Ok(Self(
+            Mapping::open(
+                &format!("{id}-control"),
+                FILE_MAP_WRITE,
+                size_of::<Control>(),
+            )?,
+            events.then(|| Pair::new(id, true)).transpose()?,
+        ))
     }
     fn control(&self) -> &Control {
         unsafe { &*self.0.base.Value.cast::<Control>() }
     }
 
-    pub(super) fn submit(
-        &self,
-        query: &str,
-        pipe: &mut impl Write,
-    ) -> io::Result<Option<Response>> {
+    pub(super) fn submit(&self, query: &str, pipe: &mut File) -> io::Result<Option<Response>> {
         let Control { request, answer } = self.control();
         answer.state.store(IDLE, Relaxed);
         if query.len() <= INLINE {
@@ -79,12 +83,22 @@ impl Mailbox {
         }
         request.len.store(query.len() as u64, Relaxed);
         let prior = request.state.swap(READY, AcqRel);
+        if let Some(pair) = &self.1 {
+            pair.signal()?;
+        }
         if query.len() > INLINE {
             pipe.write_all(format!("{query}\n").as_bytes())?;
-        } else if prior == SLEEP {
+        } else if self.1.is_none() && prior == SLEEP {
             pipe.write_all(b"\n")?;
         }
-        if parked(&answer.state, 160)? {
+        if let Some(pair) = &self.1 {
+            pair.wait(pipe)?;
+            match answer.state.load(Acquire) {
+                READY => (),
+                FRAMES => return Ok(None),
+                _ => return Err(io::Error::other("invalid answer state")),
+            }
+        } else if parked(&answer.state, 160)? {
             return Ok(None);
         }
         Ok(Some(Response::Mapped(
@@ -94,9 +108,18 @@ impl Mailbox {
         )))
     }
 
-    pub(super) fn next(&self, pipe: &mut impl BufRead, line: &mut String) -> io::Result<bool> {
+    pub(super) fn next(&self, pipe: &mut BufReader<&File>, line: &mut String) -> io::Result<bool> {
         let request = &self.control().request;
-        let asleep = parked(&request.state, 600)?;
+        let asleep = if let Some(pair) = &self.1 {
+            let _ = request.state.compare_exchange(IDLE, SLEEP, AcqRel, Acquire);
+            pair.wait(pipe.get_ref())?;
+            if request.state.load(Acquire) == CLOSED {
+                return Ok(false);
+            }
+            false
+        } else {
+            parked(&request.state, 600)?
+        };
         if asleep && !read_line(pipe, line, LIMIT)? {
             return Ok(false);
         }
@@ -128,11 +151,37 @@ impl Mailbox {
         Ok(true)
     }
 
-    pub(super) fn publish(&self, matches: u64, offset: usize, len: usize) -> bool {
+    pub(super) fn sleeping(&self) -> bool {
+        self.control().request.state.load(Acquire) == SLEEP
+    }
+    pub(super) fn frames(&self) -> io::Result<()> {
+        if let Some(pair) = &self.1 {
+            self.control().answer.state.store(FRAMES, Release);
+            pair.signal()?;
+        }
+        Ok(())
+    }
+    pub(super) fn publish(&self, matches: u64, offset: usize, len: usize) -> io::Result<bool> {
         let answer = &self.control().answer;
         answer.matches.store(matches, Relaxed);
         answer.offset.store(offset as u64, Relaxed);
         answer.len.store(len as u64, Relaxed);
-        answer.state.swap(READY, AcqRel) == IDLE
+        if let Some(pair) = &self.1 {
+            answer.state.store(READY, Release);
+            pair.signal()?;
+            return Ok(true);
+        }
+        Ok(answer.state.swap(READY, AcqRel) == IDLE)
+    }
+}
+
+impl Drop for Mailbox {
+    fn drop(&mut self) {
+        if let Some(pair) = &self.1
+            && pair.client
+        {
+            self.control().request.state.store(CLOSED, Release);
+            let _ = pair.signal();
+        }
     }
 }
