@@ -1,6 +1,8 @@
 mod brief;
 mod fold;
 pub use brief::brief;
+mod prefix;
+pub use prefix::common_prefix;
 mod probe;
 pub use fold::Fold;
 mod trigram;

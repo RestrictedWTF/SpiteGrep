@@ -879,3 +879,24 @@ python tools/lab/b32cores.py $D
 ```
 
 For offline verification run `python tools/lab/b32cores.py docs/research/b32/wake` without the capture switch.
+
+## B32 changed lines
+
+Use [the parked watcher setup](#b32-parked-watchers) and [the B32 fixtures](#b32). Build 4c8395b and the line change separately. Copy [the range example](../../../tools/catalog/examples/ranges.rs) into the control checkout first. Build each checkout with the [dispatch command](#b32-dispatch) adding `--example ranges`. Use the absolute release paths for BASE and NEW. Run from the checkout containing the saved trees.
+
+```powershell
+python tools/lab/b32ranges.py target/b32/ranges "$BASE/examples/ranges.exe" "$NEW/examples/ranges.exe"
+New-Item -ItemType Directory target/b32/linewarm
+$env:PYTHONPATH = 'tools/lab'
+python -c "from pathlib import Path as P;from b32trace import compare;from b32 import edits;d=P('target/b32/linewarm');compare(d,P(r'$BASE/examples/edits.exe'),P(r'$NEW/examples/edits.exe'));edits(d)"
+```
+
+For the optional parked trials build with `--features phases`. Use separate scratch copies and disposable fixtures. Apply [signal.diff](../../research/b32/lines/signal.diff) with git apply only to the two experimental copies and set SPITE_SIGNAL to 1 only for those processes. Use the parked watcher command with the following tags and orders.
+
+| Tag | Build | Tree order |
+|---|---|---|
+| idlelinetrace | Line change | blood, python, cpython |
+| idlesignaltrace | 4c8395b plus signal | cpython, blood, python |
+| idlecombinedtrace | Line change plus signal | cpython, python, blood |
+
+For offline analysis use `python tools/lab/b32cores.py docs/research/b32/lines`. Use `python tools/lab/b32wake.py docs/research/b32/lines idle.html` to include the archived control alongside the three trials. See [results and limits](../../research/b32/lines/README.md).

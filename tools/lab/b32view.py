@@ -58,13 +58,13 @@ const data=PAYLOAD;
 const el=id=>document.getElementById(id);
 const trees={python:"CPython · 725",cpython:"CPython · 3,196",blood:"Blood · 6,228"};
 const modes={retained:"Tracked · shared handles",direct:"Uncached · reopen files",tracked:"Tracked · reopen files",strict:"Independent · reopen files",overlap:"Independent overlap",adaptive:"Independent adaptive wait",shared:"Independent shared memory",pipe:"Independent pipe",stream:"Tracked · streaming stores"};
-const setNames={pollafter:"Direct poll · warm",idleafter:"Direct poll · 250 ms idle",pollbefore:"Direct poll control",after:"Event probe · warm",before:"Event probe control",policy:"Open policy · warm",pages:"Original · warm",matrix:"Coarse pages · warm",idleservice:"Original · 250 ms idle",delta:"Warm · delta",idle:"Delta · 250 ms idle",reuse:"Earlier build",control:"Control",confirm:"Confirmation",idletiming:"250 ms · instrumented"};
+const setNames={linesafter:"SIMD line spans · warm",linesbefore:"4 KiB control · warm",pollafter:"Direct poll · warm",idleafter:"Direct poll · 250 ms idle",pollbefore:"Direct poll control",after:"Event probe · warm",before:"Event probe control",policy:"Open policy · warm",pages:"Original · warm",matrix:"Coarse pages · warm",idleservice:"Original · 250 ms idle",delta:"Warm · delta",idle:"Delta · 250 ms idle",reuse:"Earlier build",control:"Control",confirm:"Confirmation",idletiming:"250 ms · instrumented"};
 const runs=[...new Set(data.edits.map(r=>r.trial+"/"+r.arm))].sort((a,b)=>Object.keys(setNames).indexOf(a.split("/")[0])-Object.keys(setNames).indexOf(b.split("/")[0]));
 for(const id of runs){
  const [series,arm]=id.split("/");
  el("run").add(new Option((setNames[series]||series)+" / "+modes[arm],id));
 }
-el("run").value=runs.includes("pollafter/overlap")?"pollafter/overlap":runs.includes("pages/overlap")?"pages/overlap":runs[0];
+el("run").value=runs.includes("linesafter/overlap")?"linesafter/overlap":runs.includes("pollafter/overlap")?"pollafter/overlap":runs.includes("pages/overlap")?"pages/overlap":runs[0];
 function draw(){
  const run=el("run").value, field=el("metric").value;
  const rows=data.edits.filter(r=>r.trial+"/"+r.arm===run&&r.query===el("pattern").value);
@@ -124,6 +124,11 @@ def render(root):
     dispatch = root / "dispatch/edits.csv"
     if dispatch.is_file():
         payload["edits"].extend(read(dispatch))
+    lines = root / "lines/linewarm/edits.csv"
+    if lines.is_file():
+        for entry in read(lines):
+            entry["trial"] = "lines" + entry["trial"]
+            payload["edits"].append(entry)
     return PAGE.replace("PAYLOAD", json.dumps(payload).replace("<", r"\u003c"))
 
 

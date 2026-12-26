@@ -19,3 +19,5 @@ The [trigram module](trigram.md) exports three-byte probes, a sampled single-byt
 ## B25
 
 Export the [brief count kernel](brief.md) and [folded probe plan](fold.md). Both require an Archmage x86-64-v3 token.
+
+The [common prefix scanner](prefix.md) locates an exact first difference between two byte slices for incremental catalog updates.

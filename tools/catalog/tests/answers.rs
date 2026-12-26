@@ -459,6 +459,16 @@ fn watched_overlay_and_tracked_output() {
             assert!(r.changed == 1 && !r.rescanned);
             verify_live(&mut live, &root, &pats);
         }
+        let mut separated = base.clone();
+        let stride = b"a\n\nFoo bar\nabcdeZ\n\xff\0\r\n".len();
+        for n in 0..20 {
+            let pos = (n * 39 + 1) * stride + 3;
+            separated[pos..pos + 3].copy_from_slice(b"bar");
+            if matches!(n, 1 | 14 | 15 | 19) {
+                fs::write(&file, &separated).unwrap();
+                verify_live(&mut live, &root, &pats);
+            }
+        }
         for n in [0, 1, 4096, 4097, 16000, base.len() - 1, base.len()] {
             fs::write(&file, &base[..n]).unwrap();
             verify_live(&mut live, &root, &pats);

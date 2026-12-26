@@ -216,3 +216,8 @@
 ### B32 parked watcher experiments
 
 - [Results and discarded alternatives](research/b32/wake/README.md), [CPU grouping](tools/lab/b32cores.md), [interactive timelines](tools/lab/b32wake.md), [commands](tools/lab/README.md#b32-parked-watchers) and [fixed-size edit checks](tools/catalog/tests/answers.md#b32)
+
+### B32 changed lines
+
+- [Archmage common prefix](crates/scan/src/prefix.md), [line boundaries](tools/catalog/src/patch.md) and [decision](decisions/0032-postings.md#finding-changed-lines)
+- [Replay](tools/catalog/examples/ranges.md), [analysis](tools/lab/b32ranges.md), [reproduction](tools/lab/README.md#b32-changed-lines) and [results](research/b32/lines/README.md)

@@ -152,3 +152,5 @@ The follow-up `policy1` through `policy6` replay compared an independent overlap
 The [paired dispatch study](dispatch/README.md) adds timestamps shared by both processes and compares two ways to collect directory notifications during an active wait. Direct polling brought pooled warm p99 to 88.6 µs. Six of nine individual cases cleared the target.
 
 The [parked watcher follow-up](wake/README.md) compares the direct poll service with alternative wake and refill strategies. It also records a stale reply from a discarded prototype and the new same-length regression check.
+
+The [changed-line follow-up](lines/README.md) uses SIMD to locate differences before selecting line ranges. In the warm release comparison it cleared eight of nine cases. Blood resize missed the target. The report also separates instrumented read notification experiments from the release implementation.

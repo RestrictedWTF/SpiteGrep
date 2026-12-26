@@ -1,0 +1,98 @@
+140002cf0:     	mov	edi, 0x1c
+140002cf5:     	xor	esi, esi
+140002cf7:     	vbroadcasti128	ymm0, xmmword ptr [rip + 0x1bb10]
+140002d00:     	vpcmpeqd	xmm1, xmm1, xmm1
+140002d04:     	nop	word ptr cs:[rax + rax]
+140002d10:     	vmovdqu	ymm2, ymmword ptr [r8 + 8*rdi - 0xe0]
+140002d1a:     	vmovdqu	ymm3, ymmword ptr [r8 + 8*rdi - 0xc0]
+140002d24:     	vmovdqu	ymm4, ymmword ptr [r8 + 8*rdi - 0xa0]
+140002d2e:     	vmovdqu	ymm5, ymmword ptr [r8 + 8*rdi - 0x80]
+140002d35:     	vmovdqu	ymm6, ymmword ptr [r8 + 8*rdi - 0x60]
+140002d3c:     	vmovdqu	ymm7, ymmword ptr [r8 + 8*rdi - 0x40]
+140002d43:     	vmovdqu	ymm8, ymmword ptr [r8 + 8*rdi - 0x20]
+140002d4a:     	vmovdqu	ymm9, ymmword ptr [r8 + 8*rdi]
+140002d50:     	vpcmpeqq	ymm3, ymm3, ymmword ptr [rcx + 8*rdi - 0xc0]
+140002d5a:     	vpcmpeqq	ymm2, ymm2, ymmword ptr [rcx + 8*rdi - 0xe0]
+140002d64:     	vpcmpeqq	ymm4, ymm4, ymmword ptr [rcx + 8*rdi - 0xa0]
+140002d6e:     	vpand	ymm2, ymm3, ymm2
+140002d72:     	vpcmpeqq	ymm3, ymm5, ymmword ptr [rcx + 8*rdi - 0x80]
+140002d79:     	vpand	ymm3, ymm4, ymm3
+140002d7d:     	vpcmpeqq	ymm4, ymm6, ymmword ptr [rcx + 8*rdi - 0x60]
+140002d84:     	vpcmpeqq	ymm5, ymm7, ymmword ptr [rcx + 8*rdi - 0x40]
+140002d8b:     	vpand	ymm2, ymm2, ymm3
+140002d8f:     	vpand	ymm3, ymm4, ymm5
+140002d93:     	vpcmpeqq	ymm4, ymm8, ymmword ptr [rcx + 8*rdi - 0x20]
+140002d9a:     	vpand	ymm3, ymm3, ymm4
+140002d9e:     	vpand	ymm2, ymm2, ymm3
+140002da2:     	vpcmpeqq	ymm3, ymm9, ymmword ptr [rcx + 8*rdi]
+140002da8:     	vpand	ymm2, ymm2, ymm3
+140002dac:     	vpermd	ymm2, ymm0, ymm2
+140002db1:     	vpslld	xmm2, xmm2, 0x1f
+140002db6:     	vtestps	xmm2, xmm1
+140002dbb:     	jae	0x140002dd1 <.text+0x1dd1>
+140002dbd:     	add	rsi, 0x8
+140002dc1:     	add	rdi, 0x20
+140002dc5:     	cmp	rax, rsi
+140002dc8:     	jne	0x140002d10 <.text+0x1d10>
+140002dce:     	mov	rsi, rax
+140002dd1:     	cmp	rsi, r10
+140002dd4:     	ja	0x140002ecd <.text+0x1ecd>
+140002dda:     	cmp	rsi, r11
+140002ddd:     	ja	0x140002ee7 <.text+0x1ee7>
+140002de3:     	mov	r10, rsi
+140002de6:     	shl	r10, 0x5
+140002dea:     	lea	rax, [rcx + r10]
+140002dee:     	jmp	0x140002df8 <.text+0x1df8>
+140002df0:     	xor	r10d, r10d
+140002df3:     	mov	rax, rcx
+140002df6:     	xor	esi, esi
+140002df8:     	sub	r11, rsi
+140002dfb:     	mov	rdi, rdx
+140002dfe:     	sub	rdi, r10
+140002e01:     	shr	rdi, 0x5
+140002e05:     	cmp	rdi, r11
+140002e08:     	cmovae	rdi, r11
+140002e0c:     	test	rdi, rdi
+140002e0f:     	je	0x140002e55 <.text+0x1e55>
+140002e11:     	lea	r10, [rdi + rsi]
+140002e15:     	shl	rsi, 0x5
+140002e19:     	lea	r11, [r8 + rsi]
+140002e1d:     	neg	rsi
+140002e20:     	xor	ebx, ebx
+140002e22:     	nop	word ptr cs:[rax + rax]
+140002e30:     	vmovdqu	ymm0, ymmword ptr [rax + rbx]
+140002e35:     	vpcmpeqb	ymm0, ymm0, ymmword ptr [r11 + rbx]
+140002e3b:     	vpmovmskb	ebp, ymm0
+140002e3f:     	cmp	ebp, -0x1
+140002e42:     	jne	0x140002e97 <.text+0x1e97>
+140002e44:     	add	rsi, -0x20
+140002e48:     	add	rbx, 0x20
+140002e4c:     	dec	rdi
+140002e4f:     	jne	0x140002e30 <.text+0x1e30>
+140002e51:     	shl	r10, 0x5
+140002e55:     	cmp	r10, rdx
+140002e58:     	ja	0x140002f01 <.text+0x1f01>
+140002e5e:     	cmp	r10, r9
+140002e61:     	ja	0x140002f18 <.text+0x1f18>
+140002e67:     	cmp	rdx, r9
+140002e6a:     	cmovb	r9, rdx
+140002e6e:     	sub	r9, r10
+140002e71:     	je	0x140002ea4 <.text+0x1ea4>
+140002e73:     	add	rcx, r10
+140002e76:     	add	r8, r10
+140002e79:     	xor	eax, eax
+140002e7b:     	nop	dword ptr [rax + rax]
+140002e80:     	movzx	edx, byte ptr [rcx + rax]
+140002e84:     	cmp	dl, byte ptr [r8 + rax]
+140002e88:     	jne	0x140002ea6 <.text+0x1ea6>
+140002e8a:     	inc	rax
+140002e8d:     	cmp	r9, rax
+140002e90:     	jne	0x140002e80 <.text+0x1e80>
+140002e92:     	mov	rax, r9
+140002e95:     	jmp	0x140002ea6 <.text+0x1ea6>
+140002e97:     	not	ebp
+140002e99:     	xor	eax, eax
+140002e9b:     	tzcnt	eax, ebp
+140002e9f:     	sub	rax, rsi
+140002ea2:     	jmp	0x140002ea9 <.text+0x1ea9>
+140002ea4:     	xor	eax, eax

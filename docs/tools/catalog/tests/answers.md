@@ -21,3 +21,5 @@ Exercise shared memory with two client-side bases for one pattern, a pattern swi
 Wait for the overlap listener to park, write two different revisions before the next query and check that the final copy has the later bytes. A phases build must produce ordered timing records on normal shutdown. An ordinary build ignores the timeline environment variable.
 
 The [wake study](../../../research/b32/wake/README.md) exposed a stale reply with the right byte and line counts in a discarded prototype. The overlap test now checks 48 consecutive full replies with a changing fixed-width number and a constant match count. It waits for a parked server every eight steps and issues twelve extra writes every seventh step to exceed the five notification slots. Each request must return the final text on its first attempt.
+
+For the [line comparison](../../../research/b32/lines/README.md), edit 2, 15, 16 and 20 separated matching lines in one file. Check tracked and fresh results against scalar output with both file policies. The 16th difference exercises the fallback covering all remaining bytes.

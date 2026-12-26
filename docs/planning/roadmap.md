@@ -79,3 +79,5 @@ Open validated arrays directly, reconcile edits made offline and consume filesys
 The [B32 dispatch comparison](../research/b32/dispatch/README.md) follows notifications through the caller's complete private copy using one Windows clock. Keep the post-close timer alongside the time from the start of the save.
 
 Use the [parked watcher experiments](../research/b32/wake/README.md) to separate notification timing from the cost of loading the changed file. Match counts and lengths alone cannot establish freshness on same-size edits.
+
+The [changed-line study](../research/b32/lines/README.md) compares SIMD mismatch detection and read notifications. Continue testing the complete private reply after real saves, both during bursts and after parking.

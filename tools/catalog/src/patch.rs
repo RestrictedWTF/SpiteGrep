@@ -26,28 +26,27 @@ pub(super) fn replace(changes: &mut Vec<Patch>, file: usize, before: &[u8], afte
     let shared = before.len().min(after.len());
     let last = before.len().max(after.len());
     let mut cursor = 0;
+    let mut probes = 0;
     while cursor < last {
-        let mut bound = (cursor + 4096).min(shared);
-        if bound == shared {
-            bound = last;
+        let diff = cursor + scan::common_prefix(&before[cursor..], &after[cursor..]);
+        if diff == last {
+            break;
         }
-        if bound <= shared && before[cursor..bound] == after[cursor..bound] {
-            cursor = bound;
-            continue;
-        }
-        let start = memrchr(10, &after[cursor..bound.min(shared)])
-            .filter(|&i| before[cursor..cursor + i + 1] == after[cursor..cursor + i + 1])
-            .map_or_else(
-                || memrchr(10, &before[..cursor]).map_or(0, |i| i + 1),
-                |i| cursor + i + 1,
-            );
+        let start = memrchr(10, &before[cursor..diff]).map_or(cursor, |i| cursor + i + 1);
+        probes += 1;
         let mut end = last;
-        if bound < shared
-            && pos - first < 16
-            && let Some(i) = memchr(10, &before[bound..shared])
-            && after[bound + i] == 10
-        {
-            end = bound + i + 1;
+        if probes < 16 && diff < shared {
+            let mut check = diff + 1;
+            for _ in 0..8 {
+                let Some(i) = memchr(10, &before[check..shared]) else {
+                    break;
+                };
+                check += i + 1;
+                if after[check - 1] == 10 {
+                    end = check;
+                    break;
+                }
+            }
         }
         if pos > first && changes[pos - 1].end == start {
             changes[pos - 1].end = end;
@@ -62,6 +61,24 @@ pub(super) fn replace(changes: &mut Vec<Patch>, file: usize, before: &[u8], afte
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn same_size_edits_preserve_untouched_lines() {
+        let mut patches = Vec::new();
+        let a = b"old\nline B\nC\nD\nend";
+        let b = b"new\nline B\nX\nD\nEND";
+        replace(&mut patches, 0, a, b);
+        let parts = patches
+            .iter()
+            .map(|patch| patch.slice(b))
+            .collect::<Vec<_>>();
+        assert_eq!(parts, [b"new\n".as_slice(), b"X\n", b"END"]);
+        replace(&mut patches, 0, b, b);
+        assert!(patches.is_empty());
+        replace(&mut patches, 0, b"line\na\nb\nc\n", b"line\na-b\nc\n");
+        assert_eq!(patches.len(), 1);
+        assert_eq!(patches[0].slice(b"line\na-b\nc\n"), b"a-b\n");
+    }
 
     #[test]
     fn ranges_cover_changes_between_shared_line_boundaries() {

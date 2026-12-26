@@ -45,7 +45,7 @@ canvas{width:100%;height:265px;display:block;cursor:crosshair}
 <p>Each tree and edit combination contains 72 measured saves per trial. At that size p99 is the maximum. The CPU samples are endpoints. Filtering by processor or collection timing does not establish causation. The first three columns of time exclude the save itself.</p>
 </main>
 <script>
-const data=__DATA__, ids=Object.keys(data), names={idlecontroltrace:'Direct poll',idleownertrace:'Two waiters',idledualtrace:'Two queues',idlelatetrace:'Deferred refill'};
+const data=__DATA__, ids=Object.keys(data), names={idlecontroltrace:'Direct poll',idleownertrace:'Two waiters',idledualtrace:'Two queues',idlelatetrace:'Deferred refill',idlelinetrace:'Line spans',idlesignaltrace:'Read signal',idlecombinedtrace:'Signal + line spans'};
 const get=id=>document.getElementById(id), plot=document.querySelector('canvas');
 const labels=['Dispatch','Drain','File load','Other refresh','Update & emit','Delivery'],colors=['#b6a0ff','#ffbf78','#68c8ff','#74e3bd','#ef8fa4','#b6c3d4'];
 get('legend').innerHTML=labels.map((s,i)=>'<span><i style="background:'+colors[i]+'"></i>'+s+'</span>').join('');
@@ -98,10 +98,29 @@ def build(root):
     classes = {int(r["cpu"]): int(r["efficiency"]) for r in topology}
     fast = max(classes.values())
     data = {}
-    for key in ("idlecontroltrace", "idleownertrace", "idledualtrace", "idlelatetrace"):
+    folders = {
+        name: root / name
+        for name in (
+            "idlecontroltrace",
+            "idleownertrace",
+            "idledualtrace",
+            "idlelatetrace",
+        )
+    }
+    if (root / "idlesignaltrace").exists():
+        previous = root.parent / "wake"
+        assert read(previous / "cpus.csv") == topology
+        folders = {
+            "idlecontroltrace": previous / "idlecontroltrace",
+            **{
+                name: root / name
+                for name in ("idlelinetrace", "idlesignaltrace", "idlecombinedtrace")
+            },
+        }
+    for key, folder in folders.items():
         records = []
         for tree in TREES:
-            for case, r in join(root / key, tree):
+            for case, r in join(folder, tree):
                 assert case in ("hot", "mixed", "resize")
                 records.append(
                     [

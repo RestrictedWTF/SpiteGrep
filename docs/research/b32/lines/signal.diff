@@ -1,0 +1,257 @@
+--- a/crates/watch/Cargo.toml
++++ b/crates/watch/Cargo.toml
+@@ -13,4 +13,5 @@
+     "Win32_Storage_FileSystem",
+     "Win32_System_IO",
++    "Win32_System_Ioctl",
+     "Win32_System_Threading",
+ ]}
+--- a/crates/watch/src/lib.rs
++++ b/crates/watch/src/lib.rs
+@@ -1,2 +1,4 @@
++mod signal;
++pub use signal::Signal;
+ use std::{
+     cell::UnsafeCell,
+@@ -251,4 +253,7 @@
+
+     pub fn open_file(&self, relative: &Path, shared: bool) -> io::Result<File> {
++        self.open_mode(relative, shared, false)
++    }
++    fn open_mode(&self, relative: &Path, shared: bool, overlapped: bool) -> io::Result<File> {
+         use std::os::windows::ffi::OsStrExt;
+         use windows_sys::{
+@@ -307,5 +312,10 @@
+                 },
+                 FILE_OPEN,
+-                FILE_NON_DIRECTORY_FILE | FILE_SYNCHRONOUS_IO_NONALERT,
++                FILE_NON_DIRECTORY_FILE
++                    | if overlapped {
++                        0
++                    } else {
++                        FILE_SYNCHRONOUS_IO_NONALERT
++                    },
+                 null(),
+                 0,
+--- /dev/null
++++ b/crates/watch/src/signal.rs
+@@ -0,0 +1,143 @@
++use super::*;
++use windows_sys::Win32::System::{
++    IO::DeviceIoControl,
++    Ioctl::{
++        FSCTL_REQUEST_OPLOCK, OPLOCK_LEVEL_CACHE_READ, REQUEST_OPLOCK_CURRENT_VERSION,
++        REQUEST_OPLOCK_INPUT_BUFFER, REQUEST_OPLOCK_INPUT_FLAG_REQUEST,
++        REQUEST_OPLOCK_OUTPUT_BUFFER,
++    },
++    Threading::ResetEvent,
++};
++
++struct Slot {
++    op: OVERLAPPED,
++    input: REQUEST_OPLOCK_INPUT_BUFFER,
++    output: REQUEST_OPLOCK_OUTPUT_BUFFER,
++}
++
++pub struct Signal {
++    event: OwnedHandle,
++    state: Box<UnsafeCell<Slot>>,
++    target: Option<(PathBuf, File)>,
++    pending: bool,
++}
++
++impl Signal {
++    pub fn new() -> io::Result<Self> {
++        let raw = unsafe { CreateEventW(null(), 1, 0, null()) };
++        if raw.is_null() {
++            return Err(io::Error::last_os_error());
++        }
++        let event = unsafe { OwnedHandle::from_raw_handle(raw) };
++        let state = Box::new(UnsafeCell::new(Slot {
++            op: OVERLAPPED::default(),
++            input: REQUEST_OPLOCK_INPUT_BUFFER {
++                StructureVersion: REQUEST_OPLOCK_CURRENT_VERSION as u16,
++                StructureLength: size_of::<REQUEST_OPLOCK_INPUT_BUFFER>() as u16,
++                RequestedOplockLevel: OPLOCK_LEVEL_CACHE_READ,
++                Flags: REQUEST_OPLOCK_INPUT_FLAG_REQUEST,
++            },
++            output: REQUEST_OPLOCK_OUTPUT_BUFFER::default(),
++        }));
++        Ok(Self {
++            event,
++            state,
++            target: None,
++            pending: false,
++        })
++    }
++    pub fn event(&self) -> io::Result<OwnedHandle> {
++        self.event.try_clone()
++    }
++    pub fn close(&mut self) {
++        if self.target.is_none() {
++            return;
++        }
++        if self.pending {
++            let file = self.target.as_ref().unwrap().1.as_raw_handle();
++            unsafe {
++                let op = std::ptr::addr_of_mut!((*self.state.get()).op);
++                CancelIoEx(file, op);
++                GetOverlappedResult(file, op, &mut 0, 1);
++            }
++            self.pending = false;
++        }
++        self.target = None;
++        unsafe {
++            ResetEvent(self.event.as_raw_handle());
++        }
++    }
++    pub fn arm(&mut self, watch: &Watch, name: &Path) -> io::Result<()> {
++        if self.target.as_ref().is_none_or(|t| t.0 != name) {
++            self.close();
++            self.target = Some((name.to_owned(), watch.open_mode(name, true, true)?));
++        }
++        if self.pending {
++            return Ok(());
++        }
++        let file = self.target.as_ref().unwrap().1.as_raw_handle();
++        let slot = self.state.get_mut();
++        slot.op = OVERLAPPED {
++            hEvent: self.event.as_raw_handle(),
++            ..Default::default()
++        };
++        slot.output = Default::default();
++        let status = unsafe {
++            DeviceIoControl(
++                file,
++                FSCTL_REQUEST_OPLOCK,
++                std::ptr::from_ref(&slot.input).cast(),
++                size_of_val(&slot.input) as u32,
++                std::ptr::from_mut(&mut slot.output).cast(),
++                size_of_val(&slot.output) as u32,
++                null_mut(),
++                &mut slot.op,
++            )
++        };
++        let error = io::Error::last_os_error();
++        if status == 0 && error.raw_os_error() == Some(ERROR_IO_PENDING as i32) {
++            self.pending = true;
++            Ok(())
++        } else {
++            self.close();
++            Err(error)
++        }
++    }
++    pub fn collect(&mut self, changes: &mut Changes) -> bool {
++        if !self.pending {
++            return false;
++        }
++        let (name, file) = self.target.as_ref().unwrap();
++        let ok = unsafe {
++            GetOverlappedResult(
++                file.as_raw_handle(),
++                std::ptr::addr_of!((*self.state.get()).op),
++                &mut 0,
++                0,
++            )
++        };
++        if ok == 0 && io::Error::last_os_error().raw_os_error() == Some(ERROR_IO_INCOMPLETE as i32)
++        {
++            return false;
++        }
++        self.pending = false;
++        changes.paths.insert(name.clone());
++        if ok == 0
++            || self.state.get_mut().output.Flags
++                & windows_sys::Win32::System::Ioctl::REQUEST_OPLOCK_OUTPUT_FLAG_ACK_REQUIRED
++                != 0
++        {
++            self.close();
++        } else {
++            unsafe {
++                ResetEvent(self.event.as_raw_handle());
++            }
++        }
++        true
++    }
++}
++impl Drop for Signal {
++    fn drop(&mut self) {
++        self.close();
++    }
++}
+--- a/tools/catalog/src/live.rs
++++ b/tools/catalog/src/live.rs
+@@ -410,5 +410,19 @@
+     pub fn serve(mut self, name: &str, ready: impl FnOnce() -> io::Result<()>) -> io::Result<()> {
+         let listener = ipc::Listener::bind(name)?.poll_during_overlap();
+-        let events = self.watch.events()?;
++        let mut events = self.watch.events()?;
++        let mut signals = Vec::new();
++        if self.retain
++            && std::env::var_os("SPITE_SIGNAL").is_some()
++            && self.root.starts_with(r"\\?\C:\")
++        {
++            for _ in 0..8 {
++                let s = spitegrep_watch::Signal::new()?;
++                events.push(s.event()?);
++                signals.push(s);
++            }
++        }
++        let mut arm = false;
++        let mut failures = 0u64;
++        let mut signals_seen = 0u64;
+         self.clear_tracked();
+         let mut ids = std::collections::HashMap::new();
+@@ -429,4 +443,18 @@
+                 let wake = timeline::now();
+                 let count = pending.paths.len();
++                if arm && !interrupted() {
++                    arm = false;
++                    for (s, reader) in signals.iter_mut().zip(&self.readers) {
++                        let path = Path::new(self.view.docs[reader.rank].name.as_ref());
++                        if s.arm(&self.watch, path).is_err() {
++                            failures += 1;
++                        }
++                    }
++                }
++                for s in &mut signals {
++                    if s.collect(&mut pending) {
++                        signals_seen += 1;
++                    }
++                }
+                 if let Err(e) = self
+                     .watch
+@@ -462,4 +490,7 @@
+             }
+             if request == "resync" {
++                for s in &mut signals {
++                    s.close();
++                }
+                 self.resync()?;
+                 return Ok(0);
+@@ -472,5 +503,16 @@
+                 .parse::<u64>()
+                 .map_err(|_| io::ErrorKind::InvalidInput)?;
++            for s in &mut signals {
++                if s.collect(&mut pending) {
++                    signals_seen += 1;
++                }
++            }
+             let _report = self.refresh_from(std::mem::take(&mut pending))?;
++            if _report.rescanned || self.readers.len() < signals.len() {
++                for s in signals.iter_mut().skip(self.readers.len()) {
++                    s.close();
++                }
++            }
++            arm = true;
+             #[cfg(feature = "phases")]
+             {
+@@ -512,4 +554,8 @@
+         #[cfg(feature = "phases")]
+         if let Some(trace) = trace {
++            eprintln!(
++                "breaks {signals_seen}, arm failures {failures}, slots {}",
++                signals.len()
++            );
+             trace.finish()?;
+         }
