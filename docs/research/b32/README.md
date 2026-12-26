@@ -188,3 +188,5 @@ The [write prefetch trial](intent/README.md) reached 107 of the 108 largest park
 [Separating the two prefetch inputs](buffers/README.md) cut the largest file group's parked misses from 29 without hints to two with both. In a separate release comparison, [reversing page order](buffers/README.md#release-check) lowered pooled parked p99 from 108.4 to 100.2 µs and raised warm p99 from 87.0 to 107.2 µs. Keep forward order.
 
 [Reversing page order on wake alone](wakerev/README.md) left both hosts at 9/9 warm and 4/9 after 250 ms idle. The control's post-close p99 was 61.5 µs warm and 107.6 µs parked. The candidate reached 65.2 and 104.2 µs with more misses. Keep forward order. The [deadline analysis](wakerev/README.md#where-the-deadline-passed) separates concurrent client staging from response preparation.
+
+[Cached staging](stores/README.md) reduced pooled warm p99 from 61.2 to 57.7 µs. On the largest query after idle, misses increased from 8 to 19 out of 720 replies. Keep streaming as the default while testing whether recent output reuse explains the crossover.

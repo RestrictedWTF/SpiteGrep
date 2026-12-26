@@ -1,0 +1,95 @@
+diff --git a/crates/ipc/src/lib.rs b/crates/ipc/src/lib.rs
+index 9f7fd87..4652a39 100644
+--- a/crates/ipc/src/lib.rs
++++ b/crates/ipc/src/lib.rs
+@@ -561 +561 @@ fn append(src: &[u8], output: &mut Vec<u8>) {
+-    append_chunk::<16384>(src, output);
++    append_chunk::<16384, false>(src, output);
+@@ -564 +564 @@ fn append(src: &[u8], output: &mut Vec<u8>) {
+-fn append_chunk<const THRESHOLD: usize>(src: &[u8], output: &mut Vec<u8>) {
++fn append_chunk<const THRESHOLD: usize, const CACHED: bool>(src: &[u8], output: &mut Vec<u8>) {
+@@ -572 +572 @@ fn append_chunk<const THRESHOLD: usize>(src: &[u8], output: &mut Vec<u8>) {
+-            copy_large(src, output.as_mut_ptr().add(start));
++            copy_large::<CACHED>(src, output.as_mut_ptr().add(start));
+@@ -582 +582 @@ fn append_chunk<const THRESHOLD: usize>(src: &[u8], output: &mut Vec<u8>) {
+-unsafe fn copy_large(src: &[u8], dest: *mut u8) {
++unsafe fn copy_large<const CACHED: bool>(src: &[u8], dest: *mut u8) {
+@@ -595,4 +595,6 @@ unsafe fn copy_large(src: &[u8], dest: *mut u8) {
+-                _mm256_stream_si256(
+-                    dest.add(at).cast(),
+-                    _mm256_loadu_si256(src.as_ptr().add(at).cast()),
+-                );
++                let value = _mm256_loadu_si256(src.as_ptr().add(at).cast());
++                if CACHED {
++                    _mm256_store_si256(dest.add(at).cast(), value);
++                } else {
++                    _mm256_stream_si256(dest.add(at).cast(), value);
++                }
+@@ -602 +604,3 @@ unsafe fn copy_large(src: &[u8], dest: *mut u8) {
+-        _mm_sfence();
++        if !CACHED {
++            _mm_sfence();
++        }
+diff --git a/crates/ipc/src/lines.rs b/crates/ipc/src/lines.rs
+index e039358..f927acb 100644
+--- a/crates/ipc/src/lines.rs
++++ b/crates/ipc/src/lines.rs
+@@ -285 +285 @@ impl PendingCopy<'_> {
+-                    super::append_chunk::<2048>(&data[kept..], &mut bytes);
++                    super::append_chunk::<2048, false>(&data[kept..], &mut bytes);
+@@ -291 +291 @@ impl PendingCopy<'_> {
+-                super::append_chunk::<2048>(data, &mut bytes);
++                super::append_chunk::<2048, false>(data, &mut bytes);
+@@ -306 +306,5 @@ impl Lines {
+-    fn stage(&mut self, out: &mut Vec<u8>, waiting: &dyn Fn() -> bool) -> Option<u64> {
++    fn stage<const CACHED: bool>(
++        &mut self,
++        out: &mut Vec<u8>,
++        waiting: &dyn Fn() -> bool,
++    ) -> Option<u64> {
+@@ -323 +327 @@ impl Lines {
+-                super::append_chunk::<2048>(bytes, out);
++                super::append_chunk::<2048, CACHED>(bytes, out);
+@@ -416 +420 @@ impl Channel {
+-            through = lines.stage(&mut output, waiting);
++            through = lines.stage::<true>(&mut output, waiting);
+@@ -437 +441 @@ impl Channel {
+-            through = lines.stage(&mut output, waiting);
++            through = lines.stage::<false>(&mut output, waiting);
+@@ -591 +595 @@ mod tests {
+-        let through = lines.stage(&mut output, &|| true);
++        let through = lines.stage::<false>(&mut output, &|| true);
+@@ -614 +618 @@ mod tests {
+-        let through = lines.stage(&mut output, &|| false);
++        let through = lines.stage::<false>(&mut output, &|| false);
+@@ -626,0 +631,21 @@ mod tests {
++    #[test]
++    fn cached_and_streaming_appends_match_at_every_alignment() {
++        let source: Vec<u8> = (0..8300).map(|i| (i % 251) as u8).collect();
++        let mut cached = Vec::with_capacity(source.len());
++        let mut streamed = Vec::with_capacity(source.len());
++        for start in 0..64 {
++            for len in [0, 1, 2047, 2048, 2049, 2303, 2304, 2305, 8191, 8192, 8193] {
++                let input = &source[63 - start..][..len];
++                cached.clear();
++                streamed.clear();
++                cached.resize(start, 0xbd);
++                streamed.resize(start, 0xbd);
++                crate::append_chunk::<2048, true>(input, &mut cached);
++                crate::append_chunk::<2048, false>(input, &mut streamed);
++                assert_eq!(cached, streamed);
++                assert_eq!(&cached[..start], &[0xbd; 64][..start]);
++                assert_eq!(&cached[start..], input);
++            }
++        }
++    }
++
+@@ -661 +686 @@ mod tests {
+-                let through = lines.stage(&mut scratch, &|| {
++                let through = lines.stage::<false>(&mut scratch, &|| {
+@@ -708 +733 @@ mod tests {
+-                let through = lines.stage(&mut output, &|| {
++                let through = lines.stage::<true>(&mut output, &|| {
+@@ -780 +805 @@ mod tests {
+-                let through = lines.stage(&mut scratch, &|| {
++                let through = lines.stage::<true>(&mut scratch, &|| {

@@ -32,20 +32,26 @@ def collect(dest, common, before, after, parked, arm):
         "signal",
         "stamp",
         "client",
+        "client-long",
         "reverse",
         "prime",
         "prime-reverse",
     )
     labels = ARMS[::-1] if arm in ("reverse", "prime-reverse") else ARMS
-    swap = arm in ("client", "reverse")
+    extended = arm == "client-long"
+    swap = extended or arm in ("client", "reverse")
     if swap or arm == "prime-reverse":
         arm = "prime"
     stamp = arm == "stamp"
     if stamp:
         assert before == after
         arm = "signal"
-    long_idle = stamp or (arm == "prime" and not swap)
+    long_idle = extended or stamp or (arm == "prime" and not swap)
     dest.mkdir(parents=True)
+    if extended:
+        write(
+            dest / "schedule.csv", "mode rounds", [("idle" if parked else "warm", 120)]
+        )
     identities = []
     with TemporaryDirectory() as tmp:
         root = Path(tmp)
@@ -116,8 +122,13 @@ def report(root):
     dirs = {p.name for p in root.iterdir() if p.is_dir()}
     parked = "idlebefore1" in dirs
     prime = not swap and (root / "idlebefore1/python-prime.csv").is_file()
-    short = parked and not stamp and not prime
     prefix = "idle" if parked else "warm"
+    extended = (root / "schedule.csv").is_file()
+    if extended:
+        assert swap and read(root / "schedule.csv") == [
+            {"mode": prefix, "rounds": "120"}
+        ]
+    short = parked and not stamp and not prime and not extended
     runs = 1 if parked else 6
     assert dirs == {f"{prefix}{mode}{i + 1}" for i in range(runs) for mode in ARMS}
     for i in range(runs):

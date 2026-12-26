@@ -39,6 +39,10 @@ def samples(path, tree, offset):
 
 def collect(root, release):
     assert root.name in POLICIES
+    rotate(root, release, "SPITE_HINT_PASS", samples)
+
+
+def rotate(root, release, variable, inspect):
     root.mkdir(parents=True)
     capture(root / "cpus.csv")
     programs(root, release)
@@ -50,9 +54,9 @@ def collect(root, release):
             for tree in TREES[pivot:] + TREES[:pivot]:
                 env = dict(
                     os.environ,
-                    SPITE_HINT_PASS=str(offset),
                     SPITE_CATALOG_TIMELINE=str((path / f"{tree}.host.csv").resolve()),
                 )
+                env[variable] = str(offset)
                 with (path / f"{tree}.client.csv").open("xb") as f:
                     subprocess.run(
                         [
@@ -66,7 +70,7 @@ def collect(root, release):
                         timeout=125,
                         env=env,
                     )
-                rows = list(samples(path, tree, offset))
+                rows = list(inspect(path, tree, offset))
                 assert len(rows) == (216 if mode == "idle" else 720)
                 print(
                     mode,

@@ -1224,3 +1224,31 @@ foreach ($mode in 'warm','idle') {
 }
 python tools/lab/b32deadline.py $study
 ```
+
+## B32 speculative and final stores
+
+Prepare the same disposable trees and x86-64-v3 release environment used in preceding B32 trials. Start from 1c7c3ea for the control. Apply [stores.diff](../../research/b32/stores/stores.diff) with `git apply --unidiff-zero` to a separate checkout for the diagnostic client. Build the control using `cargo build --locked --offline --release --manifest-path tools/catalog/Cargo.toml --features phases --bin catalog --example edits`. Build the diagnostic client with the same command. CONTROL_PHASE and ROTATION point to the respective release directories. Only copy the client from the second build.
+
+```powershell
+$prefix = 'target/b32/stores'
+New-Item -ItemType Directory "$prefix/trace/examples"
+Copy-Item "$CONTROL_PHASE/catalog.exe" "$prefix/trace/catalog.exe"
+Copy-Item "$ROTATION/examples/edits.exe" "$prefix/trace/examples/edits.exe"
+python tools/lab/b32stores.py "$prefix/rotation" "$prefix/trace"
+```
+
+The [rotation](b32stores.md) includes four passes on each tree under both conditions. Run the [paired release comparison](b32pair.md) separately. Use the original 1c7c3ea control and a separate copy of 1c7c3ea with [client.diff](../../research/b32/stores/client.diff) applied via `git apply --unidiff-zero`, both built without the phases feature or diagnostic patch. CONTROL and CACHED point to those regular release directories. Use an empty destination for each collection.
+
+```powershell
+foreach ($mode in 'warm','idle') {
+    python tools/lab/b32pair.py "$prefix/release/$mode" $mode client-long "$CONTROL/catalog.exe" "$CONTROL/examples/edits.exe" "$CACHED/examples/edits.exe"
+}
+```
+
+Regenerate the [stored results](../../research/b32/stores/README.md) from the repository root with assertions enabled.
+
+```powershell
+$study = 'docs/research/b32/stores'
+python tools/lab/b32stores.py "$study/rotation"
+python tools/lab/b32stores.py "$study/release"
+```

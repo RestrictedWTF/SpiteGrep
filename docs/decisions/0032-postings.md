@@ -91,3 +91,7 @@ The [input rotation](../research/b32/buffers/README.md) found different benefits
 ## Page order after a read break
 
 Retain forward page order on both paths. In the [wake-only trial](../research/b32/wakerev/README.md) both versions passed all nine warm workloads and four parked ones. Restricting reversal to the archive probe branch still increased parked resize p99 on each tree. Preserve the patch and instrumentation for reproduction. Continue measuring concurrent service preparation and client staging separately before assigning a missed deadline to the file read.
+
+## Stores during client staging
+
+The [four-policy comparison](../research/b32/stores/README.md) supports preserving streaming writes during final assembly. Cached writes during speculative staging helped warm replies. The longer release trial found increased p95 on the largest pattern on every tree after idle and fewer passing parked workloads. Keep the current client. Archive both experimental patches and treat the two timing regimes separately. The client must still own a fresh, contiguous answer on every request.

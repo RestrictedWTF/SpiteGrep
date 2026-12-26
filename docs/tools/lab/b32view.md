@@ -23,3 +23,5 @@ Load the [repeated notification trials](../../research/b32/duplicate/README.md) 
 The [page order comparison](../../research/b32/buffers/README.md#release-check) shows the uninstrumented forward and reverse hosts. Default to the parked forward control when present. Each side uses the fixed client and prime policy. Both the complete answer clock and the two save clocks remain selectable.
 
 The [wake-only experiment](../../research/b32/wakerev/README.md) adds paired warm and 250 ms idle trials under Order on wake. The viewer opens on the parked forward control. Select Reverse on wake for the candidate. These results come from regular release runs, separate from the instrumented page counts.
+
+[Client stores](../../research/b32/stores/README.md) shows the regular release client comparison with the same prime host. Streaming staging is the control. Cached staging uses ordinary AVX2 stores during speculative copying and leaves the final append loop unchanged. Choose the parked or warm run to inspect each tree and workload separately.

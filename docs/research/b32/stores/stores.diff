@@ -1,0 +1,90 @@
+diff --git a/crates/ipc/src/lib.rs b/crates/ipc/src/lib.rs
+index 9f7fd87..1aaa036 100644
+--- a/crates/ipc/src/lib.rs
++++ b/crates/ipc/src/lib.rs
+@@ -563,0 +564,12 @@ fn append(src: &[u8], output: &mut Vec<u8>) {
++thread_local! {
++    static STORES: std::cell::Cell<[usize;3]> = const { std::cell::Cell::new([0;3]) };
++}
++
++pub fn select_stores(policy: usize) {
++    STORES.set([policy, 0, 0]);
++}
++
++pub fn store_counts() -> [usize; 3] {
++    STORES.get()
++}
++
+@@ -564,0 +577,4 @@ fn append_chunk<const THRESHOLD: usize>(src: &[u8], output: &mut Vec<u8>) {
++    append_with::<THRESHOLD, 2>(src, output)
++}
++
++fn append_with<const THRESHOLD: usize, const BIT: usize>(src: &[u8], output: &mut Vec<u8>) {
+@@ -572 +588,11 @@ fn append_chunk<const THRESHOLD: usize>(src: &[u8], output: &mut Vec<u8>) {
+-            copy_large(src, output.as_mut_ptr().add(start));
++            let dest = output.as_mut_ptr().add(start);
++            let mut counts = STORES.get();
++            if THRESHOLD == 2048 {
++                counts[BIT] += (src.len() - dest.align_offset(64)) / 256 * 256;
++                STORES.set(counts);
++            }
++            if THRESHOLD == 2048 && counts[0] & BIT != 0 {
++                copy_large::<true>(src, dest);
++            } else {
++                copy_large::<false>(src, dest);
++            }
+@@ -582 +608 @@ fn append_chunk<const THRESHOLD: usize>(src: &[u8], output: &mut Vec<u8>) {
+-unsafe fn copy_large(src: &[u8], dest: *mut u8) {
++unsafe fn copy_large<const CACHED: bool>(src: &[u8], dest: *mut u8) {
+@@ -595,4 +621,6 @@ unsafe fn copy_large(src: &[u8], dest: *mut u8) {
+-                _mm256_stream_si256(
+-                    dest.add(at).cast(),
+-                    _mm256_loadu_si256(src.as_ptr().add(at).cast()),
+-                );
++                let v = _mm256_loadu_si256(src.as_ptr().add(at).cast());
++                if CACHED {
++                    _mm256_store_si256(dest.add(at).cast(), v);
++                } else {
++                    _mm256_stream_si256(dest.add(at).cast(), v);
++                }
+@@ -602 +630,3 @@ unsafe fn copy_large(src: &[u8], dest: *mut u8) {
+-        _mm_sfence();
++        if !CACHED {
++            _mm_sfence();
++        }
+diff --git a/crates/ipc/src/lines.rs b/crates/ipc/src/lines.rs
+index e039358..029ff59 100644
+--- a/crates/ipc/src/lines.rs
++++ b/crates/ipc/src/lines.rs
+@@ -323 +323 @@ impl Lines {
+-                super::append_chunk::<2048>(bytes, out);
++                super::append_with::<2048, 1>(bytes, out);
+diff --git a/tools/catalog/examples/edits.rs b/tools/catalog/examples/edits.rs
+index b651b16..0bda5d6 100644
+--- a/tools/catalog/examples/edits.rs
++++ b/tools/catalog/examples/edits.rs
+@@ -380 +380,4 @@ fn main() -> io::Result<()> {
+-        write!(bytes, ",payload,staged,kept")?;
++        write!(
++            bytes,
++            ",payload,staged,kept,policy,stage_vector,finish_vector"
++        )?;
+@@ -382,0 +386,4 @@ fn main() -> io::Result<()> {
++    let pass: usize = env::var("SPITE_STORE_PASS")
++        .unwrap_or_default()
++        .parse()
++        .unwrap_or(0);
+@@ -414,0 +422,5 @@ fn main() -> io::Result<()> {
++        #[cfg(feature = "phases")]
++        if let Some(client) = &remote {
++            let n = client.timing[0] as usize;
++            ipc::select_stores((n + (n >> 2) + pass) % 4);
++        }
+@@ -485,0 +498 @@ fn main() -> io::Result<()> {
++        let [policy, stage_vector, finish_vector] = ipc::store_counts();
+@@ -548 +561,4 @@ fn main() -> io::Result<()> {
+-            writeln!(bytes, ",{payload},{staged},{kept}")?;
++            writeln!(
++                bytes,
++                ",{payload},{staged},{kept},{policy},{stage_vector},{finish_vector}"
++            )?;

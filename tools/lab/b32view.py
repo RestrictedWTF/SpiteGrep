@@ -59,14 +59,14 @@ a{color:var(--pass)}strong{color:white}tr:hover{background:#1a242e}
 const data=PAYLOAD;
 const el=id=>document.getElementById(id);
 const trees={python:"CPython · 725",cpython:"CPython · 3,196",blood:"Blood · 6,228"};
-const modes={wakeorder:"Reverse on wake",forward:"Forward pages",order:"Reverse pages",duplicate:"Skip repeated names",frame:"Reused storage",prime:"Wake only",baseline:"Control",rank:"Cached positions",stamp:"Metadata query",signal:"Independent · read signals",window:"Independent · movable start",retained:"Tracked · shared handles",direct:"Uncached · reopen files",tracked:"Tracked · reopen files",strict:"Independent · reopen files",overlap:"Independent overlap",adaptive:"Independent adaptive wait",shared:"Independent shared memory",pipe:"Independent pipe",stream:"Tracked · streaming stores"};
-const setNames={dualwakeorderidle:"Order on wake · 250 ms idle",dualwakeorderwarm:"Order on wake · warm",dualorderidle:"Page order · 250 ms idle",dualorderwarm:"Page order · warm",dualduplicateidle:"Repeated names · 250 ms idle",dualduplicatewarm:"Repeated names · warm",verifyidle:"Request reuse release · 250 ms idle",verifywarm:"Request reuse release · warm",dualframeidle:"Request storage · 250 ms idle",dualframewarm:"Request storage · warm",dualframereverse:"Request storage · warm reverse",dualgateidle:"Parked probe · 250 ms idle",dualgatewarm:"Parked probe · warm",dualgatereverse:"Parked probe · warm reverse",dualrankidle:"File positions · 250 ms idle",dualrankwarm:"File positions · warm",dualstampidle:"Archive experiment · 250 ms idle",dualstampwarm:"Archive experiment · warm",dualidle:"Both clocks · 250 ms idle",dualwarm:"Both clocks · warm",notifyidle:"Read signals · 250 ms idle",notifywarm:"Read signals · warm",earlywarm:"Earlier registration · warm",windowwarm:"Owned copy · warm",windowidle:"Owned copy · 250 ms idle",linesafter:"SIMD line spans · warm",linesbefore:"4 KiB control · warm",pollafter:"Direct poll · warm",idleafter:"Direct poll · 250 ms idle",pollbefore:"Direct poll control",after:"Event probe · warm",before:"Event probe control",policy:"Open policy · warm",pages:"Original · warm",matrix:"Coarse pages · warm",idleservice:"Original · 250 ms idle",delta:"Warm · delta",idle:"Delta · 250 ms idle",reuse:"Earlier build",control:"Control",confirm:"Confirmation",idletiming:"250 ms · instrumented"};
+const modes={stores:"Cached staging",streamstore:"Streaming staging",wakeorder:"Reverse on wake",forward:"Forward pages",order:"Reverse pages",duplicate:"Skip repeated names",frame:"Reused storage",prime:"Wake only",baseline:"Control",rank:"Cached positions",stamp:"Metadata query",signal:"Independent · read signals",window:"Independent · movable start",retained:"Tracked · shared handles",direct:"Uncached · reopen files",tracked:"Tracked · reopen files",strict:"Independent · reopen files",overlap:"Independent overlap",adaptive:"Independent adaptive wait",shared:"Independent shared memory",pipe:"Independent pipe",stream:"Tracked · streaming stores"};
+const setNames={dualstoresidle:"Client stores · 250 ms idle",dualstoreswarm:"Client stores · warm",dualwakeorderidle:"Order on wake · 250 ms idle",dualwakeorderwarm:"Order on wake · warm",dualorderidle:"Page order · 250 ms idle",dualorderwarm:"Page order · warm",dualduplicateidle:"Repeated names · 250 ms idle",dualduplicatewarm:"Repeated names · warm",verifyidle:"Request reuse release · 250 ms idle",verifywarm:"Request reuse release · warm",dualframeidle:"Request storage · 250 ms idle",dualframewarm:"Request storage · warm",dualframereverse:"Request storage · warm reverse",dualgateidle:"Parked probe · 250 ms idle",dualgatewarm:"Parked probe · warm",dualgatereverse:"Parked probe · warm reverse",dualrankidle:"File positions · 250 ms idle",dualrankwarm:"File positions · warm",dualstampidle:"Archive experiment · 250 ms idle",dualstampwarm:"Archive experiment · warm",dualidle:"Both clocks · 250 ms idle",dualwarm:"Both clocks · warm",notifyidle:"Read signals · 250 ms idle",notifywarm:"Read signals · warm",earlywarm:"Earlier registration · warm",windowwarm:"Owned copy · warm",windowidle:"Owned copy · 250 ms idle",linesafter:"SIMD line spans · warm",linesbefore:"4 KiB control · warm",pollafter:"Direct poll · warm",idleafter:"Direct poll · 250 ms idle",pollbefore:"Direct poll control",after:"Event probe · warm",before:"Event probe control",policy:"Open policy · warm",pages:"Original · warm",matrix:"Coarse pages · warm",idleservice:"Original · 250 ms idle",delta:"Warm · delta",idle:"Delta · 250 ms idle",reuse:"Earlier build",control:"Control",confirm:"Confirmation",idletiming:"250 ms · instrumented"};
 const runs=[...new Set(data.edits.map(r=>r.trial+"/"+r.arm))].sort((a,b)=>Object.keys(setNames).indexOf(a.split("/")[0])-Object.keys(setNames).indexOf(b.split("/")[0]));
 for(const id of runs){
  const [series,arm]=id.split("/");
  el("run").add(new Option((setNames[series]||series)+" / "+modes[arm],id));
 }
-el("run").value=runs.includes("dualwakeorderidle/forward")?"dualwakeorderidle/forward":runs.includes("dualorderidle/forward")?"dualorderidle/forward":runs.includes("dualduplicateidle/duplicate")?"dualduplicateidle/duplicate":runs.includes("verifyidle/prime")?"verifyidle/prime":runs.includes("dualframeidle/frame")?"dualframeidle/frame":runs.includes("dualgateidle/prime")?"dualgateidle/prime":runs.includes("dualrankidle/rank")?"dualrankidle/rank":runs.includes("dualidle/signal")?"dualidle/signal":runs.includes("notifyidle/signal")?"notifyidle/signal":runs.includes("windowwarm/window")?"windowwarm/window":runs.includes("linesafter/overlap")?"linesafter/overlap":runs.includes("pollafter/overlap")?"pollafter/overlap":runs.includes("pages/overlap")?"pages/overlap":runs[0];
+el("run").value=runs.includes("dualstoresidle/streamstore")?"dualstoresidle/streamstore":runs.includes("dualwakeorderidle/forward")?"dualwakeorderidle/forward":runs.includes("dualorderidle/forward")?"dualorderidle/forward":runs.includes("dualduplicateidle/duplicate")?"dualduplicateidle/duplicate":runs.includes("verifyidle/prime")?"verifyidle/prime":runs.includes("dualframeidle/frame")?"dualframeidle/frame":runs.includes("dualgateidle/prime")?"dualgateidle/prime":runs.includes("dualrankidle/rank")?"dualrankidle/rank":runs.includes("dualidle/signal")?"dualidle/signal":runs.includes("notifyidle/signal")?"notifyidle/signal":runs.includes("windowwarm/window")?"windowwarm/window":runs.includes("linesafter/overlap")?"linesafter/overlap":runs.includes("pollafter/overlap")?"pollafter/overlap":runs.includes("pages/overlap")?"pages/overlap":runs[0];
 function draw(){
  const run=el("run").value, field=el("metric").value;
  const hasPair=run.startsWith("dual");
@@ -111,7 +111,9 @@ function draw(){
   for(const value of [r.misses,r.n])line.insertCell().textContent=Number(value).toLocaleString("en-US");
  }
  const arm=rows[0].arm;
- if(run.startsWith("dualwakeorder")){
+ if(run.startsWith("dualstores")){
+  el("notes").textContent="One prime host and two clients. The candidate uses cached AVX2 stores while staging a movable result. Both assemble the final private copy the same way. "+(run.startsWith("dualstoresidle")?"240 saves per workload after 250 ms idle.":"Six passes with 1,440 saves per workload.");
+ }else if(run.startsWith("dualwakeorder")){
   el("notes").textContent="The candidate visits page pairs in reverse only when a parked read signal triggers the archive probe. The control always proceeds from the start. Each query returns its own complete copy. "+(run.startsWith("dualwakeorderidle")?"240 saves per workload after 250 ms idle.":"Six passes with 1,440 saves per workload.");
  }else if(run.startsWith("dualorder")){
   el("notes").textContent="The control visits pages from the start. The experiment starts at the last page in the prefetch range. Both prime hosts prepare source and scratch, verify a full live read and return a complete private answer. "+(run.startsWith("dualorderidle")?"240 saves per workload after 250 ms idle.":"Six passes with 1,440 saves per workload.");
@@ -207,6 +209,7 @@ def render(root):
                 if entry["clock"] == "full":
                     payload["edits"].append(entry)
         for family, base, policy in (
+            ("stores", root / "stores/release", "prime"),
             ("wakeorder", root / "wakerev/release", "prime"),
             ("order", root / "buffers/release", "prime"),
             ("duplicate", root / "duplicate", "prime"),
@@ -219,7 +222,11 @@ def render(root):
             for entry in read(path):
                 assert entry["arm"] == policy
                 assert entry["trial"] in (folder + "before", folder + "after")
-                control = "forward" if family in ("order", "wakeorder") else "baseline"
+                control = {
+                    "order": "forward",
+                    "wakeorder": "forward",
+                    "stores": "streamstore",
+                }.get(family, "baseline")
                 entry["arm"] = family if entry["trial"].endswith("after") else control
                 entry["trial"] = "dual" + family + folder
                 payload["clocks"].append(entry)
