@@ -424,3 +424,7 @@ if ($LASTEXITCODE) { throw 'B17 measurement' }
 ```
 
 [The runner](b17.md) writes into `target/b17`. Run `python tools/lab/b17.py docs/research/b17` from the project root with Python 3.11 or later to check the archived rows and rebuild the summaries without benchmarking.
+
+The recorded B17 binaries come from `90894fd`. A subsequent change preserves single-event wakeups under `--eager`, which this matrix never enables. For the extra per-row copy statistic, run the latest B17 analysis on the recorded data.
+
+Rebuild from the final sources and run `python tools/lab/b17.py check` for the separate short-pause confirmation. Use `python tools/lab/b17.py docs/research/b17/check` to regenerate only those summaries.

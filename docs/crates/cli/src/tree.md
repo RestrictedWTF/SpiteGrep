@@ -44,6 +44,8 @@ An idle callback can drain into the pending changes and prefetch up to 512 KiB o
 
 ## B17 retained watcher
 
-A watched tree with retained shared handles uses five pending directory reads. Other watched trees keep one. `rearm` submits any free slots without inspecting paths or loading documents. The eager idle handler drains and refills before waiting again. A normal query always drains, regardless of prior maintenance. Missing or failed notification streams retain the existing reconciliation path.
+The retained library and `--retain` service use five pending directory reads. Eager and ordinary watchers keep one. `rearm` submits any free slots without inspecting paths or loading documents. The eager idle handler drains and refills before waiting again. A normal query always drains, regardless of prior maintenance. Missing or failed notification streams retain the existing reconciliation path.
 
-Before rereading through a retained handle, prefetch up to 512 KiB of the old document for the subsequent exact comparison. Both stamp queries, the full read, block comparison, structural invalidation and snapshot replacement stay in the automatic path. The ordinary open-per-query policy remains the default.
+In the queued configuration, before rereading through a retained handle, prefetch up to 512 KiB of the old document for the subsequent exact comparison. Both stamp queries, the full read, block comparison, structural invalidation and snapshot replacement stay in the automatic path. The ordinary open-per-query policy remains the default.
+
+The eager regression test waits on the listener's duplicate event for eight successive resizes. It checks the pending path, the reset event and the refreshed document after every save.

@@ -17,6 +17,12 @@ let total = search.count("TODO")?;
 
 Calls drain pending notifications first. `refresh` requests a metadata reconciliation. Close edits before querying and retry transient sharing errors. This is a watched snapshot, with no atomicity across concurrent writes. Keep the working directory fixed for relative roots. Dot entries and reparse points are skipped. Patterns are UTF-8 regexes over LF-delimited bytes. Both operations return the number of matching lines. `lines_into` replaces its buffer with path-prefixed lines ending in LF, preserves raw content bytes and clears the buffer on error.
 
+## Retained readers
+
+Set `options.retain_handles = true` before opening a `Searcher` to retain up to eight shared read handles and queue five directory reads. This can interfere with writers that need exclusive access. With compatible writers, query after closing the save. The default keeps no shared file handles between searches.
+
+A host with an idle loop can call `search.rearm()?` after consuming a result. This submits replacement directory reads for consumed slots. It requires no edit information and does no searching. If you skip it, the next automatic query performs the refill. Both paths still drain notifications and reread changed files.
+
 ## Editor-owned buffers
 
 Use `editor::Editor` when the host owns every edit to a fixed set of files. It snapshots the directory once. It never watches or writes files. Reopen it on external changes, file creation, deletion, rename or lost edits.

@@ -45,3 +45,7 @@ Use `--connect=NAME --park --session` for an immediate event wait on both sides.
 - `--boost` requires `--eager`. The listener requests above-normal priority for its own command thread. The process affinity and machine power plan are unchanged.
 
 All three require a watched service. They cannot be combined with editor mode or `--no-watch`. The [segmented channel](../../ipc/src/lib.md) is selected by a resident Rust client. The existing CLI transports continue to receive flat replies.
+
+## B17 eager compatibility
+
+The command passes eager mode into the tree at construction. A parked eager listener waits on one duplicated directory event, so it keeps one directory read. The queued `--retain` mode polls all five slots at request time. Neither flag changes priority. B17 benchmarks use `--retain` without `--eager` or `--boost`.

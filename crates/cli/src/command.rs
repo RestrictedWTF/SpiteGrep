@@ -284,6 +284,7 @@ pub fn run() -> Result<bool, Box<dyn std::error::Error>> {
                 limit: limit.unwrap_or(16 * 1024 * 1024),
                 watch: watch.unwrap_or(server.is_some() && !editor),
                 retain,
+                eager,
             })
         } else if stream {
             session::Mode::Live

@@ -14,4 +14,4 @@ The AVX2 build compares equal-length blocks by OR-reducing the XORs of eight una
 
 ## B17 retained reads
 
-Issue a temporal prefetch at 128-byte intervals within the previous document prefix. This reduces hint count and lets the retained path start issuing hints before the new read. The [tree](tree.md) caps this work at 512 KiB. Every byte still participates in the exact comparison for equal-sized blocks. No individual gain is attributed to the stride in the combined benchmark.
+Issue a temporal prefetch at 128-byte intervals within the previous document prefix for queued reads. Keep the eager idle callback at its B16 stride of 64 bytes and avoid a second pass before the read. This reduces hint count and lets the retained path start issuing hints before the new read. The [tree](tree.md) caps this work at 512 KiB. Every byte still participates in the exact comparison for equal-sized blocks. No individual gain is attributed to the stride in the combined benchmark.

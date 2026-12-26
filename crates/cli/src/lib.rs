@@ -61,6 +61,7 @@ impl Options {
             limit: options.cache_bytes,
             watch: true,
             retain: options.retain_handles,
+            eager: false,
         })
     }
 }

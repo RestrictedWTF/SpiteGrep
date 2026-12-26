@@ -28,8 +28,11 @@ PROGRAMS = {
 }
 
 
-def plan(arms=ARMS):
-    yield from b13.plan(arms, (1701, 1702))
+CHECK = {a: ARMS[a] for a in ("service", "library", "rearm")}
+
+
+def plan(arms):
+    yield from b13.plan(arms, (1703, 1704) if arms == CHECK else (1701, 1702))
 
 
 def options(arm):
@@ -50,8 +53,9 @@ def summarize(root):
     )
     if binaries.keys() != PROGRAMS.keys() or binaries["B16"] != prior["sha256"]:
         raise ValueError("unexpected program manifest")
-    singles = {arm for arm in ARMS if "SPITE_NO_REPEAT" in options(arm)}
-    service(root, plan, set(), singles=singles)
+    arms = CHECK if next(rows(root, "edits"))["seed"] == "1703" else ARMS
+    singles = {arm for arm in arms if "SPITE_NO_REPEAT" in options(arm)}
+    service(root, lambda: plan(arms), set(), singles=singles)
     groups = defaultdict(list)
     oracle = {
         (r["tree"], int(r["query"]), int(r["mask"])): r["sha256"]
@@ -137,7 +141,7 @@ def summarize(root):
         "arm tree case seed query idle_ms n min_bytes max_bytes parked pause_us write_p95_us ready_p95_us copy_p95_us total_p50_us total_p95_us total_p99_us max_us under_100us changed_n changed_p95_us with_write_p95_us repeat_p95_us rearm_p95_us with_rearm_p95_us",
         data,
     )
-    for arm in ARMS:
+    for arm in arms:
         for ms in [10, 50, 250] if arm.endswith("_idle") else [2]:
             values = [
                 float(r["total_p95_us"])
@@ -153,15 +157,17 @@ def summarize(root):
 
 
 if __name__ == "__main__":
-    if sys.argv[1] == "run":
+    if sys.argv[1] in ("run", "check"):
+        check = sys.argv[1] == "check"
+        root = ROOT / "check" if check else ROOT
         b14.campaign(
-            ROOT,
-            ARMS,
+            root,
+            CHECK if check else ARMS,
             PROGRAMS,
             {"B16": "0.16.0", "B17": "0.17.0"},
             plan,
             options=options,
         )
-        summarize(ROOT)
+        summarize(root)
     else:
         summarize(Path(sys.argv[1]))

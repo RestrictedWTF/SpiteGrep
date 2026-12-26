@@ -403,6 +403,7 @@ pub struct Options {
     pub limit: usize,
     pub watch: bool,
     pub retain: bool,
+    pub eager: bool,
 }
 
 pub struct Tree {
@@ -431,7 +432,7 @@ impl Tree {
         let watch = options
             .watch
             .then(|| {
-                if options.retain {
+                if options.retain && !options.eager {
                     Watch::queued(root, 5)
                 } else {
                     Watch::open(root)
@@ -514,7 +515,7 @@ impl Tree {
         for (i, path, _) in &self.handles {
             if self.pending.paths.contains(path) {
                 let bytes = self.docs[*i].document.bytes();
-                blocks::prefetch(&bytes[..bytes.len().min(512 * 1024)]);
+                blocks::prefetch::<64>(&bytes[..bytes.len().min(512 * 1024)]);
             }
         }
         Ok(0)
@@ -719,9 +720,9 @@ impl Tree {
                     temp = watch.open_relative(relative)?;
                     &temp
                 };
-                if self.options.retain {
+                if self.options.retain && !self.options.eager {
                     let old = self.docs[i].document.bytes();
-                    blocks::prefetch(&old[..old.len().min(512 * 1024)]);
+                    blocks::prefetch::<128>(&old[..old.len().min(512 * 1024)]);
                 }
                 Document::read_handle(&self.docs[i].path, reusable, file, true)?
             } else {
@@ -998,6 +999,49 @@ mod tests {
         }));
     }
     #[test]
+    fn eager_wait_observes_each_save_before_a_query() {
+        use std::os::windows::io::AsRawHandle;
+        use windows_sys::Win32::{
+            Foundation::{WAIT_OBJECT_0, WAIT_TIMEOUT},
+            System::Threading::WaitForSingleObject,
+        };
+        let root = std::env::temp_dir().join(format!("b17-eager-{}", std::process::id()));
+        fs::create_dir(&root).unwrap();
+        let path = root.join("a");
+        fs::write(&path, b"before").unwrap();
+        let mut tree = Tree::open(
+            &root,
+            Options {
+                workers: 1,
+                mapping: false,
+                balanced: true,
+                index: false,
+                counts: false,
+                lines: true,
+                limit: 1024,
+                watch: true,
+                retain: true,
+                eager: true,
+            },
+        )
+        .unwrap();
+        let event = tree.event().unwrap().unwrap();
+        let wait = |ms| unsafe { WaitForSingleObject(event.as_raw_handle(), ms) };
+        for size in 1..=8 {
+            fs::write(&path, vec![b'a'; size]).unwrap();
+            assert_eq!(wait(1000), WAIT_OBJECT_0);
+            tree.idle().unwrap();
+            assert!(tree.pending.paths.contains(Path::new("a")));
+            assert_eq!(wait(0), WAIT_TIMEOUT);
+            tree.automatic().unwrap();
+            assert_eq!(tree.docs[0].document.bytes().len(), size);
+        }
+        drop(tree);
+        fs::remove_file(path).unwrap();
+        fs::remove_dir(root).unwrap();
+    }
+
+    #[test]
     fn lost_events_replace_equal_stamp_and_cached_bytes() {
         let root = std::env::temp_dir().join(format!("b9-lost-{}", std::process::id()));
         fs::create_dir(&root).unwrap();
@@ -1016,6 +1060,7 @@ mod tests {
                 limit: 1024,
                 watch: false,
                 retain: false,
+                eager: false,
             },
         )
         .unwrap();

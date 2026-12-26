@@ -59,9 +59,9 @@ pub fn affected(bytes: &[u8], edit: &ipc::Edit) -> u64 {
     (u64::MAX << from) & (u64::MAX >> (LAST - to))
 }
 
-pub fn prefetch(bytes: &[u8]) {
+pub fn prefetch<const STRIDE: usize>(bytes: &[u8]) {
     #[cfg(target_arch = "x86_64")]
-    for part in bytes.chunks(128) {
+    for part in bytes.chunks(STRIDE) {
         use std::arch::x86_64::*;
         unsafe {
             _mm_prefetch::<_MM_HINT_T0>(part.as_ptr().cast());
