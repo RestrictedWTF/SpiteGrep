@@ -72,3 +72,9 @@ The reply passes the existing validation before any result mutation. A byte-chan
 `finish` visits pages in key order. A staged byte survives only if its page was reached on this request, still has the same position, contains identical bytes and lies inside the copied prefix. A moved page is rewritten even if the page contents survived. A partial final page keeps just its valid prefix. Earlier offsets from a failed or interrupted request are ineligible past the current key bound. Truncation handles shrinkage and empty answers. Once finished, the returned vector and pages are independently usable.
 
 `CompletedCopy.staged` counts bytes written before applying the reply and `retained` counts the subset used directly. `bytes.len() - retained` is the number of bytes explicitly written to the vector during completion. Total explicit vector writes are `staged + bytes.len() - retained`. The counters exclude allocator moves, page updates, processor cache fills and memory-controller traffic.
+
+## Adaptive staging
+
+Use `ipc::Lines::adaptive()` in place of `ipc::Lines::default()` to adjust the staging budget independently for each result set. `staging_limit()` returns the ceiling for the next request. Start at 512 KiB. If more than 8 KiB of staged data was discarded, cap the next attempt at retained bytes plus 8 KiB. If an entire budget was staged and retained, grow by 8 KiB up to the initial limit. Interrupted clean staging leaves the limit alone. `finish` performs this accounting before returning ownership. Dropping a pending copy does not train the policy.
+
+The budget controls speculation only. Completion always produces the full result, even if no bytes were staged. The ordinary and contiguous constructors keep their fixed ceiling.

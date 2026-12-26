@@ -57,7 +57,7 @@ def run(arm):
     measure(ROOT, arm, RELEASE / "launch.exe", ARMS[arm][1], version)
 
 
-def measure(folder, arm, launcher, exe, version):
+def measure(folder, arm, launcher, exe, version, *, overlap=False):
     mode, _, rounds = ARMS[arm]
     root = folder / arm
     root.mkdir(parents=True, exist_ok=True)
@@ -84,11 +84,17 @@ def measure(folder, arm, launcher, exe, version):
         SPITE_IDLE_ALL="1",
         SPITE_LARGE_IDLE_MS="2" if arm == "short" else "250",
     )
+    extra = []
+    if overlap:
+        env["SPITE_OVERLAP"] = "1"
+        extra = ["staged", "retained", "cpu_ready", "cpu_owned"]
     with (
         (root / "edits.csv").open("w", newline="") as out,
         tempfile.TemporaryDirectory(dir=root) as tmp,
     ):
-        writer = csv.DictWriter(out, [*KEYS, *FIELDS, *PHASES], lineterminator="\n")
+        writer = csv.DictWriter(
+            out, [*KEYS, *FIELDS, *PHASES, *extra], lineterminator="\n"
+        )
         writer.writeheader()
         for tree, case, _, seed in plan(arm):
             cmd = [

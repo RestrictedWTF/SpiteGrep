@@ -149,4 +149,6 @@
 
 ## B21
 
-- [Tree](crates/cli/src/tree.md), [staged copies](crates/ipc/src/lines.md), [IPC](crates/ipc/src/lib.md), [launcher](tools/bench/src/delivery.md) and [service tests](crates/cli/tests/service.md)
+- [Decision](decisions/0021-stage.md), [tree](crates/cli/src/tree.md), [staged copies](crates/ipc/src/lines.md), [IPC](crates/ipc/src/lib.md) and [service tests](crates/cli/tests/service.md)
+- [Capture](tools/lab/b21capture.md), [sampled stacks](tools/lab/b21stacks.md), [launcher](tools/bench/src/delivery.md), [shared runner](tools/lab/b19.md) and [campaign](tools/lab/b21.md)
+- [Chart](tools/lab/b21plot.md), [reproduction](tools/lab/README.md#b21) and [results](research/b21/README.md)

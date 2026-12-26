@@ -532,7 +532,10 @@ fn append(src: &[u8], output: &mut Vec<u8>) {
 fn append_chunk<const THRESHOLD: usize>(src: &[u8], output: &mut Vec<u8>) {
     let start = output.len();
     #[cfg(target_arch = "x86_64")]
-    if src.len() >= THRESHOLD.max(256) && std::is_x86_feature_detected!("avx2") {
+    if src.len() >= THRESHOLD.max(256)
+        && src.len() <= output.capacity() - start
+        && std::is_x86_feature_detected!("avx2")
+    {
         unsafe {
             copy_large(src, output.as_mut_ptr().add(start));
             output.set_len(start + src.len());

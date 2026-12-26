@@ -497,3 +497,31 @@ if ($LASTEXITCODE) { throw 'campaign failed' }
 To rebuild only the public summaries and timeline chart, run `python tools/lab/b20.py docs/research/b20` and `python tools/lab/b20trace.py docs/research/b20` on the Windows lab host. The latter uses the published relative timelines. Rejoining events requires the private captures, original CPU topology and binaries. See the [trace schema](b20trace.md) and [campaign](b20.md).
 
 For the separate alternating check, keep the [B19 native service](../../research/b19/burst/programs.csv) in `target/b20/b19.exe` and run `python tools/lab/b20.py control` after the main campaign. The public summary command also validates those rows when present.
+
+## B21
+
+Prepare the [B20](#b20) toolchain, B10 fixtures, `target/b5/clock.exe` and Windows symbol cache at `target/b5/trace/symbols` from the [B5 kernel capture](#kernel-trace). Use the archived B20 launcher and phase-enabled service from the [B20 trace](../../research/b20/updated/programs.csv) at `target/b20/launch.exe` and `target/b20/b20trace.exe`. Start a normal-priority shell with unrestricted scheduling at the repository root. Run these commands sequentially. Keep both raw recordings private. xperf needs an available kernel logger and fresh `dense` and `idle` directories.
+
+```powershell
+New-Item -ItemType Directory -Force target/b21 | Out-Null
+foreach ($run in 'dense','idle') {
+    powershell.exe -NoProfile -File tools/lab/b21capture.ps1 -Run $run
+    if ($LASTEXITCODE) { throw 'sample capture' }
+}
+python tools/lab/b21stacks.py
+if ($LASTEXITCODE) { throw 'sample join' }
+$env:RUSTFLAGS = '-C target-cpu=x86-64-v3'
+cargo build --release --locked -p spitegrep -p bench --features native
+if ($LASTEXITCODE) { throw 'release build' }
+Copy-Item target/release/spitegrep.exe target/b21/b21.exe
+Copy-Item target/release/launch.exe target/b21/launch.exe
+Copy-Item target/release/launch.exe target/b21/control.exe
+python tools/lab/b21.py measure
+if ($LASTEXITCODE) { throw 'matrix' }
+python tools/lab/b21.py control
+if ($LASTEXITCODE) { throw 'ordered control' }
+```
+
+For the original two-build sequence, use the native binaries from `4233a4d` for `target/b21/launch.exe` and `target/b21/b21.exe`. Keep the final adaptive-capable build for `target/b21/control.exe`. The commands above run both campaigns on a fresh build.
+
+Use `python tools/lab/b21.py docs/research/b21` with Python 3.11 or later on the lab host to validate and regenerate the public summaries and figure. The [sample parser](b21stacks.md) can reconstruct the public groups from filtered rows. Full extraction needs the original ETL files, symbols, application logs and binaries.

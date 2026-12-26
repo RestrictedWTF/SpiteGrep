@@ -1,0 +1,141 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1140 690" role="img" aria-labelledby="title desc">
+<title id="title">Where the 100 µs misses happened</title>
+<desc id="desc">Two panels show the count already late at page readiness and the additional misses during final assembly. Each bar represents 240 automatic searches after real saves.</desc>
+<rect width="1140" height="690" rx="14" fill="#f8fafc"/>
+<g font-family="Segoe UI,Arial,sans-serif">
+<text x="36.0" y="47" font-size="28" font-weight="700" fill="#142940" text-anchor="start">Where the 100 µs misses happened</text>
+<text x="36.0" y="77" font-size="16" font-weight="400" fill="#56697f" text-anchor="start">240 saves per row and version   /   250 ms idle   /   24 logical CPUs eligible   /   Lower counts are better</text>
+<rect x="36.0" y="104" width="16.0" height="16" fill="#345779"/>
+<text x="62.0" y="118" font-size="16" font-weight="400" fill="#142940" text-anchor="start">Already late at page readiness</text>
+<rect x="340.0" y="104" width="16.0" height="16" fill="#ce6020"/>
+<text x="366.0" y="118" font-size="16" font-weight="400" fill="#142940" text-anchor="start">Crossed the deadline while completing the independent vector</text>
+<rect x="36.0" y="220" width="1066.0" height="1" fill="#d6e0eb"/>
+<text x="36.0" y="251" font-size="16" font-weight="600" fill="#142940" text-anchor="start">CPython 725</text>
+<text x="182.0" y="251" font-size="15" font-weight="400" fill="#56697f" text-anchor="start">Hot</text>
+<text x="182.0" y="294" font-size="15" font-weight="400" fill="#56697f" text-anchor="start">Mixed</text>
+<text x="182.0" y="337" font-size="15" font-weight="400" fill="#56697f" text-anchor="start">Resize</text>
+<rect x="36.0" y="349" width="1066.0" height="1" fill="#d6e0eb"/>
+<text x="36.0" y="380" font-size="16" font-weight="600" fill="#142940" text-anchor="start">CPython 3,196</text>
+<text x="182.0" y="380" font-size="15" font-weight="400" fill="#56697f" text-anchor="start">Hot</text>
+<text x="182.0" y="423" font-size="15" font-weight="400" fill="#56697f" text-anchor="start">Mixed</text>
+<text x="182.0" y="466" font-size="15" font-weight="400" fill="#56697f" text-anchor="start">Resize</text>
+<rect x="36.0" y="478" width="1066.0" height="1" fill="#d6e0eb"/>
+<text x="36.0" y="509" font-size="16" font-weight="600" fill="#142940" text-anchor="start">Blood 6,228</text>
+<text x="182.0" y="509" font-size="15" font-weight="400" fill="#56697f" text-anchor="start">Hot</text>
+<text x="182.0" y="552" font-size="15" font-weight="400" fill="#56697f" text-anchor="start">Mixed</text>
+<text x="182.0" y="595" font-size="15" font-weight="400" fill="#56697f" text-anchor="start">Resize</text>
+<text x="276.0" y="169" font-size="19" font-weight="700" fill="#142940" text-anchor="start">B20  ·  Ordered copy</text>
+<rect x="276.0" y="206" width="1.0" height="400" fill="#d6e0eb"/>
+<text x="276.0" y="201" font-size="13" font-weight="400" fill="#56697f" text-anchor="middle">0</text>
+<rect x="361.0" y="206" width="1.0" height="400" fill="#d6e0eb"/>
+<text x="361.0" y="201" font-size="13" font-weight="400" fill="#56697f" text-anchor="middle">20</text>
+<rect x="446.0" y="206" width="1.0" height="400" fill="#d6e0eb"/>
+<text x="446.0" y="201" font-size="13" font-weight="400" fill="#56697f" text-anchor="middle">40</text>
+<rect x="531.0" y="206" width="1.0" height="400" fill="#d6e0eb"/>
+<text x="531.0" y="201" font-size="13" font-weight="400" fill="#56697f" text-anchor="middle">60</text>
+<rect x="616.0" y="206" width="1.0" height="400" fill="#d6e0eb"/>
+<text x="616.0" y="201" font-size="13" font-weight="400" fill="#56697f" text-anchor="middle">80</text>
+<g><title>15 late at readiness, 14 additional during completion</title>
+<rect x="276.0" y="236" width="63.8" height="20" fill="#345779"/>
+<rect x="339.8" y="236" width="59.5" height="20" fill="#ce6020"/>
+<text x="407.2" y="251" font-size="15" font-weight="600" fill="#142940" text-anchor="start">29</text>
+</g>
+<g><title>9 late at readiness, 20 additional during completion</title>
+<rect x="276.0" y="279" width="38.2" height="20" fill="#345779"/>
+<rect x="314.2" y="279" width="85.0" height="20" fill="#ce6020"/>
+<text x="407.2" y="294" font-size="15" font-weight="600" fill="#142940" text-anchor="start">29</text>
+</g>
+<g><title>18 late at readiness, 38 additional during completion</title>
+<rect x="276.0" y="322" width="76.5" height="20" fill="#345779"/>
+<rect x="352.5" y="322" width="161.5" height="20" fill="#ce6020"/>
+<text x="522.0" y="337" font-size="15" font-weight="600" fill="#142940" text-anchor="start">56</text>
+</g>
+<g><title>8 late at readiness, 61 additional during completion</title>
+<rect x="276.0" y="365" width="34.0" height="20" fill="#345779"/>
+<rect x="310.0" y="365" width="259.2" height="20" fill="#ce6020"/>
+<text x="577.2" y="380" font-size="15" font-weight="600" fill="#142940" text-anchor="start">69</text>
+</g>
+<g><title>9 late at readiness, 63 additional during completion</title>
+<rect x="276.0" y="408" width="38.2" height="20" fill="#345779"/>
+<rect x="314.2" y="408" width="267.8" height="20" fill="#ce6020"/>
+<text x="590.0" y="423" font-size="15" font-weight="600" fill="#142940" text-anchor="start">72</text>
+</g>
+<g><title>17 late at readiness, 62 additional during completion</title>
+<rect x="276.0" y="451" width="72.2" height="20" fill="#345779"/>
+<rect x="348.2" y="451" width="263.5" height="20" fill="#ce6020"/>
+<text x="619.8" y="466" font-size="15" font-weight="600" fill="#142940" text-anchor="start">79</text>
+</g>
+<g><title>8 late at readiness, 9 additional during completion</title>
+<rect x="276.0" y="494" width="34.0" height="20" fill="#345779"/>
+<rect x="310.0" y="494" width="38.2" height="20" fill="#ce6020"/>
+<text x="356.2" y="509" font-size="15" font-weight="600" fill="#142940" text-anchor="start">17</text>
+</g>
+<g><title>8 late at readiness, 17 additional during completion</title>
+<rect x="276.0" y="537" width="34.0" height="20" fill="#345779"/>
+<rect x="310.0" y="537" width="72.2" height="20" fill="#ce6020"/>
+<text x="390.2" y="552" font-size="15" font-weight="600" fill="#142940" text-anchor="start">25</text>
+</g>
+<g><title>13 late at readiness, 19 additional during completion</title>
+<rect x="276.0" y="580" width="55.2" height="20" fill="#345779"/>
+<rect x="331.2" y="580" width="80.8" height="20" fill="#ce6020"/>
+<text x="420.0" y="595" font-size="15" font-weight="600" fill="#142940" text-anchor="start">32</text>
+</g>
+<text x="276.0" y="645" font-size="16" font-weight="600" fill="#142940" text-anchor="start">408 total  ·  303 during completion</text>
+<text x="716.0" y="169" font-size="19" font-weight="700" fill="#142940" text-anchor="start">B21  ·  Overlapped copy</text>
+<rect x="716.0" y="206" width="1.0" height="400" fill="#d6e0eb"/>
+<text x="716.0" y="201" font-size="13" font-weight="400" fill="#56697f" text-anchor="middle">0</text>
+<rect x="801.0" y="206" width="1.0" height="400" fill="#d6e0eb"/>
+<text x="801.0" y="201" font-size="13" font-weight="400" fill="#56697f" text-anchor="middle">20</text>
+<rect x="886.0" y="206" width="1.0" height="400" fill="#d6e0eb"/>
+<text x="886.0" y="201" font-size="13" font-weight="400" fill="#56697f" text-anchor="middle">40</text>
+<rect x="971.0" y="206" width="1.0" height="400" fill="#d6e0eb"/>
+<text x="971.0" y="201" font-size="13" font-weight="400" fill="#56697f" text-anchor="middle">60</text>
+<rect x="1056.0" y="206" width="1.0" height="400" fill="#d6e0eb"/>
+<text x="1056.0" y="201" font-size="13" font-weight="400" fill="#56697f" text-anchor="middle">80</text>
+<g><title>12 late at readiness, 1 additional during completion</title>
+<rect x="716.0" y="236" width="51.0" height="20" fill="#345779"/>
+<rect x="767.0" y="236" width="4.2" height="20" fill="#ce6020"/>
+<text x="779.2" y="251" font-size="15" font-weight="600" fill="#142940" text-anchor="start">13</text>
+</g>
+<g><title>26 late at readiness, 5 additional during completion</title>
+<rect x="716.0" y="279" width="110.5" height="20" fill="#345779"/>
+<rect x="826.5" y="279" width="21.2" height="20" fill="#ce6020"/>
+<text x="855.8" y="294" font-size="15" font-weight="600" fill="#142940" text-anchor="start">31</text>
+</g>
+<g><title>33 late at readiness, 5 additional during completion</title>
+<rect x="716.0" y="322" width="140.2" height="20" fill="#345779"/>
+<rect x="856.2" y="322" width="21.2" height="20" fill="#ce6020"/>
+<text x="885.5" y="337" font-size="15" font-weight="600" fill="#142940" text-anchor="start">38</text>
+</g>
+<g><title>13 late at readiness, 9 additional during completion</title>
+<rect x="716.0" y="365" width="55.2" height="20" fill="#345779"/>
+<rect x="771.2" y="365" width="38.2" height="20" fill="#ce6020"/>
+<text x="817.5" y="380" font-size="15" font-weight="600" fill="#142940" text-anchor="start">22</text>
+</g>
+<g><title>33 late at readiness, 3 additional during completion</title>
+<rect x="716.0" y="408" width="140.2" height="20" fill="#345779"/>
+<rect x="856.2" y="408" width="12.8" height="20" fill="#ce6020"/>
+<text x="877.0" y="423" font-size="15" font-weight="600" fill="#142940" text-anchor="start">36</text>
+</g>
+<g><title>19 late at readiness, 8 additional during completion</title>
+<rect x="716.0" y="451" width="80.8" height="20" fill="#345779"/>
+<rect x="796.8" y="451" width="34.0" height="20" fill="#ce6020"/>
+<text x="838.8" y="466" font-size="15" font-weight="600" fill="#142940" text-anchor="start">27</text>
+</g>
+<g><title>21 late at readiness, 6 additional during completion</title>
+<rect x="716.0" y="494" width="89.2" height="20" fill="#345779"/>
+<rect x="805.2" y="494" width="25.5" height="20" fill="#ce6020"/>
+<text x="838.8" y="509" font-size="15" font-weight="600" fill="#142940" text-anchor="start">27</text>
+</g>
+<g><title>15 late at readiness, 10 additional during completion</title>
+<rect x="716.0" y="537" width="63.8" height="20" fill="#345779"/>
+<rect x="779.8" y="537" width="42.5" height="20" fill="#ce6020"/>
+<text x="830.2" y="552" font-size="15" font-weight="600" fill="#142940" text-anchor="start">25</text>
+</g>
+<g><title>19 late at readiness, 11 additional during completion</title>
+<rect x="716.0" y="580" width="80.8" height="20" fill="#345779"/>
+<rect x="796.8" y="580" width="46.8" height="20" fill="#ce6020"/>
+<text x="851.5" y="595" font-size="15" font-weight="600" fill="#142940" text-anchor="start">30</text>
+</g>
+<text x="716.0" y="645" font-size="16" font-weight="600" fill="#142940" text-anchor="start">249 total  ·  58 during completion</text>
+</g></svg>

@@ -1,0 +1,2 @@
+edits,delay_ms,clock_spread_us,invalid_outside,lost_events,lost_buffers,samples
+120,250,0.6,6,0,0,19

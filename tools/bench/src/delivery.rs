@@ -102,6 +102,7 @@ struct Client<'a> {
     contiguous: bool,
     transferred: usize,
     overlap: bool,
+    adaptive: bool,
     work: (usize, usize, u32, u32),
     mapped: bool,
     split: bool,
@@ -116,6 +117,8 @@ impl Client<'_> {
             let dest = updates.entry(pattern.to_owned()).or_insert_with(|| {
                 if self.contiguous {
                     ipc::Lines::contiguous()
+                } else if self.adaptive {
+                    ipc::Lines::adaptive()
                 } else {
                     ipc::Lines::default()
                 }
@@ -330,6 +333,7 @@ pub(super) fn run(lab: &mut Lab, exe: &str, tree: &str, arm: &str, case: &str) -
             contiguous: false,
             transferred: 0,
             overlap: false,
+            adaptive: false,
             work: Default::default(),
             mapped: false,
             split: false,
@@ -424,6 +428,8 @@ pub(super) fn run(lab: &mut Lab, exe: &str, tree: &str, arm: &str, case: &str) -
             .then(Default::default),
             contiguous: !matches!(arm, "idle-split-burst" | "idle-split-pages"),
             transferred: 0,
+            adaptive: arm == "idle-split-burst"
+                && std::env::var("SPITE_OVERLAP").as_deref() == Ok("adaptive"),
             overlap: arm == "idle-split-burst" && std::env::var_os("SPITE_OVERLAP").is_some(),
             work: Default::default(),
             split,

@@ -9,6 +9,7 @@ pub struct Lines {
     len: usize,
     pages: BTreeMap<u64, Page>,
     flat: bool,
+    stage_limit: Option<usize>,
     transferred: usize,
 }
 
@@ -106,6 +107,24 @@ fn record<'a>(input: &mut &'a [u8]) -> io::Result<(u64, u64, &'a [u8])> {
 }
 
 impl Lines {
+    pub fn adaptive() -> Self {
+        Self {
+            stage_limit: Some(512 * 1024),
+            ..Self::default()
+        }
+    }
+    pub fn staging_limit(&self) -> usize {
+        self.stage_limit.unwrap_or(512 * 1024)
+    }
+    fn observe(&mut self, staged: usize, retained: usize) {
+        if let Some(limit) = &mut self.stage_limit {
+            if staged - retained > 8192 {
+                *limit = retained + 8192;
+            } else if staged == *limit && retained == staged {
+                *limit = (*limit + 8192).min(512 * 1024);
+            }
+        }
+    }
     pub fn contiguous() -> Self {
         Self {
             flat: true,
@@ -228,7 +247,7 @@ impl Lines {
 }
 
 pub struct PendingCopy<'a> {
-    lines: &'a Lines,
+    lines: &'a mut Lines,
     output: Vec<u8>,
     through: Option<u64>,
 }
@@ -268,6 +287,7 @@ impl PendingCopy<'_> {
             at = end;
         }
         debug_assert_eq!(bytes.len(), self.lines.len);
+        self.lines.observe(staged, retained);
         CompletedCopy {
             bytes,
             staged,
@@ -281,7 +301,7 @@ impl Lines {
         if self.len < 4096 {
             return None;
         }
-        let limit = out.capacity().min(512 * 1024);
+        let limit = out.capacity().min(self.staging_limit());
         let mut through = None;
         for (&key, page) in &mut self.pages {
             let n = (limit - out.len()).min(page.data.len() - page.head);
@@ -379,6 +399,27 @@ mod tests {
     }
 
     #[test]
+    fn only_wasted_writes_reduce_the_budget() {
+        let mut a = Lines::adaptive();
+        let mut b = Lines::default();
+        for lines in [&mut a, &mut b] {
+            lines.observe(450000, 16384);
+            lines.observe(3000, 3000);
+        }
+        assert_eq!(a.staging_limit(), 24576);
+        assert_eq!(b.staging_limit(), 512 * 1024);
+        a.observe(24576, 24576);
+        assert_eq!(a.staging_limit(), 32768);
+        a.observe(32768, 0);
+        assert_eq!(a.staging_limit(), 8192);
+        for _ in 0..100 {
+            let n = a.staging_limit();
+            a.observe(n, n);
+        }
+        assert_eq!(a.staging_limit(), 512 * 1024);
+    }
+
+    #[test]
     fn shifted_pages_never_reuse_stale_positions() {
         let mut lines = Lines::default();
         let (p, m) = update_packet(
@@ -404,7 +445,7 @@ mod tests {
         );
         lines.apply(1, &p, m).unwrap();
         let answer = PendingCopy {
-            lines: &lines,
+            lines: &mut lines,
             through,
             output,
         }
@@ -419,7 +460,7 @@ mod tests {
         let (p, m) = update_packet(3, false, &[(1, vec![])]);
         lines.apply(2, &p, m).unwrap();
         let answer = PendingCopy {
-            lines: &lines,
+            lines: &mut lines,
             through,
             output,
         }
@@ -431,7 +472,7 @@ mod tests {
     #[test]
     fn staged_output_matches_a_fresh_materialization() {
         use std::cell::Cell;
-        for mut lines in [Lines::default(), Lines::contiguous()] {
+        for mut lines in [Lines::default(), Lines::contiguous(), Lines::adaptive()] {
             let mut expected = BTreeMap::new();
             let mut scratch = Vec::with_capacity(1);
             for i in 1u64..=256 {
@@ -470,7 +511,7 @@ mod tests {
                 let (packet, m) = update_packet(i, reset, &records);
                 lines.apply(i - 1, &packet, m).unwrap();
                 let result = PendingCopy {
-                    lines: &lines,
+                    lines: &mut lines,
                     through,
                     output: scratch,
                 }

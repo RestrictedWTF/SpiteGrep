@@ -64,3 +64,5 @@ The private `exchange_with` callback runs after request publication and any long
 ## B21 · Independent copy assembly
 
 The public IPC crate re-exports [PendingCopy and CompletedCopy](lines.md#b21--overlap-the-independent-copy-with-the-service). Ordinary output and `Lines::copy_into` retain the original 16 KiB streaming threshold. The staged path selects 2 KiB because it handles one page or part of a page at a time. On AVX2, the existing kernel aligns the destination, streams complete 256-byte groups and fences before the scalar tail. Other copies use the slice extension path. The caller reserves capacity for the entire result or limits staging to the vector's current capacity before the pointer copy. The wire format stays at `blocks-v1`.
+
+The final build checks remaining destination capacity before a streaming pointer write. The safe slice extension fallback can allocate if the available capacity is too small.
