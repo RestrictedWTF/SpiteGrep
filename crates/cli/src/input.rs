@@ -18,7 +18,10 @@ pub struct Job {
     pub mapping: bool,
 }
 
-fn collect(path: &Path, files: &mut impl FnMut(PathBuf) -> io::Result<()>) -> io::Result<()> {
+pub(crate) fn collect(
+    path: &Path,
+    files: &mut impl FnMut(PathBuf) -> io::Result<()>,
+) -> io::Result<()> {
     for result in read_dir(path)? {
         let entry = result?;
         if entry.file_name().as_encoded_bytes().starts_with(b".") {

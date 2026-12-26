@@ -191,3 +191,41 @@ function Measure-StartupPair ($phase, $seed, $moduleName) {
 Set `$moduleName` to the DLL filename. Run `Measure-StartupPair before 101 $moduleName` with both copies enabled. Exclude only `$left` and run `Measure-StartupPair left 102 $moduleName`. Swap the exclusion to `$right` and run `Measure-StartupPair right 103 $moduleName`. Restore the original settings and run `Measure-StartupPair after 104 $moduleName`. Confirm 105 launches per side with the expected presence flag in each phase. Use the original settings for all searches and for `python tools/lab/b6.py control --module $moduleName`.
 
 Run `python tools/lab/b6stats.py` to validate all local samples and generate aggregates. For an independent check of the published data alone, run `python tools/lab/b6stats.py docs/research/b6`. This recalculates summary.csv, startup.csv, launcher.csv and crossover.csv.
+
+## B7
+
+Use the same Windows toolchain, CPU layout and release environment as B5. Preserve the native B6 `entry.exe` from `e474477` in `target/b7/entry.exe`. Use the existing B5 fixtures under `target/b5/trees` and B0 log. If needed, create the log with `python tools/lab/baseline.py` and run the B5 fixture generator with the three source checkouts. The B7 verifier checks each source tree against the archived B5 digest. The probe and launcher require Windows x64.
+
+```powershell
+cargo build --release --locked --features native
+cargo build --release --locked --features native -p spitegrep --example touch
+cargo build --release --locked -p bench
+python tools/lab/b7.py
+python -c "import sys,subprocess as sp;sys.path.insert(0,'tools/lab');from host import affinity
+with affinity(8),open('target/b7/touch.csv','wb') as f:sp.run(['target/release/examples/touch.exe'],stdout=f,check=True)"
+foreach ($seed in 701,702) {
+    & target/release/launch.exe 8 500 $seed tail target/b7/entry.exe | Set-Content -Encoding ascii "target/b7/tail$seed.csv"
+    if ($LASTEXITCODE) { throw 'tail run failed' }
+}
+$ErrorActionPreference='Stop'
+foreach($row in @(@('python','8',711),@('python','8,10,12,14',712),@('rust','8,10,12,14',713),@('cpp','8,10,12,14',714),@('python','8,10,12,14',715))) {
+    $name,$cpus,$seed=$row
+    & target/release/launch.exe $cpus 40 $seed tree target/release/spitegrep.exe $name | Set-Content -Encoding ascii "target/b7/tree$seed.csv"
+    if ($LASTEXITCODE) { throw "tree run $seed failed" }
+    Write-Output "$seed $((Get-Content target/b7/tree$seed.csv).Count)"
+}
+```
+
+Use an ordinary shell for the measured programs. Keep the logger off for those runs. For the separate scheduler diagnostics install the Windows Performance Toolkit, use the B5 clock helper and prepare B5's local kernel symbols as above. Start each trace in a fresh directory. The controller requests elevation for the logger. Raw traces contain system-wide activity and stay local.
+
+```powershell
+.\tools\lab\tail.ps1
+python tools/lab/tail.py
+$env:_NT_SYMCACHE_PATH = (Resolve-Path target/b5/trace/cache).Path
+$env:_NT_SYMBOL_PATH = (Resolve-Path target/b5/trace/symbols).Path
+.\tools\lab\tail.ps1 -Stacks
+python tools/lab/tail.py --driver nvpcf.sys
+python tools/lab/b7stats.py
+```
+
+The driver argument identifies the module to classify on the recorded machine. It never changes the driver. Check event loss, symbol resolution, clock alignment and the validity of the relevant events on a different host. Use `python tools/lab/b7stats.py docs/research/b7` to recalculate the published summaries without new traces or benchmarks.

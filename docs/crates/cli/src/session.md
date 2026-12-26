@@ -23,3 +23,11 @@ Mapped mode holds a read-only file handle with Windows read sharing for the life
 `--no-mmap` checks the path at open and reopens on each search. This allows a producer to update the file between requests. Concurrent writes during a scan may give inconsistent results. This mode retains a reusable read buffer.
 
 Both modes keep up to eight recently used compiled patterns. A hit promotes the pattern. Every request scans the input again. No matches are cached. The response buffer drains at record boundaries once it reaches 128 KiB. Buffer sizes can grow to fit the longest record. The protocol expects a trusted local client.
+
+## Directory sessions
+
+`spitegrep --session --tree -j4 DIR` takes a directory snapshot. It retains the [worker pool and file contents](tree.md) until `release`, `reload` or shutdown. The default reads each file once and leaves it writable. `--no-mmap` selects this same tree behavior. Changes become visible on `reload`, which repeats traversal and refreshes the data. Keep the directory stable during loading if consistent versions matter. A failed reload leaves the session released, including any views opened by other workers.
+
+`--mmap` uses a guarded view per nonempty file and a read handle even for an empty file. Keep the directory stable throughout the session. Release before editing or replacing files. Consider the number of open handles on large trees.
+
+**Tree count requests also emit data frames.** The payload matches directory CLI output. Each positive file contributes `path:N` for count or one `path:line` per selected line for lines. Read each payload by length and concatenate them. Tree frames can split records at 128 KiB. The terminal `ok<TAB>N` reports matching lines across all files. An empty tree or zero hits yields only `ok<TAB>0`. The cache is shared across workers and survives reload. Search results are never reused.

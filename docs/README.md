@@ -57,3 +57,9 @@
 - [Rust launcher](tools/bench/src/main.md), [search suite](tools/bench/src/search.md) and [entry markers](crates/cli/examples/entry.md)
 - [Fixtures and launcher control](tools/lab/b6.md) and [analysis](tools/lab/b6stats.md)
 - [B6 results, crossover and startup controls](research/b6/README.md)
+
+## B7
+
+- [Tree session decision](decisions/0007-trees.md), [workers](crates/cli/src/tree.md), [protocol](crates/cli/src/session.md) and [tests](crates/cli/tests/session.md)
+- [Mapping phases](crates/cli/examples/touch.md), [launcher tail controls](tools/bench/src/tail.md), [ETW capture and analysis](tools/lab/tail.md)
+- [Fixture checks](tools/lab/b7.md), [tree launcher](tools/bench/src/tree.md), [statistics](tools/lab/b7stats.md) and [results](research/b7/README.md)

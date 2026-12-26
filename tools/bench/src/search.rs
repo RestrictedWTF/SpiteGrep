@@ -42,7 +42,7 @@ impl Case {
     }
 }
 
-fn header(reader: &mut BufReader<ChildStdout>) -> io::Result<String> {
+pub(super) fn header(reader: &mut BufReader<ChildStdout>) -> io::Result<String> {
     let mut line = String::new();
     if reader.read_line(&mut line)? == 0 {
         return Err(io::Error::other("unexpected EOF"));

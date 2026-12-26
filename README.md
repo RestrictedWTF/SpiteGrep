@@ -10,6 +10,8 @@ B5 overlaps traversal with search. With four workers on the CPython subset, Spit
 
 B6 adds [persistent file sessions](docs/crates/cli/src/session.md) and a native Rust launcher. A warm mapped literal count took **3.71–4.08 ms** on the 50 MB log. Including startup and first touch, reuse overtook streaming on the third alternating count. See the [B6 measurements and startup controls](docs/research/b6/README.md).
 
+[B7](docs/research/b7/README.md) adds persistent source-tree search. Four-worker snapshots of 725 CPython files answered a warm literal count in **0.88–0.99 ms** across two runs. The report separates loading, repeated requests and cleanup and follows long process-exit waits through Windows scheduler traces.
+
 [B3 results](docs/research/b3/README.md) · [B2 comparison](docs/research/b2/README.md) · [Reproduce the runs](docs/tools/lab/README.md) · [B0 and B1](docs/research/i7-14650hx/README.md) · [B1 disassembly](docs/research/i7-14650hx/paired/asm/index.csv)
 
 ## Try it
@@ -32,6 +34,12 @@ For repeated searches on a stable file, send tab-separated commands to a session
 ```
 
 Mapped sessions hold the file open with read sharing. Send `release` before replacing it, then `reload`. Use `--session --no-mmap` to reopen a changing file per request.
+
+For source trees, add `--tree`. The default snapshot keeps owned bytes and worker threads alive. Use `reload` to pick up edits. Both tree commands return length-prefixed data with paths, followed by the total match count. See the [binary pipe protocol](docs/crates/cli/src/session.md).
+
+```powershell
+@("count`tResult|Option", "lines`tpub fn", "quit") | .\target\release\spitegrep.exe --session --tree -j4 .\crates
+```
 
 ## Project structure
 

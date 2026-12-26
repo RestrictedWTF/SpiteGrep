@@ -1,4 +1,6 @@
 mod search;
+mod tail;
+mod tree;
 use std::{
     env, fs, io,
     os::windows::io::AsRawHandle,
@@ -115,24 +117,29 @@ fn main() -> io::Result<()> {
     let args: Vec<_> = env::args().skip(1).collect();
     let [cpu, rounds, seed, mode, rest @ ..] = &args[..] else {
         return Err(io::Error::other(
-            "launch CPU ROUNDS SEED startup LEFT RIGHT MODULE | search B5 B6 BGREP RG | series B6",
+            "launch CPU ROUNDS SEED startup LEFT RIGHT MODULE | search B5 B6 BGREP RG | series B6 | tail ENTRY | tree EXE NAME",
         ));
     };
     let mut freq = 0;
     assert_ne!(unsafe { QueryPerformanceFrequency(&mut freq) }, 0);
     let mut lab = Lab {
-        cpu: 1usize.checked_shl(cpu.parse().unwrap()).unwrap(),
+        cpu: cpu.split(',').fold(0usize, |set, i| {
+            set | 1usize.checked_shl(i.parse().unwrap()).unwrap()
+        }),
         freq,
         seed: seed.parse().unwrap(),
         rounds: rounds.parse().unwrap(),
     };
     assert!(lab.rounds > 0);
     match (mode.as_str(), rest) {
+        ("tree", [exe, name]) => tree::run(&mut lab, exe, name),
+        ("tail", [entry]) => tail::run(&mut lab, entry, None),
+        ("tail", [entry, log]) => tail::run(&mut lab, entry, Some(log)),
         ("startup", [left, right, module]) => lab.startup(left, right, module),
         ("series", [b6]) => search::series(&mut lab, b6),
         ("search", [b5, b6, bg, rg]) => search::run(&mut lab, b5, b6, bg, rg),
         _ => Err(io::Error::other(
-            "expected startup LEFT RIGHT MODULE or search B5 B6 BGREP RG or series B6",
+            "expected startup LEFT RIGHT MODULE or search B5 B6 BGREP RG or series B6 or tail ENTRY or tree EXE NAME",
         )),
     }
 }

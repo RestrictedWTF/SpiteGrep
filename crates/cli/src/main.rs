@@ -1,5 +1,6 @@
 mod input;
 mod session;
+mod tree;
 use engine::{Backend, Query, Strategy};
 use std::{
     env,
@@ -12,6 +13,7 @@ use std::{
 fn run() -> Result<bool, Box<dyn std::error::Error>> {
     let mut count = false;
     let mut session = false;
+    let mut tree = false;
     let mut stream = false;
     let mut mapping = false;
     let mut workers = 1;
@@ -29,6 +31,7 @@ fn run() -> Result<bool, Box<dyn std::error::Error>> {
                 "--schedule=static" => dynamic = false,
                 "--schedule=queue" => dynamic = true,
                 "--session" => session = true,
+                "--tree" => tree = true,
                 "--mmap" => {
                     mapping = true;
                     stream = false;
@@ -58,7 +61,7 @@ fn run() -> Result<bool, Box<dyn std::error::Error>> {
                 }
                 "-h" | "--help" => {
                     println!(
-                        "spitegrep [-c] [-jN] [--schedule=queue|static] [--buffer-kib=N] [--mmap] [--backend=archmage|scalar|ispc|highway] [--strategy=auto|first|sparse|fused|filtered|regex] PATTERN [PATH|-]\nspitegrep --session [--no-mmap] FILE\nSession maps a stable file and holds a read lock. Send count<TAB>regex, lines<TAB>regex, release, reload or quit. --no-mmap reopens the file per request.\nLF text search. Directories skip dot entries and reparse points, with no ignore processing. Use --mmap only with stable files and -j1. ISPC and Highway require a native build."
+                        "spitegrep [-c] [-jN] [--schedule=queue|static] [--buffer-kib=N] [--mmap] [--backend=archmage|scalar|ispc|highway] [--strategy=auto|first|sparse|fused|filtered|regex] PATTERN [PATH|-]\nspitegrep --session [--no-mmap] FILE\nspitegrep --session --tree [-jN] [--mmap] DIR\nTree mode snapshots regular files in memory. Use reload to refresh. --mmap holds read handles on stable tree files.\nSingle-file mode maps a stable file and holds a read lock. Send count<TAB>regex, lines<TAB>regex, release, reload or quit. --no-mmap reopens the file per request.\nLF text search. Directories skip dot entries and reparse points, with no ignore processing. Use --mmap only with stable files and -j1. ISPC and Highway require a native build."
                     );
                     return Ok(true);
                 }
@@ -82,15 +85,25 @@ fn run() -> Result<bool, Box<dyn std::error::Error>> {
             args.push(value);
         }
     }
+    if tree && !session {
+        return Err("--tree requires --session".into());
+    }
     if session {
-        if args.len() != 1 || args[0] == "-" || workers != 1 || count {
+        if args.len() != 1 || args[0] == "-" || (!tree && workers != 1) || count {
             return Err(
-                "session requires one file, -j1 and count or lines commands on stdin".into(),
+                "session requires one path, count or lines on stdin and -j1 for a single file"
+                    .into(),
             );
         }
         session::serve(
             Path::new(&args[0]),
-            !stream,
+            if tree {
+                session::Mode::Tree { workers, mapping }
+            } else if stream {
+                session::Mode::Live
+            } else {
+                session::Mode::Mapped
+            },
             backend,
             strategy,
             size,

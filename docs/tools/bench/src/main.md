@@ -9,3 +9,5 @@ Build `cargo build -p bench --release --locked`. The `launch` executable takes a
 `search B5 B6 BGREP RG` runs the [one-shot and persistent suite](search.md).
 
 `series B6` times six alternating counts from process launch in each [session mode](search.md). Use an even number of measured rounds to balance the starting patterns.
+
+B7 accepts comma-separated CPU indices for a shared child mask. [`tree EXE NAME`](tree.md) uses one worker per selected CPU. [`tail ENTRY [LOG]`](tail.md) compares wait and parent-affinity choices with the B6 entry marker. Run tail with a single CPU.

@@ -6,60 +6,66 @@ use std::{
     io::{self, BufRead, Write},
     os::windows::fs::OpenOptionsExt,
     path::Path,
+    sync::Arc,
 };
 
-enum Source {
-    Mapped { bytes: Option<Mmap>, _guard: File },
+#[derive(Clone, Copy)]
+pub enum Mode {
     Live,
+    Mapped,
+    Tree { workers: usize, mapping: bool },
 }
 
-impl Source {
-    fn open(path: &Path, mapping: bool) -> io::Result<Self> {
-        let mut options = File::options();
-        options.read(true);
-        if mapping {
-            options.share_mode(1);
-        }
-        let file = options.open(path)?;
+pub struct Mapping {
+    bytes: Option<Mmap>,
+    _guard: File,
+}
+
+impl Mapping {
+    pub fn open(path: &Path) -> io::Result<Self> {
+        let file = File::options().read(true).share_mode(1).open(path)?;
         let meta = file.metadata()?;
         if !meta.is_file() {
             return Err(io::Error::other("expected regular file"));
-        }
-        if !mapping {
-            return Ok(Self::Live);
         }
         let bytes = if meta.len() == 0 {
             None
         } else {
             Some(unsafe { Mmap::map(&file) }?)
         };
-        Ok(Self::Mapped {
+        Ok(Self {
             bytes,
             _guard: file,
         })
     }
 
-    fn search<const COUNT: bool>(
-        &self,
-        path: &Path,
-        q: &Query,
-        buf: &mut Vec<u8>,
-        emit: impl FnMut(&[u8]) -> io::Result<()>,
-    ) -> io::Result<u64> {
-        match self {
-            Self::Mapped { bytes, .. } => {
-                let data = bytes.as_deref().unwrap_or_default();
-                if COUNT {
-                    q.count(data)
-                } else {
-                    q.search(data, emit)
-                }
-            }
-            Self::Live => q.buffered::<COUNT>(File::open(path)?, buf, emit),
-        }
+    pub fn data(&self) -> &[u8] {
+        self.bytes.as_deref().unwrap_or_default()
     }
 }
 
+enum Source {
+    Mapped(Mapping),
+    Live,
+    Tree(super::tree::Tree),
+}
+
+impl Source {
+    fn open(path: &Path, mode: Mode) -> io::Result<Self> {
+        match mode {
+            Mode::Live => {
+                if !File::open(path)?.metadata()?.is_file() {
+                    return Err(io::Error::other("expected regular file"));
+                }
+                Ok(Self::Live)
+            }
+            Mode::Mapped => Mapping::open(path).map(Self::Mapped),
+            Mode::Tree { workers, mapping } => {
+                super::tree::Tree::open(path, workers, mapping).map(Self::Tree)
+            }
+        }
+    }
+}
 fn chunk(out: &mut impl Write, pending: &mut Vec<u8>) -> io::Result<()> {
     if !pending.is_empty() {
         writeln!(out, "data\t{}", pending.len())?;
@@ -82,16 +88,20 @@ fn answer(result: io::Result<u64>, out: &mut impl Write) -> io::Result<()> {
 
 pub fn serve(
     path: &Path,
-    mapping: bool,
+    mode: Mode,
     backend: Backend,
     strategy: Strategy,
     size: usize,
     input: impl BufRead,
     out: &mut impl Write,
 ) -> io::Result<()> {
-    let mut source = Some(Source::open(path, mapping)?);
-    let mut queries = VecDeque::<(String, Query)>::new();
-    let mut buf = if mapping { vec![] } else { vec![0; size] };
+    let mut source = Some(Source::open(path, mode)?);
+    let mut queries = VecDeque::<(String, Arc<Query>)>::new();
+    let mut buf = if matches!(mode, Mode::Live) {
+        vec![0; size]
+    } else {
+        vec![]
+    };
     let mut pending = Vec::with_capacity(128 * 1024);
     writeln!(out, "ready")?;
     out.flush()?;
@@ -105,7 +115,7 @@ pub fn serve(
             }
             "reload" => {
                 drop(source.take());
-                match Source::open(path, mapping) {
+                match Source::open(path, mode) {
                     Ok(next) => {
                         source = Some(next);
                         writeln!(out, "ready")?;
@@ -122,7 +132,7 @@ pub fn serve(
                     out.flush()?;
                     continue;
                 };
-                let Some(src) = &source else {
+                let Some(src) = &mut source else {
                     writeln!(out, "error\treload required")?;
                     out.flush()?;
                     continue;
@@ -139,26 +149,41 @@ pub fn serve(
                     if queries.len() == 8 {
                         queries.pop_back();
                     }
-                    queries.push_front((pattern.to_owned(), q));
+                    queries.push_front((pattern.to_owned(), Arc::new(q)));
                 }
                 let q = &queries[0].1;
-                if op == "count" {
-                    answer(src.search::<true>(path, q, &mut buf, |_| Ok(())), out)?;
-                } else {
-                    pending.clear();
-                    let result = src.search::<false>(path, q, &mut buf, |s| {
-                        pending.extend_from_slice(s);
-                        pending.push(b'\n');
-                        if pending.len() >= 128 * 1024 {
-                            chunk(out, &mut pending)?;
-                        }
-                        Ok(())
-                    });
-                    if result.is_ok() {
+                let count = op == "count";
+                pending.clear();
+                let mut emit = |s: &[u8]| {
+                    pending.extend_from_slice(s);
+                    pending.push(b'\n');
+                    if pending.len() >= 128 * 1024 {
                         chunk(out, &mut pending)?;
                     }
-                    answer(result, out)?;
+                    Ok(())
+                };
+                let result = match src {
+                    Source::Tree(tree) => tree.search(q, count, |bytes| {
+                        for part in bytes.chunks(128 * 1024) {
+                            writeln!(out, "data\t{}", part.len())?;
+                            out.write_all(part)?;
+                        }
+                        Ok(())
+                    }),
+                    Source::Mapped(m) if count => q.count(m.data()),
+                    Source::Mapped(m) => q.search(m.data(), &mut emit),
+                    Source::Live => File::open(path).and_then(|file| {
+                        if count {
+                            q.buffered::<true>(file, &mut buf, |_| Ok(()))
+                        } else {
+                            q.buffered::<false>(file, &mut buf, &mut emit)
+                        }
+                    }),
+                };
+                if result.is_ok() {
+                    chunk(out, &mut pending)?;
                 }
+                answer(result, out)?;
             }
         }
         out.flush()?;

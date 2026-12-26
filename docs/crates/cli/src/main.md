@@ -11,3 +11,5 @@ The default selects Archmage when available and uses automatic planning. Select 
 Directory searches with multiple workers default to `--schedule=queue`. Use `--schedule=static` to divide a sorted path list into contiguous groups. Both preserve per-file and path ordering. The scheduler option has no effect on stdin, serial searches or single-file partitioning.
 
 Use `--session [--no-mmap] FILE` for [persistent requests](session.md). Supply one regular file, one worker and no positional pattern or `-c`. Send the pattern and output mode in each request. Sessions map by default. The last explicit mapping flag wins.
+
+For a directory use `--session --tree [-jN] [--mmap] DIR`. The default copies regular files into an in-memory snapshot. `--no-mmap` also selects the snapshot for a tree. `--mmap` uses guarded views and requires stable files. `--schedule` and `--buffer-kib` do not change tree sessions. See [tree search](tree.md).
