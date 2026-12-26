@@ -1,6 +1,6 @@
 # B32 · Reopening saved occurrences and watching edits
 
-Intel Core i7-14650HX, Windows 10 Pro 19045, High performance, x86-64-v3 release. The process could use all 24 logical processors at normal priority. No requested priority change, affinity, editor notification, spin loop or scheduled keepalive. This experiment uses the optional catalog. It leaves normal CLI search and SDK sessions independent.
+Intel Core i7-14650HX, Windows 10 Pro 19045, High performance, x86-64-v3 release. The process could use all 24 logical processors at normal priority. No priority changes, affinity restrictions, editor hints or scheduled keepalives. The overlap transport spends CPU time polling before parking. Its [mailbox](../../../crates/ipc/src/mailbox.rs) budgets 600 µs for the next request after a reply, 300 µs after a useful directory wake and 160 µs for the client waiting on the answer after staging. These are polling budgets, not bounds on elapsed time. This experiment uses the optional catalog. It leaves normal CLI search and SDK sessions independent.
 
 [Storage decision](../../decisions/0032-postings.md) · [Reproduction](../../tools/lab/README.md#b32) · [User guide](../../../tools/catalog/README.md#save-the-occurrence-index) · [Analysis](../../tools/lab/b32.md)
 
