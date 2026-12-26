@@ -7,3 +7,5 @@ Build `cargo build -p bench --release --locked`. The `launch` executable takes a
 `startup LEFT RIGHT MODULE` checks that two separate paths contain identical bytes, randomizes the order of each pair, and runs the [entry example](../../../crates/cli/examples/entry.md) with `--version`. Verify a consistent version string. Collect QPC ticks and the module state on stderr. Split wall time at Rust main and command completion. Report the observed state without changing system settings. Use the [analysis](../../lab/b6stats.md) to check the expected assignments.
 
 `search B5 B6 BGREP RG` runs the [one-shot and persistent suite](search.md).
+
+`series B6` times six alternating counts from process launch in each [session mode](search.md). Use an even number of measured rounds to balance the starting patterns.

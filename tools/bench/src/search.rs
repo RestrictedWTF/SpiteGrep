@@ -65,14 +65,19 @@ impl Trial<'_> {
         );
     }
 
-    fn session(&self, lab: &mut Lab, cases: &[Case; 2]) -> io::Result<()> {
+    fn command(&self) -> Command {
         let mapped = self.arm == "reuse";
         let mut cmd = Command::new(self.exe);
         cmd.arg("--session")
             .arg(if mapped { "--mmap" } else { "--no-mmap" })
             .arg(LOG)
             .stdin(Stdio::piped());
-        let (start, mut child) = lab.spawn(&mut cmd)?;
+        cmd
+    }
+
+    fn session(&self, lab: &mut Lab, cases: &[Case; 2]) -> io::Result<()> {
+        let mapped = self.arm == "reuse";
+        let (start, mut child) = lab.spawn(&mut self.command())?;
         let mut input = child.stdin.take().unwrap();
         let mut reader = BufReader::new(child.stdout.take().unwrap());
         let ready = header(&mut reader)?;
@@ -132,11 +137,15 @@ impl Trial<'_> {
     }
 }
 
-pub fn run(lab: &mut Lab, b5: &str, b6: &str, bg: &str, rg: &str) -> io::Result<()> {
-    let cases = [
+fn fixtures() -> io::Result<[Case; 2]> {
+    Ok([
         Case::load("L", "ERROR|WARN")?,
         Case::load("R", "svc-(0[0-9]|1[0-5]).*ms=[89][0-9]{2}")?,
-    ];
+    ])
+}
+
+pub fn run(lab: &mut Lab, b5: &str, b6: &str, bg: &str, rg: &str) -> io::Result<()> {
+    let cases = fixtures()?;
     println!("round,slot,arm,query,mode,phase,ns");
     for round in -5..lab.rounds {
         let mut order = vec![("reuse", b6, None), ("live", b6, None)];
@@ -181,6 +190,52 @@ pub fn run(lab: &mut Lab, b5: &str, b6: &str, bg: &str, rg: &str) -> io::Result<
                 );
             } else {
                 trial.session(lab, &cases)?;
+            }
+        }
+    }
+    Ok(())
+}
+
+pub fn series(lab: &mut Lab, exe: &str) -> io::Result<()> {
+    let cases = fixtures()?;
+    let requests = cases.each_ref().map(|c| format!("count\t{}\n", c.pattern));
+    let replies = cases.each_ref().map(|c| format!("ok\t{}", c.count));
+    println!("round,slot,arm,first,queries,elapsed_ns");
+    for round in -5..lab.rounds {
+        let first = round.rem_euclid(2) as usize;
+        let mut arms = ["live", "reuse"];
+        lab.shuffle(&mut arms);
+        for (slot, arm) in arms.into_iter().enumerate() {
+            let trial = Trial {
+                round,
+                slot,
+                arm,
+                exe,
+            };
+            let mut elapsed = [0; 6];
+            let (start, mut child) = lab.spawn(&mut trial.command())?;
+            let mut input = child.stdin.take().unwrap();
+            let mut reader = BufReader::new(child.stdout.take().unwrap());
+            assert_eq!(header(&mut reader)?, "ready\n");
+            for (step, time) in elapsed.iter_mut().enumerate() {
+                let i = (first + step) % 2;
+                input.write_all(requests[i].as_bytes())?;
+                let reply = header(&mut reader)?;
+                *time = now() - start;
+                assert_eq!(reply, replies[i]);
+            }
+            input.write_all(b"quit\n")?;
+            drop(input);
+            assert!(reader.fill_buf()?.is_empty());
+            let result = child.wait_with_output()?;
+            assert!(result.status.success() && result.stderr.is_empty());
+            for (step, ticks) in elapsed.into_iter().enumerate() {
+                println!(
+                    "{round},{slot},{arm},{},{},{}",
+                    cases[first].id,
+                    step + 1,
+                    lab.ns(ticks)
+                );
             }
         }
     }

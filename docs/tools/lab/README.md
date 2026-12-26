@@ -151,3 +151,43 @@ python tools/lab/b5stats.py
 ```
 
 To verify the archived aggregates independently of the capture tools, use `python tools/lab/b5stats.py docs/research/b5`. It recalculates summary.csv and trace.csv. Raw ETL processing requires a new local capture.
+
+## B6
+
+Use the B1 native build environment above. Preserve the native B5 command from `c7f9962` at `target/b6/b5.exe`. Supply `$bgrep` and `$rg16` as in B0. Compare the [program hashes](../../research/b6/programs.csv). The initial measurements used the launcher at `f071d5c`. The final launcher adds the series command and uses the same search and startup timing boundaries. Run in an ordinary PowerShell session with tracing off.
+
+```powershell
+cargo build --release --locked --features native
+cargo build --release --locked --features native -p spitegrep --example entry
+cargo build --release --locked -p bench
+python tools/lab/b6.py prepare
+$launch = 'target/release/launch.exe'
+$b6 = 'target/release/spitegrep.exe'
+$b5 = 'target/b6/b5.exe'
+foreach ($seed in 601,602) {
+    & $launch 8 40 $seed search $b5 $b6 $bgrep $rg16 | Set-Content -Encoding ascii "target/b6/search$seed.csv"
+    if ($LASTEXITCODE) { throw 'search failed' }
+}
+& $launch 8 80 603 series $b6 | Set-Content -Encoding ascii target/b6/series.csv
+if ($LASTEXITCODE) { throw 'series failed' }
+```
+
+The [fixture script](b6.md) generates `target/log50m.txt`, `L.expected` and `R.expected` under the lab paths and two identical entry copies. Keep these files unchanged for the duration of the tests. CPU 8 is local to the recorded machine.
+
+### Optional module and launcher controls
+
+These controls require an installed desktop customization tool with per-app exclusions and a known DLL name. Skip them on other systems. The benchmark reads the observed state and never edits the exclusion list. Use the tool's settings to preserve all existing entries and change only the specified benchmark path. Always restore the original list when finished. The [archived results](../../research/b6/README.md) can be analyzed without changing settings.
+
+```powershell
+$left = (Resolve-Path target/b6/left/entry.exe).Path
+$right = (Resolve-Path target/b6/right/entry.exe).Path
+function Measure-StartupPair ($phase, $seed, $moduleName) {
+    & $launch 8 100 $seed startup $left $right $moduleName | Set-Content -Encoding ascii "target/b6/$phase.csv"
+    if ($LASTEXITCODE) { throw 'startup failed' }
+    Import-Csv "target/b6/$phase.csv" | Group-Object arm,present
+}
+```
+
+Set `$moduleName` to the DLL filename. Run `Measure-StartupPair before 101 $moduleName` with both copies enabled. Exclude only `$left` and run `Measure-StartupPair left 102 $moduleName`. Swap the exclusion to `$right` and run `Measure-StartupPair right 103 $moduleName`. Restore the original settings and run `Measure-StartupPair after 104 $moduleName`. Confirm 105 launches per side with the expected presence flag in each phase. Use the original settings for all searches and for `python tools/lab/b6.py control --module $moduleName`.
+
+Run `python tools/lab/b6stats.py` to validate all local samples and generate aggregates. For an independent check of the published data alone, run `python tools/lab/b6stats.py docs/research/b6`. This recalculates summary.csv, startup.csv, launcher.csv and crossover.csv.

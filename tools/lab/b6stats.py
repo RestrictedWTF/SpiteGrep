@@ -131,10 +131,36 @@ def search(root):
             yield seed, *key, *distribution(values)
 
 
+def series(root):
+    values = {}
+    slots = {}
+    for row in read(root, 'series'):
+        r, slot, n, ns = (int(row[k]) for k in ('round', 'slot', 'queries', 'elapsed_ns'))
+        arm = row['arm']
+        key = r, arm, n
+        if (key in values or row['first'] != 'LR'[r % 2] or slot not in (0, 1)
+                or slots.setdefault((r, slot), arm) != arm or ns <= 0):
+            raise ValueError(row)
+        values[key] = ns / 1e6
+    arms = ('live', 'reuse')
+    if set(values) != {(r, a, n) for r in range(-5, 80) for a in arms for n in range(1, 7)}:
+        raise ValueError('incomplete series')
+    for n in range(1, 7):
+        for r in range(-5, 80):
+            if any(values[r, a, n] <= values.get((r, a, n-1), 0) for a in arms):
+                raise ValueError('out-of-order timing')
+        for first in ('L', 'R', 'both'):
+            rounds = [r for r in range(80) if first in ('both', 'LR'[r % 2])]
+            live, reuse = [[values[r, a, n] for r in rounds] for a in arms]
+            diff = [x-y for x, y in zip(live, reuse)]
+            yield first, n, len(diff), median(live), median(reuse), *bootstrap(diff)
+
+
 if __name__ == '__main__':
     parser = argparse.ArgumentParser()
     parser.add_argument('root', type=Path, nargs='?', default=Path('target/b6'))
     root = parser.parse_args().root
+    write(root, 'crossover', 'first queries pairs live_ms reuse_ms live_minus_reuse_ms low_ms high_ms', series(root))
     write(root, 'summary', 'seed arm query mode phase n median_ms p95_ms', search(root))
     write(root, 'startup', 'excluded metric a b pairs a_ms b_ms paired_ms low_ms high_ms', startup(root))
     write(root, 'launcher', 'metric parent n median_ms p95_ms python_minus_rust_ms low_ms high_ms', control(root))

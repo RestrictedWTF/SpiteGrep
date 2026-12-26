@@ -8,6 +8,8 @@ B4 adds adaptive SIMD probes. On a 725-file CPython source subset, the one-worke
 
 B5 overlaps traversal with search. With four workers on the CPython subset, SpiteGrep counted the literal query in **10.73 ms** versus **12.36 ms** for bgrep. [B5 results and Windows ETW attribution](docs/research/b5/README.md) include a second shuffle and a redirected-output check.
 
+B6 adds [persistent file sessions](docs/crates/cli/src/session.md) and a native Rust launcher. A warm mapped literal count took **3.71–4.08 ms** on the 50 MB log. Including startup and first touch, reuse overtook streaming on the third alternating count. See the [B6 measurements and startup controls](docs/research/b6/README.md).
+
 [B3 results](docs/research/b3/README.md) · [B2 comparison](docs/research/b2/README.md) · [Reproduce the runs](docs/tools/lab/README.md) · [B0 and B1](docs/research/i7-14650hx/README.md) · [B1 disassembly](docs/research/i7-14650hx/paired/asm/index.csv)
 
 ## Try it
@@ -23,6 +25,14 @@ cargo build --locked --release
 
 The [command](docs/crates/cli/src/main.md) writes each matching line once. It uses the Rust bytes regex engine for patterns without a specialized search plan. Directory searches skip dot entries and reparse points. Ignore files and binary detection are unsupported. Use the default single worker to stream output, or opt into ordered parallel search with `-jN`. Each worker buffers its results before merging.
 
+For repeated searches on a stable file, send tab-separated commands to a session. PowerShell inserts a tab with `` `t `` inside double quotes.
+
+```powershell
+@("count`tERROR|WARN", "count`tWARN", "count`tERROR", "quit") | .\target\release\spitegrep.exe --session .\app.log
+```
+
+Mapped sessions hold the file open with read sharing. Send `release` before replacing it, then `reload`. Use `--session --no-mmap` to reopen a changing file per request.
+
 ## Project structure
 
 | Path | Content |
@@ -30,5 +40,6 @@ The [command](docs/crates/cli/src/main.md) writes each matching line once. It us
 | [crates/scan](crates/scan) | CPU selection, adaptive probes and byte classification |
 | [crates/engine](crates/engine) | Query planning, verification and streaming |
 | [crates/cli](crates/cli) | Command, file I/O, tree traversal and ordered parallel search |
+| [tools/bench](tools/bench) | Native Windows process and session benchmarks |
 | [tools/lab](tools/lab) | Opt-in benchmark harness and analysis |
 | [docs](docs/README.md) | Source mirrors, decisions, research and raw data |
