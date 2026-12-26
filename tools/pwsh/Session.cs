@@ -1,0 +1,106 @@
+using System;
+using System.IO;
+using System.Runtime.InteropServices;
+using Microsoft.Win32.SafeHandles;
+
+namespace SpiteGrep {
+    public sealed class Session : SafeHandleZeroOrMinusOneIsInvalid {
+        [StructLayout(LayoutKind.Sequential)]
+        private struct Reply {
+            public ulong Matches;
+            public IntPtr Data;
+            public UIntPtr Length;
+        }
+
+        private const string Library = "SpiteGrepV1";
+        private static readonly object Loader = new object();
+        private static string loaded;
+        private readonly object gate = new object();
+        private readonly byte[] error = new byte[512];
+
+        [DllImport(Library)] private static extern uint sg_abi_version();
+        [DllImport(Library)] private static extern int sg_open(
+            [MarshalAs(UnmanagedType.LPUTF8Str)] string root, uint workers,
+            UIntPtr cache, out IntPtr session, [Out] byte[] error);
+        [DllImport(Library)] private static extern int sg_search(
+            Session session, [MarshalAs(UnmanagedType.LPUTF8Str)] string pattern,
+            uint mode, out Reply result, [Out] byte[] error);
+        [DllImport(Library)] private static extern int sg_refresh(Session session, [Out] byte[] error);
+        [DllImport(Library)] private static extern void sg_close(IntPtr session);
+
+        public static void Load(string path) {
+            lock (Loader) {
+                path = Path.GetFullPath(path);
+                if (loaded == null) {
+                    IntPtr module = NativeLibrary.Load(path);
+                    NativeLibrary.SetDllImportResolver(typeof(Session).Assembly,
+                        (name, assembly, search) => name == Library ? module : IntPtr.Zero);
+                    loaded = path;
+                }
+                if (!String.Equals(path, loaded, StringComparison.OrdinalIgnoreCase) || sg_abi_version() != 1)
+                    throw new InvalidOperationException("Use a new PowerShell process for a different SpiteGrep DLL.");
+            }
+        }
+
+        private void Check(int code) {
+            if (code != 0)
+                throw new IOException(System.Text.Encoding.UTF8.GetString(error, 0, Array.IndexOf(error, (byte)0)));
+        }
+
+        private static string Validate(string text) {
+            if (text == null || text.Contains('\0')) throw new ArgumentException("Expected a string without NUL.");
+            return text;
+        }
+
+        public Session(string root, uint workers, ulong cacheBytes) : base(true) {
+            if (loaded == null) throw new InvalidOperationException("Load SpiteGrep first.");
+            IntPtr result;
+            Check(sg_open(Validate(root), workers, (UIntPtr)cacheBytes, out result, error));
+            SetHandle(result);
+        }
+
+        protected override void Dispose(bool disposing) { lock (gate) { base.Dispose(disposing); } }
+
+        protected override bool ReleaseHandle() {
+            lock (gate) { sg_close(handle); }
+            return true;
+        }
+
+        public void Refresh() {
+            lock (gate) { Check(sg_refresh(this, error)); }
+        }
+
+        public ulong Count(string pattern) {
+            lock (gate) {
+                Reply reply;
+                Check(sg_search(this, Validate(pattern), 0, out reply, error));
+                return reply.Matches;
+            }
+        }
+
+        public int CopyLines(string pattern, byte[] destination) {
+            if (destination == null) throw new ArgumentNullException(nameof(destination));
+            lock (gate) {
+                Reply reply;
+                Check(sg_search(this, Validate(pattern), 1, out reply, error));
+                int length = checked((int)reply.Length.ToUInt64());
+                if (length > destination.Length) return -length;
+                if (length > 0) Marshal.Copy(reply.Data, destination, 0, length);
+                GC.KeepAlive(this);
+                return length;
+            }
+        }
+
+        public byte[] Bytes(string pattern) {
+            lock (gate) {
+                Reply reply;
+                Check(sg_search(this, Validate(pattern), 1, out reply, error));
+                int length = checked((int)reply.Length.ToUInt64());
+                byte[] result = new byte[length];
+                if (length > 0) Marshal.Copy(reply.Data, result, 0, length);
+                GC.KeepAlive(this);
+                return result;
+            }
+        }
+    }
+}

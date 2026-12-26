@@ -24,6 +24,8 @@
 | [B19](../research/b19/README.md) | Measure p99 after idle with unrestricted scheduling, event-driven bursts and a separate complete result copy. |
 | [B20](../research/b20/README.md) | Correlate Windows scheduling, directory notifications and cached file reads with service requests. Test interruptible prefetch. |
 | [B21](../research/b21/README.md) | Sample kernel stacks, overlap vector copies with automatic searches and account for discarded writes. |
-| Next | Compare adaptive staging across all nine workloads and measure cache residency and placement across repeated runs. Test longer idle periods and exclusive-writer compatibility. Test dense literals on other machines and measure index break-even on interactive traces. |
+| [B22](../research/b22/README.md) | Embed through Rust, static C, DLL and PowerShell. Compare setup, uncached scans, answer reuse and fresh CLI timings. Prototype persistent signatures. |
+| Next | Test signature generation invalidation, immutable publication and full first-query cost across restarts. Preserve exact matches after missed filesystem events. |
+| Later | Compare adaptive staging across all nine workloads and measure cache residency and placement across repeated runs. Test longer idle periods and exclusive-writer compatibility. Test dense literals on other machines and measure index break-even on interactive traces. |
 
 B2 adds scan for byte primitives and CPU selection, engine for query planning and verification, and cli for the command. Keep the measurement lab opt-in. Test changes against both B0 patterns and additional inputs with common prefixes, low and high match rates, and varying line lengths before changing the default verifier. Track file and resident results separately. Evaluate syntax and persistent indexing as separate comparisons.

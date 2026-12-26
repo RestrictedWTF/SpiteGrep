@@ -525,3 +525,18 @@ if ($LASTEXITCODE) { throw 'ordered control' }
 For the original two-build sequence, use the native binaries from `4233a4d` for `target/b21/launch.exe` and `target/b21/b21.exe`. Keep the final adaptive-capable build for `target/b21/control.exe`. The commands above run both campaigns on a fresh build.
 
 Use `python tools/lab/b21.py docs/research/b21` with Python 3.11 or later on the lab host to validate and regenerate the public summaries and figure. The [sample parser](b21stacks.md) can reconstruct the public groups from filtered rows. Full extraction needs the original ETL files, symbols, application logs and binaries.
+
+## B22
+
+Use the B21 native environment, B12 reference binaries and prepared B12 corpus, target/b21/b21.exe and the B10 CPython fixture. Supply the same absolute paths in $bg, $rg14 and $rg16 as for B12. Use Windows x64 PowerShell 7.7, clang-cl with MSVC libraries, llvm-readobj and Python 3.14 with assertions enabled. Run in a fresh shell from the repository root with default scheduling. The host package itself does not need Highway or ISPC.
+
+```powershell
+$env:RUSTFLAGS = '-C target-cpu=x86-64-v3'
+cargo build --locked --release -p spitegrep --features native --target-dir target/b22
+./tools/lab/b22build.ps1
+python tools/lab/b22.py $bg $rg14 $rg16
+python tools/lab/b22check.py
+cargo run --locked --manifest-path tools/archive/Cargo.toml --release --target-dir target/archive > target/b22/archive.csv
+```
+
+Stop on errors. The archive test requires target/b22/signatures.rkyv to be absent. Preserve any earlier archive under a different filename before rerunning. Absolute paths affect oracle bytes. The managed assembly is compiled by the local PowerShell runtime and its build digest may change. The pilot import results describe the earlier source-loading prototype. Reproduce the timing summary offline with `python tools/lab/b22.py docs/research/b22`. See [results](../../research/b22/README.md) and [native usage](../../../crates/native/README.md).

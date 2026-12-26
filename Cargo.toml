@@ -1,5 +1,5 @@
 [workspace]
-members = ["crates/ipc", "tools/bench", "tools/lab", "crates/scan", "crates/engine", "crates/cli"]
+members = ["crates/native", "crates/ipc", "tools/bench", "tools/lab", "crates/scan", "crates/engine", "crates/cli"]
 default-members = ["crates/cli", "crates/engine", "crates/scan"]
 resolver = "3"
 
@@ -10,3 +10,7 @@ publish = false
 [profile.release]
 codegen-units = 1
 panic = "abort"
+
+[profile.embed]
+inherits = 'release'
+panic = 'unwind'

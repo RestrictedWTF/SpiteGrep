@@ -1,0 +1,11 @@
+[package]
+name = "spitegrep-native"
+version = "0.22.0"
+edition.workspace = true
+publish.workspace = true
+
+[lib]
+crate-type = ["staticlib", "cdylib"]
+
+[dependencies]
+spitegrep = { path = "../cli" }

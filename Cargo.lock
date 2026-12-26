@@ -166,6 +166,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "spitegrep-native"
+version = "0.22.0"
+dependencies = [
+ "spitegrep",
+]
+
+[[package]]
 name = "syn"
 version = "3.0.10"
 source = "registry+https://github.com/rust-lang/crates.io-index"

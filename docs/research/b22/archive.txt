@@ -1,0 +1,1 @@
+bytes=11480372 encode_ns=5123000 positive_files=302 candidates=309

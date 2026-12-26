@@ -1,0 +1,5 @@
+# PowerShell integration checks
+
+[Script](../../../tools/pwsh/test.ps1)
+
+Run in a fresh shell with and without caching. Exercise Unicode names and text, unterminated input, binary bytes, no matches, bad regexes, small destinations, invalid paths, watched edits, explicit reconciliation and use after disposal. The private temporary fixture is removed on exit.

@@ -152,3 +152,9 @@
 - [Decision](decisions/0021-stage.md), [tree](crates/cli/src/tree.md), [staged copies](crates/ipc/src/lines.md), [IPC](crates/ipc/src/lib.md) and [service tests](crates/cli/tests/service.md)
 - [Capture](tools/lab/b21capture.md), [sampled stacks](tools/lab/b21stacks.md), [launcher](tools/bench/src/delivery.md), [shared runner](tools/lab/b19.md) and [campaign](tools/lab/b21.md)
 - [Chart](tools/lab/b21plot.md), [reproduction](tools/lab/README.md#b21) and [results](research/b21/README.md)
+
+## B22
+
+- [Decision](decisions/0022-embed.md), [ABI](crates/native/include/spitegrep.md), [adapter](crates/native/src/lib.md), [Rust host](crates/native/examples/host.md) and [native usage](../crates/native/README.md)
+- [PowerShell](tools/pwsh/SpiteGrep.md), [binding](tools/pwsh/Session.md), [package](tools/pwsh/build.md), [smoke test](tools/pwsh/test.md) and [examples](../tools/pwsh/README.md)
+- [Build](tools/lab/b22build.md), [three host drivers](tools/lab/b22.md), [process controls](tools/lab/b22check.md), [archive](tools/archive/src/main.md), [reproduction](tools/lab/README.md#b22) and [results](research/b22/README.md)
