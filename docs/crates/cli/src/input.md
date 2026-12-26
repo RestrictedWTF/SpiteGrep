@@ -21,3 +21,7 @@ For a directory use the available logical CPU count capped at 24. For a single s
 ## Numbered output
 
 A numbered search counts LF bytes between successive borrowed matches using memchr, including the separator after a previous match. Carry the last count across complete chunks and reset to one at each file boundary. Prefix a tree record with the path and then the number. A numbered single file stays serial to avoid a second pass for partition offsets. Directory workers still process different files concurrently. Counting takes priority over numbering.
+
+## B24 · Directory dispatch
+
+[Schedule selection](../../../decisions/0024-walk.md) happens after parsing options and resolving worker limits. Walk gives each parallel visitor private scratch storage. Feed uses one listing worker and a path queue. Queue uses the serial iterator to produce paths. Static collects a sorted list and splits it into equal file counts. Selected rows carry their path, hit status and output bytes separately so matching without printing can still set the exit status. The caller joins workers and delivers completed files in path order.

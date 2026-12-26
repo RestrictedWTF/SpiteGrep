@@ -557,3 +557,15 @@ python tools/lab/b23.py target/b23/cost 20 all B22=target/b22/release/spitegrep.
 ```
 
 To inspect a generated case, use `python tools/lab/b23diff.py show 180 target/b23/compat.exe`. Rebuild the [performance summary](../../research/b23/summary.csv) with `python tools/lab/b23.py docs/research/b23`. The differential harness stores its local reference data in target/b23. Keep binaries, generated fixtures and local transcripts out of Git.
+
+## B24
+
+Use the B23 setup with the B10 Blood fixture as well. The four flags select a strategy explicitly. The initial comparison used the 0.23.0 version string before the automatic selector landed.
+
+```powershell
+cargo build --locked --release -p spitegrep --features native --target-dir target/b24
+python tools/lab/b24.py target/b24/release/spitegrep.exe scheduler 24 queue walk feed static
+python tools/lab/b24.py docs/research/b24
+```
+
+The second command writes to target/b24/scheduler. The last command recomputes the summary from the archived rounds.

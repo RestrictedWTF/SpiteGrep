@@ -78,6 +78,31 @@ pub enum Search {
     Files,
 }
 
+#[derive(Clone, Copy, PartialEq)]
+pub enum Schedule {
+    Static,
+    Queue,
+    Walk,
+    Feed,
+}
+
+pub fn schedule(
+    workers: usize,
+    filter: &super::paths::Filter,
+    search: &Search,
+    style: &Style,
+) -> Schedule {
+    if matches!(search, Search::Files) || style.show == Show::Quiet {
+        Schedule::Walk
+    } else if workers > 1 && filter.no_ignore {
+        Schedule::Queue
+    } else if (2..=8).contains(&workers) && filter.globs.is_empty() && filter.types.is_empty() {
+        Schedule::Feed
+    } else {
+        Schedule::Walk
+    }
+}
+
 pub struct Job<'a> {
     pub search: Search,
     pub style: &'a Style,
@@ -85,7 +110,7 @@ pub struct Job<'a> {
     pub size: usize,
     pub workers: usize,
     pub auto: bool,
-    pub dynamic: bool,
+    pub schedule: Schedule,
     pub mapping: bool,
 }
 
@@ -175,6 +200,45 @@ impl Job<'_> {
         Ok(results)
     }
 
+    fn walk(&self, root: &Path) -> io::Result<Vec<ResultFile>> {
+        let walker = self
+            .rules
+            .builder(root)?
+            .threads(self.workers)
+            .build_parallel();
+        let (tx, rx) = mpsc::channel();
+        walker.run(|| {
+            let mut scratch = self.scratch();
+            let tx = &tx;
+            Box::new(move |entry| {
+                use ignore::WalkState::{Continue, Quit};
+                let result = self.rules.regular(entry).and_then(|path| match path {
+                    None => Ok(None),
+                    Some(p) => self.filtered(p, &mut scratch),
+                });
+                match result {
+                    Ok(None) => Continue,
+                    Ok(Some(record)) => {
+                        let stop = record.hit && self.style.show == Show::Quiet;
+                        if tx.send(Ok(record)).is_err() || stop {
+                            Quit
+                        } else {
+                            Continue
+                        }
+                    }
+                    Err(e) => {
+                        let _ = tx.send(Err(e));
+                        Quit
+                    }
+                }
+            })
+        });
+        drop(tx);
+        let mut rows = rx.into_iter().collect::<io::Result<Vec<ResultFile>>>()?;
+        rows.sort_unstable_by(|a, b| a.path.cmp(&b.path));
+        Ok(rows)
+    }
+
     fn queue(&self, root: &Path) -> io::Result<Vec<ResultFile>> {
         let (tx, rx) = mpsc::channel::<PathBuf>();
         let queue = Mutex::new(rx);
@@ -184,10 +248,40 @@ impl Job<'_> {
             for _ in 1..self.workers {
                 workers.push(thread::Builder::new().spawn_scoped(scope, consume)?);
             }
-            self.rules.walk(root, |path| {
-                tx.send(path)
-                    .map_err(|_| io::Error::other("worker queue closed"))
-            })?;
+            if self.schedule == Schedule::Feed {
+                let errors = Mutex::new(None);
+                self.rules
+                    .builder(root)?
+                    .threads(1)
+                    .build_parallel()
+                    .run(|| {
+                        Box::new(|entry| {
+                            use ignore::WalkState::{Continue, Quit};
+                            match self.rules.regular(entry) {
+                                Ok(Some(path)) => {
+                                    if tx.send(path).is_ok() {
+                                        Continue
+                                    } else {
+                                        Quit
+                                    }
+                                }
+                                Ok(None) => Continue,
+                                Err(e) => {
+                                    *errors.lock().unwrap() = Some(e);
+                                    Quit
+                                }
+                            }
+                        })
+                    });
+                if let Some(e) = errors.into_inner().unwrap() {
+                    return Err(e);
+                }
+            } else {
+                self.rules.walk(root, |path| {
+                    tx.send(path)
+                        .map_err(|_| io::Error::other("worker queue closed"))
+                })?;
+            }
             drop(tx);
             let mut results = consume()?;
             for worker in workers {
@@ -216,7 +310,16 @@ impl Job<'_> {
             }
             Ok(())
         };
-        if self.dynamic && self.workers > 1 && !matches!(self.search, Search::Files) {
+        if self.schedule == Schedule::Walk || self.schedule == Schedule::Feed && self.workers == 1 {
+            for result in self.walk(root)? {
+                deliver(result)?;
+            }
+            return Ok(hit);
+        }
+        if self.schedule != Schedule::Static
+            && self.workers > 1
+            && !matches!(self.search, Search::Files)
+        {
             for result in self.queue(root)? {
                 deliver(result)?;
             }

@@ -57,3 +57,7 @@ The eager service passes all five cloned notification events to [the listener](.
 ## B20 · Interruptible preparation
 
 The filesystem listener passes a pending-request check to the session on idle callbacks. The editor ignores it. Request timing still starts at handler entry and ends on return. Any directory work between file close and handler entry remains in the client's measured interval. There is no new scheduling option.
+
+## B24
+
+For directory searches `--schedule=walk|feed|queue|static` overrides the [automatic selector](../../../decisions/0024-walk.md). This choice is separate from session scheduling and has no effect on single-file partitioning.

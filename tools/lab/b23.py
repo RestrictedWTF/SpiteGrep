@@ -89,11 +89,11 @@ def reference(names):
     return answers
 
 
-def launch(exe, name, expected):
+def launch(exe, name, expected, extra=()):
     cwd, args = CASES[name]
     start = time.perf_counter_ns()
     p = subprocess.run(
-        [exe, *args],
+        [exe, *extra, *args],
         cwd=cwd,
         stdin=subprocess.DEVNULL,
         capture_output=True,

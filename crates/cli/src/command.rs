@@ -37,7 +37,7 @@ pub fn run() -> Result<bool, Box<dyn std::error::Error>> {
     let mut mapping = false;
     let mut workers = 1;
     let mut auto = true;
-    let mut dynamic = true;
+    let mut walk = None;
     let mut size = 256 * 1024;
     let mut backend = Backend::default();
     let mut strategy = Strategy::Auto;
@@ -48,8 +48,10 @@ pub fn run() -> Result<bool, Box<dyn std::error::Error>> {
         if flags && text.starts_with('-') && text != "-" {
             match text {
                 "--" => flags = false,
-                "--schedule=static" => dynamic = false,
-                "--schedule=queue" => dynamic = true,
+                "--schedule=static" => walk = Some(input::Schedule::Static),
+                "--schedule=queue" => walk = Some(input::Schedule::Queue),
+                "--schedule=walk" => walk = Some(input::Schedule::Walk),
+                "--schedule=feed" => walk = Some(input::Schedule::Feed),
                 "--session" => session = true,
                 "--tree" => tree = true,
                 "--editor" => editor = true,
@@ -117,7 +119,7 @@ pub fn run() -> Result<bool, Box<dyn std::error::Error>> {
                 }
                 "-h" | "--help" => {
                     println!(
-                        "spitegrep [-c] [-n] [-jN] [--schedule=queue|static] [--buffer-kib=N] [--mmap] [--backend=archmage|scalar|ispc|highway] [--strategy=auto|trigram|first|sparse|fused|filtered|regex] PATTERN [PATH|- ...]\nspitegrep --files [-g GLOB] [PATH ...]\nSearch: -e PATTERN, -f FILE, -F, -i, -s, -S, -w, -x, -v, -m NUM, -U, --crlf, --null-data\nPaths: -g GLOB, --iglob GLOB, -t TYPE, -T TYPE, --hidden, --no-ignore, --ignore-file FILE, -u, -L\nBinary: -a/--text, --binary. Output: -n, -N, -H, -I, -l, --files-without-match, -c, --count-matches, -q, -0\nFormatting: -o, --column, -b, -A NUM, -B NUM, -C NUM, -r REPLACEMENT, --heading, --json, --vimgrep, --color=WHEN\nspitegrep --session [--no-mmap] FILE\nspitegrep --session --tree [-jN] [--mmap] [--cache-counts] [--cache-lines] [--cache-mib=N] [--cache-queries=N] [--trigram-index] [--watch|--no-watch] DIR\nspitegrep --serve=NAME [--editor|--retain|--eager [--boost]] [-jN] [--cache-counts] [--cache-lines] [--cache-mib=N] [--cache-queries=N] [--trigram-index] [--watch|--no-watch] DIR\nspitegrep --connect=NAME [--shared|--mailbox|--park|--adaptive] [-c] [--changed=RELATIVE_FILE|--cached] PATTERN\nspitegrep --connect=NAME (--shared|--mailbox|--park|--adaptive) --session\nspitegrep --connect=NAME --stop\nTree snapshots accept refresh or refresh<TAB>FILE. Scheduling: --schedule=bytes (default) or --schedule=files. Services watch by default. --retain shares recent read handles. --eager also drains notifications while parked. --boost requests above-normal priority on this service thread. --editor accepts revisioned in-memory edits and disables filesystem refresh. Use --no-watch for metadata checks. Tree sessions use auto<TAB>count|lines<TAB>regex to refresh. Result caches share a 16 MiB default budget.\nTree mode snapshots regular files in memory. Use refresh to pick up edits. --mmap holds read handles on stable tree files.\nSingle-file mode maps a stable file and holds a read lock. Send count<TAB>regex, lines<TAB>regex, release, reload or quit. --no-mmap reopens the file per request.\nLF text search. Automatic workers for trees and large files. Use -j1 to force serial search. One-shot directory searches respect ignore rules and skip hidden and binary files by default. Tree snapshots retain raw semantics. Use --mmap only with stable files. Single-file mapping requires -j1. ISPC and Highway require a native build."
+                        "spitegrep [-c] [-n] [-jN] [--schedule=walk|feed|queue|static] [--buffer-kib=N] [--mmap] [--backend=archmage|scalar|ispc|highway] [--strategy=auto|trigram|first|sparse|fused|filtered|regex] PATTERN [PATH|- ...]\nspitegrep --files [-g GLOB] [PATH ...]\nSearch: -e PATTERN, -f FILE, -F, -i, -s, -S, -w, -x, -v, -m NUM, -U, --crlf, --null-data\nPaths: -g GLOB, --iglob GLOB, -t TYPE, -T TYPE, --hidden, --no-ignore, --ignore-file FILE, -u, -L\nBinary: -a/--text, --binary. Output: -n, -N, -H, -I, -l, --files-without-match, -c, --count-matches, -q, -0\nFormatting: -o, --column, -b, -A NUM, -B NUM, -C NUM, -r REPLACEMENT, --heading, --json, --vimgrep, --color=WHEN\nspitegrep --session [--no-mmap] FILE\nspitegrep --session --tree [-jN] [--mmap] [--cache-counts] [--cache-lines] [--cache-mib=N] [--cache-queries=N] [--trigram-index] [--watch|--no-watch] DIR\nspitegrep --serve=NAME [--editor|--retain|--eager [--boost]] [-jN] [--cache-counts] [--cache-lines] [--cache-mib=N] [--cache-queries=N] [--trigram-index] [--watch|--no-watch] DIR\nspitegrep --connect=NAME [--shared|--mailbox|--park|--adaptive] [-c] [--changed=RELATIVE_FILE|--cached] PATTERN\nspitegrep --connect=NAME (--shared|--mailbox|--park|--adaptive) --session\nspitegrep --connect=NAME --stop\nTree snapshots accept refresh or refresh<TAB>FILE. Scheduling: --schedule=bytes (default) or --schedule=files. Services watch by default. --retain shares recent read handles. --eager also drains notifications while parked. --boost requests above-normal priority on this service thread. --editor accepts revisioned in-memory edits and disables filesystem refresh. Use --no-watch for metadata checks. Tree sessions use auto<TAB>count|lines<TAB>regex to refresh. Result caches share a 16 MiB default budget.\nTree mode snapshots regular files in memory. Use refresh to pick up edits. --mmap holds read handles on stable tree files.\nSingle-file mode maps a stable file and holds a read lock. Send count<TAB>regex, lines<TAB>regex, release, reload or quit. --no-mmap reopens the file per request.\nLF text search. Automatic workers for trees and large files. Use -j1 to force serial search. One-shot directory searches respect ignore rules and skip hidden and binary files by default. Tree snapshots retain raw semantics. Use --mmap only with stable files. Single-file mapping requires -j1. ISPC and Highway require a native build."
                     );
                     return Ok(true);
                 }
@@ -364,6 +366,8 @@ pub fn run() -> Result<bool, Box<dyn std::error::Error>> {
     } else {
         input::Search::Rich(Box::new(output::Rich::new(&options)?))
     };
+    let walk =
+        walk.unwrap_or_else(|| input::schedule(workers, &options.filter, &search, &options.style));
     let job = input::Job {
         search,
         style: &options.style,
@@ -371,7 +375,7 @@ pub fn run() -> Result<bool, Box<dyn std::error::Error>> {
         size,
         workers,
         auto,
-        dynamic,
+        schedule: walk,
         mapping,
     };
     let mut output = BufWriter::with_capacity(128 * 1024, io::stdout().lock());

@@ -240,3 +240,36 @@ fn json_and_errors() {
     assert_eq!(no.status.code(), Some(1));
     assert_eq!(no.stdout, b"0\n");
 }
+
+#[test]
+fn scheduler_equivalence() {
+    let f = Fixture::new();
+    f.put("src/.ignore", b"*.tmp\n");
+    for path in [
+        "src/a.rs",
+        "src/a.tmp",
+        "src/b.txt",
+        "src/c/x.rs",
+        "src/c/a.tmp",
+        "src/c/y.txt",
+        "src/d.rs",
+    ] {
+        f.put(path, b"aa\nhit\nhit\n");
+    }
+    for mode in ["static", "queue", "walk", "feed"] {
+        for threads in ["-j1", "-j4"] {
+            let schedule = format!("--schedule={mode}");
+            f.check(
+                &[&schedule, threads, "-g", "*.rs", "-c", "hit", "src"],
+                b"",
+                b"src\\a.rs:2\nsrc\\c\\x.rs:2\nsrc\\d.rs:2\n",
+            );
+            f.check(
+                &[&schedule, threads, "--files", "src"],
+                b"",
+                b"src\\a.rs\nsrc\\b.txt\nsrc\\c\\x.rs\nsrc\\c\\y.txt\nsrc\\d.rs\n",
+            );
+            f.check(&[&schedule, threads, "-q", "hit", "src"], b"", b"");
+        }
+    }
+}

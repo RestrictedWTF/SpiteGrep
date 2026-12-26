@@ -164,3 +164,7 @@
 
 - [Decision](decisions/0023-selection.md), [command](crates/cli/src/command.md), [options](crates/cli/src/flags.md), [filters](crates/cli/src/paths.md), [dispatch](crates/cli/src/input.md), [native output](crates/cli/src/plain.md) and [rich output](crates/cli/src/output.md)
 - [Rust API](crates/cli/src/lib.md), [integration checks](crates/cli/tests/everyday.md), [process controls](crates/cli/tests/process.md), [differential testing](tools/lab/b23diff.md), [timing](tools/lab/b23.md), [commands](tools/lab/README.md#b23) and [report](research/b23/README.md)
+
+## B24
+
+- [Decision](decisions/0024-walk.md), [directory dispatch](crates/cli/src/input.md#b24--directory-dispatch), [selection](crates/cli/src/paths.md), [tests](crates/cli/tests/everyday.md), [runner](tools/lab/b24.md), [commands](tools/lab/README.md#b24) and [results](research/b24/README.md)

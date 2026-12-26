@@ -30,3 +30,7 @@
 | Later | Compare adaptive staging across all nine workloads and measure cache residency and placement across repeated runs. Test longer idle periods and exclusive-writer compatibility. Test dense literals on other machines and measure index break-even on interactive traces. |
 
 B2 adds scan for byte primitives and CPU selection, engine for query planning and verification, and cli for the command. Keep the measurement lab opt-in. Test changes against both B0 patterns and additional inputs with common prefixes, low and high match rates, and varying line lengths before changing the default verifier. Track file and resident results separately. Evaluate syntax and persistent indexing as separate comparisons.
+
+## B24 · Parallel rule discovery
+
+Compare serial, queued and work-stealing walks on the same executable. Keep explicit controls and choose a default from worker budget and filter settings. See the [decision](../decisions/0024-walk.md) and [measurements](../research/b24/README.md).

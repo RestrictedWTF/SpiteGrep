@@ -78,11 +78,7 @@ impl Filter {
 }
 
 impl Rules<'_> {
-    pub fn walk(
-        &self,
-        root: &Path,
-        mut visit: impl FnMut(PathBuf) -> io::Result<()>,
-    ) -> io::Result<()> {
+    pub fn builder(&self, root: &Path) -> io::Result<WalkBuilder> {
         let f = self.filter;
         let mut walker = WalkBuilder::new(root);
         let vcs = !f.no_ignore && !f.no_vcs;
@@ -110,19 +106,35 @@ impl Rules<'_> {
                 return Err(io::Error::other(e));
             }
         }
-        for item in walker.build() {
-            let entry = item.map_err(io::Error::other)?;
-            if entry.file_type().is_some_and(|t| t.is_file()) {
-                let path = entry.into_path();
-                if f.implicit_root {
-                    visit(
-                        path.strip_prefix(".")
-                            .map(Path::to_path_buf)
-                            .unwrap_or(path),
-                    )?;
-                } else {
-                    visit(path)?;
-                }
+        Ok(walker)
+    }
+
+    pub fn regular(
+        &self,
+        entry: Result<ignore::DirEntry, ignore::Error>,
+    ) -> io::Result<Option<PathBuf>> {
+        let entry = entry.map_err(io::Error::other)?;
+        if !entry.file_type().is_some_and(|t| t.is_file()) {
+            return Ok(None);
+        }
+        let path = entry.into_path();
+        Ok(Some(if self.filter.implicit_root {
+            path.strip_prefix(".")
+                .map(Path::to_path_buf)
+                .unwrap_or(path)
+        } else {
+            path
+        }))
+    }
+
+    pub fn walk(
+        &self,
+        root: &Path,
+        mut visit: impl FnMut(PathBuf) -> io::Result<()>,
+    ) -> io::Result<()> {
+        for entry in self.builder(root)?.build() {
+            if let Some(path) = self.regular(entry)? {
+                visit(path)?;
             }
         }
         Ok(())

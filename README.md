@@ -2,6 +2,8 @@
 
 An experimental Rust search library and command for LF-delimited files, source trees and stdin on Windows x64. Archmage handles SIMD filtering by default. ISPC and Google Highway are optional comparison backends.
 
+[B24](docs/research/b24/README.md) selects a directory scheduler from the worker budget and filter options. CPython full lines fell from **44.09 to 32.47 ms** with four workers in a within-build comparison. Listing the 6,228-file Blood fixture fell from **82.97 to 24.58 ms** at the default worker count.
+
 [B23](docs/research/b23/README.md) adds one-shot ignore rules, globs, binary detection, Unicode case folding and structured output. On the i7 the compatibility baseline kept the original log regex lead and lost the generated tree count lead. The [18-workload campaign](docs/research/b23/summary.csv) includes results for the previous CLI, bgrep and ripgrep 14 and 16.
 
 [B22](docs/research/b22/README.md) adds [C and C++ static and DLL linkage](crates/native/README.md) and an [in-process PowerShell module](tools/pwsh/README.md) alongside the [Rust API](crates/cli/README.md). On 3,196 CPython files the DLL returned 5,062 matching lines in **2.21 ms median** with answer caching disabled and the tree resident. For unchanged cached queries PowerShell copied all 685,482 bytes to a reusable array in **61.75 µs median**. Opening a session is a separate one-time cost.
