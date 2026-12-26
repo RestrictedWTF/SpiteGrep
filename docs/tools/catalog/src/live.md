@@ -33,3 +33,7 @@ Watched::serve consumes the session and binds the local [IPC listener](../../../
 For an event-enabled channel, collect queued names and rearm the watcher when Windows wakes the listener. Postpone reading the files until a request. If more than 4,096 paths accumulate at a drain boundary discard the pending set and force a rewalk. Merge queued changes with newly arrived notifications before the lookup. The burst client uses bounded polling around activity and waits on events at idle. The parked client uses event waits without the burst window. The overlap client adds a 600 µs adaptive wait for the next request after a reply.
 
 Send [versioned file records](tracked.md) directly through the existing sink. Interrupted publication does not acknowledge a new client base. The client materializes the [complete vector](../../../crates/ipc/src/lines.md) and may stage a prefix while it waits. A new connection, lost reply or query change cannot rely on an unrelated base.
+
+## Measuring the independent service
+
+A phases build can collect [shared clock samples](timeline.md) in the server process. Each successful reply records host entry, post-refresh, post-update and post-emission times. Notification collection is separate and can precede dispatch. No clock reads from this feature remain in a normal release.

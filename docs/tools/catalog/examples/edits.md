@@ -15,3 +15,5 @@ Shared launches a separate watched catalog server with retained handles and a bu
 Adaptive uses the existing 600 µs request wait without speculative copies. Overlap combines that request wait with burst staging. In all three shared modes log payload length including record headers, bytes staged during this request and staged bytes retained in the final answer. A reset performed after the last measurement cannot overwrite the measured reply dimensions.
 
 The strict arm uses the same independent overlap channel as overlap but omits retain when launching the server. Both modes use the same comparison, input files and client-side staging.
+
+Build both executables with phases to measure the independent host on a [shared clock](../src/timeline.md). The client increments its sequence on successful searches, including initial lookups and reset checks. Record the sequence and timing before running the final reset in a block. The joint analysis associates each timed lookup with the corresponding server version.

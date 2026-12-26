@@ -206,3 +206,7 @@
 
 - [Decision](decisions/0032-postings.md), [commands](../tools/catalog/README.md#save-the-occurrence-index), [shared watcher](crates/watch/src/lib.md), [mailbox](crates/ipc/src/mailbox.md#b32), [format](tools/catalog/src/postings.md), [lookup](tools/catalog/src/words.md#b32), [live view](tools/catalog/src/live.md), [changed lines](tools/catalog/src/patch.md), [tracked results](tools/catalog/src/tracked.md) and [tests](tools/catalog/tests/answers.md#b32)
 - [Reopen comparison](tools/catalog/examples/reopen.md), [edit replay](tools/catalog/examples/edits.md), [analysis](tools/lab/b32.md), [interactive results](tools/lab/b32view.md), [commands to reproduce](tools/lab/README.md#b32) and [results](research/b32/README.md)
+
+### B32 independent service timing
+
+- [Shared clock](tools/catalog/src/timeline.md), [host](tools/catalog/src/live.md), [caller](tools/catalog/examples/edits.md) and [trace analysis](tools/lab/b32trace.md)

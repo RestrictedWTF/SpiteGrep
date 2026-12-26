@@ -2,6 +2,8 @@ mod live;
 pub use live::{Batch, Refresh, Watched};
 mod patch;
 mod postings;
+#[cfg(feature = "phases")]
+pub mod timeline;
 mod tracked;
 mod words;
 use engine::{Query, Requirement};

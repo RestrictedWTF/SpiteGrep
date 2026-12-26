@@ -17,3 +17,5 @@ Use [Catalog::words](words.md) on a validated mapping to build a reusable in-mem
 ## B32
 
 Retain the source generation digest after validating the archive. Items may own live replacement data or borrow saved bytes. Reconciled views record whole-file ranges for nonindexed documents. The [watcher](live.md) narrows those ranges on incremental refresh. A candidate already admitted by the saved trigram filter appears only once after adding live files.
+
+The phases feature exposes [timeline](timeline.md) so the independent caller and server use the same counter conversion.

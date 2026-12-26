@@ -362,9 +362,22 @@ impl<'a> Watched<'a> {
         let mut serial = 0u64;
         let mut pending = Changes::default();
         let mut changes = vec![];
+        #[cfg(feature = "phases")]
+        use super::timeline::{self, Sample, Trace};
+        #[cfg(feature = "phases")]
+        let mut trace = Trace::open()?;
+        #[cfg(feature = "phases")]
+        let mut sample = Sample::default();
         ready()?;
         listener.run_events(events, |request, out| {
             let Some(request) = request else {
+                #[cfg(feature = "phases")]
+                {
+                    if sample.callbacks == 0 {
+                        sample.wake = timeline::now();
+                    }
+                    sample.callbacks = sample.callbacks.saturating_add(1);
+                }
                 let count = pending.paths.len();
                 if let Err(e) = self
                     .watch
@@ -380,8 +393,17 @@ impl<'a> Watched<'a> {
                         ..Default::default()
                     };
                 }
+                #[cfg(feature = "phases")]
+                {
+                    sample.collected = timeline::now();
+                }
                 return Ok(u64::from(pending.paths.len() != count || pending.lost));
             };
+            #[cfg(feature = "phases")]
+            {
+                sample.enter = timeline::now();
+                sample.first_cpu = timeline::cpu();
+            }
             if request == "resync" {
                 self.resync()?;
                 return Ok(0);
@@ -393,7 +415,12 @@ impl<'a> Watched<'a> {
             let base = version
                 .parse::<u64>()
                 .map_err(|_| io::ErrorKind::InvalidInput)?;
-            self.refresh_from(std::mem::take(&mut pending))?;
+            let _report = self.refresh_from(std::mem::take(&mut pending))?;
+            #[cfg(feature = "phases")]
+            {
+                sample.refresh = _report;
+                sample.refreshed = timeline::now();
+            }
             let id = if let Some(&id) = ids.get(pattern) {
                 id
             } else {
@@ -411,10 +438,26 @@ impl<'a> Watched<'a> {
             let reset = base == 0 || versions[id] != base || !tracked.pending(&mut changes);
             versions[id] = 0;
             tracked.update(&mut self.index, &self.view)?;
+            #[cfg(feature = "phases")]
+            {
+                sample.updated = timeline::now();
+            }
             let hits = tracked.publish(serial, (!reset).then_some(&changes), out)?;
             versions[id] = serial;
+            #[cfg(feature = "phases")]
+            if let Some(trace) = &mut trace {
+                sample.published = timeline::now();
+                sample.last_cpu = timeline::cpu();
+                sample.serial = serial;
+                trace.push(std::mem::take(&mut sample));
+            }
             Ok(hits)
-        })
+        })?;
+        #[cfg(feature = "phases")]
+        if let Some(trace) = trace {
+            trace.finish()?;
+        }
+        Ok(())
     }
     pub fn clear_tracked(&mut self) {
         self.tracked.clear();

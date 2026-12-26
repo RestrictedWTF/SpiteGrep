@@ -50,6 +50,8 @@ struct Remote {
     channel: Option<ipc::Channel>,
     lines: [ipc::Lines; 3],
     traffic: [usize; 3],
+    #[cfg(feature = "phases")]
+    timing: [u64; 2],
 }
 
 impl Remote {
@@ -76,6 +78,8 @@ impl Remote {
             channel: None,
             lines: Default::default(),
             traffic: [0; 3],
+            #[cfg(feature = "phases")]
+            timing: [0; 2],
         };
         let mut buf = String::new();
         BufReader::new(remote.child.stdout.take().unwrap()).read_line(&mut buf)?;
@@ -100,6 +104,11 @@ impl Remote {
             &mut self.lines[q],
             std::mem::take(out),
         )?;
+        #[cfg(feature = "phases")]
+        {
+            self.timing[0] += 1;
+            self.timing[1] = catalog::timeline::now();
+        }
         let n = stage.matches();
         let done = stage.finish();
         self.traffic = [self.lines[q].transferred(), done.staged, done.retained];
@@ -290,7 +299,7 @@ fn main() -> io::Result<()> {
         assert!(out == answers[i][0].1, "initial {tree} {i}");
     }
     #[cfg(feature = "phases")]
-    assert!(engine.is_some());
+    assert!(pipe.is_none());
     let mut state = 0;
     let mut bytes = Vec::new();
     write!(
@@ -298,10 +307,17 @@ fn main() -> io::Result<()> {
         "tree,arm,case,seed,round,query,edit,mask,input,hits,bytes,idle_ns,watch_ns,full_ns"
     )?;
     #[cfg(feature = "phases")]
-    write!(
-        bytes,
-        ",save_ns,drain_ns,read_ns,transfer_ns,copy_ns,cpu_before,cpu_after"
-    )?;
+    if remote.is_some() {
+        write!(
+            bytes,
+            ",serial,saving,closed,applied,finished,client_start,client_end"
+        )?;
+    } else {
+        write!(
+            bytes,
+            ",save_ns,drain_ns,read_ns,transfer_ns,copy_ns,cpu_before,cpu_after"
+        )?;
+    }
     if remote.is_some() {
         write!(bytes, ",payload,staged,kept")?;
     }
@@ -352,8 +368,12 @@ fn main() -> io::Result<()> {
         let cpu = unsafe { GetCurrentProcessorNumber() };
         #[cfg(feature = "phases")]
         let saving = Instant::now();
+        #[cfg(feature = "phases")]
+        let began = catalog::timeline::now();
         fs::write(&src.path, data)?;
         let start = Instant::now();
+        #[cfg(feature = "phases")]
+        let closed = catalog::timeline::now();
         let (count, watch, refresh) = if let Some(live) = &mut engine {
             let mut batch = live.batch()?;
             let watch = start.elapsed().as_nanos();
@@ -379,6 +399,10 @@ fn main() -> io::Result<()> {
         let full = start.elapsed().as_nanos();
         #[cfg(feature = "phases")]
         let after = unsafe { GetCurrentProcessorNumber() };
+        #[cfg(feature = "phases")]
+        let endpoint = remote
+            .as_ref()
+            .map(|r| (r.timing, catalog::timeline::now()));
         if let Some(live) = &engine {
             assert!(
                 live.revision() > before && !refresh.rescanned,
@@ -416,15 +440,22 @@ fn main() -> io::Result<()> {
             reply_bytes
         )?;
         #[cfg(feature = "phases")]
-        write!(
-            bytes,
-            ",{},{},{},{},{},{cpu},{after}",
-            start.duration_since(saving).as_nanos(),
-            refresh.drain_ns,
-            refresh.read_ns,
-            refresh.transfer_ns,
-            refresh.copy_ns
-        )?;
+        if let Some(([serial, applied], finished)) = endpoint {
+            write!(
+                bytes,
+                ",{serial},{began},{closed},{applied},{finished},{cpu},{after}"
+            )?;
+        } else {
+            write!(
+                bytes,
+                ",{},{},{},{},{},{cpu},{after}",
+                start.duration_since(saving).as_nanos(),
+                refresh.drain_ns,
+                refresh.read_ns,
+                refresh.transfer_ns,
+                refresh.copy_ns
+            )?;
+        }
         if let Some([payload, staged, kept]) = traffic {
             writeln!(bytes, ",{payload},{staged},{kept}")?;
         } else {
