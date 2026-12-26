@@ -129,6 +129,13 @@ pub fn slices<'a>(bytes: &'a [u8], patch: Option<&Patch>) -> [&'a [u8]; 2] {
 pub type Sink<'a> = dyn FnMut(&[u8], Option<Patch>) -> io::Result<()> + 'a;
 pub struct Listener(File, bool);
 
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Dispatch<'a> {
+    Poll,
+    Wake,
+    Request(&'a str),
+}
+
 impl Listener {
     pub fn bind(name: &str) -> io::Result<Self> {
         let name = wide(&path(name)?);
@@ -183,8 +190,22 @@ impl Listener {
 
     pub fn run_interruptible(
         &self,
-        mut event: Vec<OwnedHandle>,
+        event: Vec<OwnedHandle>,
         mut handle: impl FnMut(Option<&str>, &dyn Fn() -> bool, &mut Sink<'_>) -> io::Result<u64>,
+    ) -> io::Result<()> {
+        self.run_dispatch(event, |dispatch, interrupted, out| {
+            let query = match dispatch {
+                Dispatch::Request(query) => Some(query),
+                Dispatch::Poll | Dispatch::Wake => None,
+            };
+            handle(query, interrupted, out)
+        })
+    }
+
+    pub fn run_dispatch(
+        &self,
+        mut event: Vec<OwnedHandle>,
+        mut handle: impl FnMut(Dispatch<'_>, &dyn Fn() -> bool, &mut Sink<'_>) -> io::Result<u64>,
     ) -> io::Result<()> {
         let raw = self.0.as_raw_handle();
         loop {
@@ -209,8 +230,9 @@ impl Listener {
             let mut split = false;
             let mut mailbox: Option<Mailbox> = None;
             while let Ok(true) = match &mailbox {
-                Some(ctrl) => ctrl.next(&mut reader, &mut line, &mut event, self.1, || {
-                    let activity = handle(None, &|| ctrl.interrupted(), &mut |_, _| Ok(())).ok()?;
+                Some(ctrl) => ctrl.next(&mut reader, &mut line, &mut event, self.1, |dispatch| {
+                    let activity =
+                        handle(dispatch, &|| ctrl.interrupted(), &mut |_, _| Ok(())).ok()?;
                     if activity != 0
                         && split
                         && let Some(view) = &region
@@ -279,7 +301,7 @@ impl Listener {
                 let mut offset = 0;
                 let mut patched = false;
                 let mut gap = 0..0;
-                let result = handle(Some(&line), &|| false, &mut |bytes, patch| {
+                let result = handle(Dispatch::Request(&line), &|| false, &mut |bytes, patch| {
                     if let Some(view) = mapped.as_mut() {
                         if patched {
                             return Err(io::Error::other("unexpected data after cached answer"));

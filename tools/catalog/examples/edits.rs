@@ -71,7 +71,13 @@ impl Remote {
             .arg(dir.join("index.sgp"))
             .arg(dir.join("src"))
             .arg(&name)
-            .args((mode != "strict").then_some(if mode == "signal" { "signal" } else { "retain" }))
+            .args(
+                (mode != "strict").then_some(if matches!(mode, "signal" | "prime") {
+                    mode
+                } else {
+                    "retain"
+                }),
+            )
             .stdout(Stdio::piped())
             .spawn()?;
         let mut remote = Self {
@@ -80,7 +86,7 @@ impl Remote {
             channel: None,
             lines: Default::default(),
             traffic: [0; 3],
-            window: matches!(mode, "window" | "signal"),
+            window: matches!(mode, "window" | "signal" | "prime"),
             owned: None,
             #[cfg(feature = "phases")]
             timing: [0; 2],
@@ -89,7 +95,7 @@ impl Remote {
         BufReader::new(remote.child.stdout.take().unwrap()).read_line(&mut buf)?;
         assert_eq!(buf, "ready\n");
         remote.channel = Some(
-            if matches!(mode, "overlap" | "window" | "signal" | "strict") {
+            if matches!(mode, "overlap" | "window" | "signal" | "prime" | "strict") {
                 ipc::Channel::overlap(&remote.name)?
             } else if mode == "adaptive" {
                 ipc::Channel::adaptive(&remote.name)?
@@ -246,6 +252,7 @@ fn main() -> io::Result<()> {
             | "overlap"
             | "window"
             | "signal"
+            | "prime"
             | "strict"
     ));
     let pause = args[3].parse::<u64>().unwrap();
@@ -306,7 +313,7 @@ fn main() -> io::Result<()> {
     let mut remote = None;
     if matches!(
         arm,
-        "shared" | "adaptive" | "overlap" | "window" | "signal" | "strict"
+        "shared" | "adaptive" | "overlap" | "window" | "signal" | "prime" | "strict"
     ) {
         remote = Some(Remote::start(&dir, arm)?);
     } else if arm == "pipe" {

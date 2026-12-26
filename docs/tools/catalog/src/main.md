@@ -17,3 +17,5 @@ Use index to create an occurrence sidecar, mapped-session to open it with a sour
 The serve command waits for a source archive, posting table, root and local endpoint name, then starts the [shared memory host](live.md#shared-memory-host). It accepts the same optional retain flag as watch-session.
 
 The final serve argument accepts retain or signal. Omitting it reopens changed files. Signal selects [serve_signaled](live.md#optional-read-signals) and implies retained readers. Unsupported roots fail before ready. This setting applies only to the independent service.
+
+The optional prime argument of serve passes the already validated source mapping to Watched::serve_primed. It has the same NTFS and writer restrictions as signal. Reopening remains the default. The prime option adds no wire protocol, service process or installation.

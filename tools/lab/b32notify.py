@@ -15,12 +15,12 @@ from b32window import run
 ARMS = ("window", "signal")
 
 
-def traces(root, release):
+def traces(root, release, arms=ARMS):
     root.mkdir(parents=True)
     programs(root, release)
     capture(root / "cpus.csv")
     for i, tree in enumerate(("blood", "python", "cpython")):
-        for arm in ARMS[:: 2 * (i % 2) - 1]:
+        for arm in arms[:: 2 * (i % 2) - 1]:
             trial = root / f"idle{arm}trace"
             trial.mkdir(exist_ok=True)
             env = dict(
@@ -37,9 +37,9 @@ def traces(root, release):
             assert len(list(join(trial, tree))) == 216
 
 
-def phases(root):
+def phases(root, arms=ARMS):
     coverage = []
-    for arm in ARMS:
+    for arm in arms:
         trial = root / f"idle{arm}trace"
         by_tree = {t: [r for _, r in join(trial, t)] for t in TREES}
         by_tree["all"] = [r for batch in by_tree.values() for r in batch]
@@ -74,7 +74,7 @@ def phases(root):
     )
 
 
-def report(root):
+def report(root, arms=ARMS):
     edits(root)
     groups = defaultdict(list)
     extra = defaultdict(list)
@@ -95,7 +95,7 @@ def report(root):
     assert len(runs) in (1, 6)
     for folder in runs:
         for tree in TREES:
-            old, new = [read(folder / f"{tree}-{arm}.csv") for arm in ARMS]
+            old, new = [read(folder / f"{tree}-{arm}.csv") for arm in arms]
             assert len(old) == len(new) == 792
             for a, b in zip(old, new, strict=True):
                 assert all(a[k] == b[k] for k in key)

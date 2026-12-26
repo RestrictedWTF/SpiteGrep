@@ -146,7 +146,7 @@ impl Mailbox {
         line: &mut String,
         event: &mut Vec<std::os::windows::io::OwnedHandle>,
         poll: bool,
-        mut idle: impl FnMut() -> Option<bool>,
+        mut idle: impl FnMut(super::Dispatch<'_>) -> Option<bool>,
     ) -> io::Result<bool> {
         let request = &self.control().request;
         let asleep = if let Some(pair) = &self.events {
@@ -161,7 +161,7 @@ impl Mailbox {
                     }
                     if elapsed >= check {
                         check = elapsed + Duration::from_micros(8);
-                        match idle() {
+                        match idle(super::Dispatch::Poll) {
                             Some(true) => check = limit,
                             Some(false) => (),
                             None => {
@@ -187,7 +187,7 @@ impl Mailbox {
                         pair.wait(pipe.get_ref())?;
                         break;
                     }
-                    let active = idle().unwrap_or_else(|| {
+                    let active = idle(super::Dispatch::Wake).unwrap_or_else(|| {
                         event.clear();
                         false
                     });

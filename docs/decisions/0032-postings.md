@@ -53,3 +53,9 @@ Keep the separate reader and the alternative archive preparations in [reproducib
 ## Document positions in recent readers
 
 Keep an exact name, live rank and optional original rank with each of the eight reader slots. Invalidate the slots on structural changes and reconciliation. This eliminates searches over sorted names for common paths. It adds storage for up to eight names. The [paired release trials](../research/b32/rank/README.md) do not establish a general speedup. The cached positions confer no authority to skip a live read.
+
+## Archive metadata on wake
+
+Expose `prime` as an explicit experiment for compatible in-place writers. Keep ordinary reopen as the default. Distinguish an actual event wake from an active poll in the mailbox and distinguish a successful read break from a failed completion. Only allow an archive metadata query when a wake supplies one clean break, the pending batch gains a single eligible path, both buffers exist and no request is already waiting. Failures of the optional probe have no bearing on source validity. This deliberately avoids scheduling an archive query on every edit during active polling.
+
+The cost can overlap the write or extend beyond it. Report both client clocks and a separate instrumented coverage check in the [parked comparison](../research/b32/gate/README.md). No extension to the spin budget or scheduler controls is required.

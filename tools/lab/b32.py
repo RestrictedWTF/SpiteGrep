@@ -97,6 +97,7 @@ def edits(root):
             "overlap",
             "window",
             "signal",
+            "prime",
             "strict",
             "stream",
         )
@@ -123,12 +124,21 @@ def edits(root):
                 "overlap",
                 "window",
                 "signal",
+                "prime",
                 "strict",
             ):
                 assert not row["watch_ns"] and int(row["full_ns"]) > 0
             else:
                 assert 0 < int(row["watch_ns"]) <= int(row["full_ns"])
-            if arm in ("shared", "adaptive", "overlap", "window", "signal", "strict"):
+            if arm in (
+                "shared",
+                "adaptive",
+                "overlap",
+                "window",
+                "signal",
+                "prime",
+                "strict",
+            ):
                 assert int(row["payload"]) >= 16
                 assert (
                     0 <= int(row["kept"]) <= min(int(row["bytes"]), int(row["staged"]))
@@ -165,6 +175,7 @@ def edits(root):
                     "overlap",
                     "window",
                     "signal",
+                    "prime",
                     "strict",
                 ):
                     watch = timing(r["watch_ns"] for r in data)
@@ -175,6 +186,7 @@ def edits(root):
                     "overlap",
                     "window",
                     "signal",
+                    "prime",
                     "strict",
                 ):
                     traffic.append(

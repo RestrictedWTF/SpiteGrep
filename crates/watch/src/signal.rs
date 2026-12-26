@@ -107,9 +107,9 @@ impl Signal {
             })
         }
     }
-    fn collect(&mut self, changes: &mut Changes) -> bool {
+    fn collect(&mut self, changes: &mut Changes) -> Option<bool> {
         if !self.pending {
-            return false;
+            return None;
         }
         let (name, file) = self.target.as_ref().unwrap();
         let ok = unsafe {
@@ -122,7 +122,7 @@ impl Signal {
         };
         if ok == 0 && io::Error::last_os_error().raw_os_error() == Some(ERROR_IO_INCOMPLETE as i32)
         {
-            return false;
+            return None;
         }
         self.pending = false;
         changes.paths.insert(name.clone());
@@ -132,12 +132,13 @@ impl Signal {
                 != 0
         {
             self.close();
+            Some(false)
         } else {
             unsafe {
                 ResetEvent(self.event.as_raw_handle());
             }
+            Some(true)
         }
-        true
     }
 }
 impl Drop for Signal {
@@ -229,11 +230,18 @@ impl ReadSignals {
         armed
     }
     pub fn collect(&mut self, changes: &mut Changes) -> usize {
-        let mut n = 0;
+        self.collect_breaks(changes).0
+    }
+    pub fn collect_breaks(&mut self, changes: &mut Changes) -> (usize, usize) {
+        let mut completed = 0;
+        let mut breaks = 0;
         for s in &mut self.slots {
-            n += usize::from(s.collect(changes));
+            if let Some(clean) = s.collect(changes) {
+                completed += 1;
+                breaks += usize::from(clean);
+            }
         }
-        n
+        (completed, breaks)
     }
 }
 
@@ -270,7 +278,13 @@ mod tests {
             assert_eq!(signals.collect(&mut changes), 0);
             fs::write(&file, [i; 6]).unwrap();
             let limit = Instant::now() + Duration::from_secs(3);
-            while signals.collect(&mut changes) == 0 {
+            loop {
+                let counts = signals.collect_breaks(&mut changes);
+                if counts.0 != 0 {
+                    assert_eq!(counts, (1, 1));
+                    break;
+                }
+                assert_eq!(counts, (0, 0));
                 assert!(Instant::now() < limit);
                 std::thread::yield_now();
             }

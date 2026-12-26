@@ -76,3 +76,7 @@ The opt-in Channel::overlap constructor requests overlap-v1. Both sides must sup
 [Listener::poll_during_overlap](mailbox.md#polling-the-watcher) opts the server into extra idle callbacks while an overlap client is active. The callback must handle a poll with no new events and must return promptly. It may run before an event is signaled. The catalog opts in during serve. Existing listeners keep their prior behavior by default.
 
 B32 also exports [PendingWindow and CompletedWindow](lines.md#owned-replies-with-a-movable-start). The client can pick the start of a complete private copy independently of the shared transport. The server uses the same block protocol for both choices.
+
+## Dispatch source
+
+Listener::run_dispatch distinguishes Dispatch::Poll for an active wait, Dispatch::Wake for a watched event returned by the OS wait and Dispatch::Request for a submitted query. The existing run_interruptible adapter maps Poll and Wake to None. The interruption callback and reply sink keep their previous contract. A wake indicates how the callback was entered. More than one event may have completed by the time the callback drains the watcher.

@@ -599,6 +599,11 @@ fn signaled_shared_tracks_versions_and_resets() {
     shared_protocol("signal");
 }
 
+#[test]
+fn primed_shared_tracks_versions_and_resets() {
+    shared_protocol("prime");
+}
+
 fn shared_protocol(policy: &str) {
     use std::io::{BufRead, BufReader};
     use std::process::{Command, Stdio};
@@ -774,19 +779,30 @@ fn shared_protocol(policy: &str) {
         assert!(csv.lines().count() > 65);
         let mut arms = 0;
         let mut arrivals = 0;
+        let mut probes = 0;
         for (i, row) in csv.lines().skip(1).enumerate() {
             let nums = row
                 .split(',')
                 .map(|v| v.parse::<u64>().unwrap())
                 .collect::<Vec<_>>();
-            assert_eq!(nums.len(), 18);
+            assert_eq!(nums.len(), 24);
             assert_eq!(nums[0], i as u64 + 1);
             assert!(nums[4] > 0 && nums[4..8].is_sorted());
             arms += nums[16];
             arrivals += nums[17];
+            assert!(nums[19] <= nums[18] && nums[19] <= nums[17]);
+            if nums[20] != 0 {
+                probes += 1;
+                assert!(nums[19] > 0);
+                assert!(nums[20] <= nums[21] && nums[21] <= nums[23] && nums[23] <= nums[4]);
+                assert_eq!(nums[22], 1);
+            } else {
+                assert_eq!(nums[21..23], [0, 0]);
+            }
         }
-        assert_eq!(arms > 0, policy == "signal");
-        assert_eq!(arrivals > 0, policy == "signal");
+        assert_eq!(arms > 0, policy != "retain");
+        assert_eq!(arrivals > 0, policy != "retain");
+        assert_eq!(probes > 0, policy == "prime");
     }
 }
 

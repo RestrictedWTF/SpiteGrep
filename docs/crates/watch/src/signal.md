@@ -11,3 +11,5 @@ The service owns all requests on its listener thread. Treat the boxed kernel buf
 A pending slot can be reused unchanged for the same path. A different target, explicit clear or shutdown first cancels and waits for the original operation before dropping its handle or freeing the slot. An interrupted arm pass can leave some existing slots untouched. Users of the low-level API must clear them on structural changes. The catalog also clears them on full reconciliation and reader eviction.
 
 The local NTFS test exercises a denied open, missing paths, invalid paths, interrupted setup, repeated grants and breaks, cancellation, clear and drop. Exclusive opens after clear and drop check that no retained signal handle survives.
+
+ReadSignals::collect_breaks returns a pair of counts for completed requests and ordinary successful breaks. Errors and completions requiring an acknowledgment add the path for a normal refresh and close the slot. They contribute only to the first count. Incomplete operations contribute to neither. The existing collect method returns the first count. A test checks both counts for repeated write notifications and empty polls.

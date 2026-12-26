@@ -384,7 +384,13 @@ impl<'a> Watched<'a> {
         self.retry = false;
         Ok(refresh)
     }
-    fn prepare_read(&self, changes: &Changes, interrupted: &dyn Fn() -> bool) {
+    fn prepare_read(
+        &self,
+        changes: &Changes,
+        interrupted: &dyn Fn() -> bool,
+        archive: Option<&File>,
+        #[cfg(feature = "phases")] sample: &mut super::timeline::Sample,
+    ) {
         use std::arch::x86_64::{_MM_HINT_T0, _mm_prefetch};
         if changes.lost
             || !changes.structural.is_empty()
@@ -402,6 +408,21 @@ impl<'a> Watched<'a> {
         };
         let Some(index) = index else { return };
         let source = self.index.store.docs[index].data.as_slice();
+        if let Some(file) = archive
+            && !buffer.is_empty()
+            && !source.is_empty()
+            && !interrupted()
+        {
+            #[cfg(feature = "phases")]
+            let start = super::timeline::now();
+            let _ok = Stamp::query(file, true).is_ok();
+            #[cfg(feature = "phases")]
+            {
+                sample.probe = start;
+                sample.probed = super::timeline::now();
+                sample.success = u64::from(_ok);
+            }
+        }
         for page in 0..source
             .len()
             .max(buffer.len())
@@ -432,7 +453,25 @@ impl<'a> Watched<'a> {
         self.signals = Some(ReadSignals::new(&self.watch)?);
         self.serve(name, ready)
     }
-    pub fn serve(mut self, name: &str, ready: impl FnOnce() -> io::Result<()>) -> io::Result<()> {
+    pub fn serve_primed(
+        mut self,
+        source: &crate::Mapping,
+        name: &str,
+        ready: impl FnOnce() -> io::Result<()>,
+    ) -> io::Result<()> {
+        self.retain_handles(true);
+        self.signals = Some(ReadSignals::new(&self.watch)?);
+        self.run_service(name, ready, Some(&source._file))
+    }
+    pub fn serve(self, name: &str, ready: impl FnOnce() -> io::Result<()>) -> io::Result<()> {
+        self.run_service(name, ready, None)
+    }
+    fn run_service(
+        mut self,
+        name: &str,
+        ready: impl FnOnce() -> io::Result<()>,
+        archive: Option<&File>,
+    ) -> io::Result<()> {
         let listener = ipc::Listener::bind(name)?.poll_during_overlap();
         let mut events = self.watch.events()?;
         if let Some(s) = &self.signals {
@@ -452,17 +491,21 @@ impl<'a> Watched<'a> {
         #[cfg(feature = "phases")]
         let mut sample = Sample::default();
         ready()?;
-        listener.run_interruptible(events, |request, interrupted, out| {
-            let Some(request) = request else {
+        listener.run_dispatch(events, |dispatch, interrupted, out| {
+            let ipc::Dispatch::Request(request) = dispatch else {
                 #[cfg(feature = "phases")]
                 let wake = timeline::now();
                 let count = pending.paths.len();
-                if let Some(s) = &mut self.signals {
-                    let _arrivals = s.collect(&mut pending);
-                    #[cfg(feature = "phases")]
-                    {
-                        sample.signals += _arrivals as u64;
-                    }
+                let (_arrivals, breaks) = self
+                    .signals
+                    .as_mut()
+                    .map_or((0, 0), |s| s.collect_breaks(&mut pending));
+                let parked_break = dispatch == ipc::Dispatch::Wake && breaks == 1 && _arrivals == 1;
+                #[cfg(feature = "phases")]
+                {
+                    sample.signals += _arrivals as u64;
+                    sample.wakes += u64::from(dispatch == ipc::Dispatch::Wake);
+                    sample.parked_breaks += u64::from(parked_break);
                 }
                 if let Err(e) = self
                     .watch
@@ -502,7 +545,17 @@ impl<'a> Watched<'a> {
                         sample.callbacks = sample.callbacks.saturating_add(1);
                         sample.collected = timeline::now();
                     }
-                    self.prepare_read(&pending, interrupted);
+                    self.prepare_read(
+                        &pending,
+                        interrupted,
+                        archive.filter(|_| parked_break && count == 0),
+                        #[cfg(feature = "phases")]
+                        &mut sample,
+                    );
+                    #[cfg(feature = "phases")]
+                    {
+                        sample.prepared = timeline::now();
+                    }
                 }
                 return Ok(u64::from(pending.paths.len() != count || pending.lost));
             };

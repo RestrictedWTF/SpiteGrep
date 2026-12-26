@@ -1,0 +1,9 @@
+arm,tree,n,armed,signals,wakes,parked_breaks,probes,success,overlap,early,misses,median_us,p95_us,p99_us
+signal,python,720,0,0,0,0,0,0,0,714,2,20.1,32.0,64.5
+signal,cpython,720,0,0,0,0,0,0,0,719,5,20.6,32.0,48.0
+signal,blood,720,0,0,0,0,0,0,0,698,13,16.35,47.8,130.1
+signal,all,2160,0,0,0,0,0,0,0,2131,20,19.3,32.8,97.2
+prime,python,720,0,0,0,0,0,0,0,720,0,19.9,31.5,38.3
+prime,cpython,720,0,0,0,0,0,0,0,719,0,19.7,30.9,37.6
+prime,blood,720,0,0,0,0,0,0,0,696,14,16.6,44.6,122.8
+prime,all,2160,0,0,0,0,0,0,0,2135,14,19.0,31.9,68.7

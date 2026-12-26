@@ -125,13 +125,13 @@ fn main() -> io::Result<()> {
     let bad = || {
         io::Error::new(
             io::ErrorKind::InvalidInput,
-            "usage: catalog build ROOT ARCHIVE [BITS] | catalog snapshot-count|snapshot-lines ARCHIVE PATTERN | catalog live-count|live-lines ARCHIVE PATTERN ROOT | catalog snapshot-session ARCHIVE [rows|words] | catalog index ARCHIVE POSTINGS | catalog mapped-session ARCHIVE POSTINGS | catalog watch-session ARCHIVE POSTINGS ROOT [retain] | catalog serve ARCHIVE POSTINGS ROOT NAME [retain|signal]",
+            "usage: catalog build ROOT ARCHIVE [BITS] | catalog snapshot-count|snapshot-lines ARCHIVE PATTERN | catalog live-count|live-lines ARCHIVE PATTERN ROOT | catalog snapshot-session ARCHIVE [rows|words] | catalog index ARCHIVE POSTINGS | catalog mapped-session ARCHIVE POSTINGS | catalog watch-session ARCHIVE POSTINGS ROOT [retain] | catalog serve ARCHIVE POSTINGS ROOT NAME [retain|signal|prime]",
         )
     };
     let mode = args.first().and_then(|s| s.to_str()).ok_or_else(bad)?;
     match (mode, args.len()) {
         ("serve", 5 | 6) => {
-            if args.len() == 6 && args[5] != "retain" && args[5] != "signal" {
+            if args.len() == 6 && args[5] != "retain" && args[5] != "signal" && args[5] != "prime" {
                 return Err(bad());
             }
             let source = Mapping::open(Path::new(&args[1]))?;
@@ -143,6 +143,9 @@ fn main() -> io::Result<()> {
                 println!("ready");
                 io::stdout().flush()
             };
+            if args.len() == 6 && args[5] == "prime" {
+                return live.serve_primed(&source, name, ready);
+            }
             if args.len() == 6 && args[5] == "signal" {
                 return live.serve_signaled(name, ready);
             }

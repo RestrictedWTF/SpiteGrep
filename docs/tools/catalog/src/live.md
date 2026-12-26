@@ -57,3 +57,11 @@ An early event adds a path to the pending set and may prefetch the existing arch
 Each of the eight reusable readers now holds its exact relative name and the document positions in the current view and original source archive. The original position may be absent for a file added since the archive was built. The listener checks names by exact string equality. On a hit both notification prefetch and the post-request refresh can avoid binary searches over mapped names. A new reader resolves both positions from sorted tables. File data still comes from the normal read on every refresh. The cache also applies when files are reopened.
 
 Structural changes discard all readers before use. Reconciliation clears every cached position before replacing the current view. The name and positions leave together on eviction. An early cache miss may prefetch bytes from the archive before the current name is resolved. The later refresh still checks current membership and handles additions and removals.
+
+## Preparation after a parked wake
+
+Watched::serve_primed takes the original Mapping and enables the same retained readers and ReadSignals as serve_signaled. Keep the mapping open for the service lifetime. The extra operation queries the source archive's metadata. No returned data or stamp participates in a live lookup. A query failure simply loses the potential preparation benefit.
+
+Require a Dispatch::Wake callback, one ordinary successful file signal completion and an empty pending path set at entry. Collect the directory queue and skip preparation if there is notification loss, a structural event, more than one path, no known original position, empty original or scratch bytes, or a pending client interruption. Ordinary polling and client dispatch never issue this query. A long pause within a burst can still allow a real wake. The stamp operation is synchronous and can finish after the client submits a request.
+
+Continue with the same page-bounded cache hints. The eventual refresh drains the queue and performs the full live read with the ordinary stamp checks. See [the measurements](../../../research/b32/gate/README.md).

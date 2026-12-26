@@ -172,3 +172,5 @@ An [independent speculative reader](reader/README.md) returned a usable shadow c
 The [reader position cache](rank/README.md) eliminates repeated binary searches of filenames. The same client tested two different hosts. The parked p99 moved from 116.0 to 114.4 µs and warm p99 went from 84.8 to 87.6 µs. Two individual parked workloads passed in both arms.
 
 In the [longer archive metadata comparison](reader/README.md#regular-release), the parked p99 fell from 118.4 to 110.3 µs and misses fell from 46 to 30 in 2,160 requests. Warm p99 increased from 98.0 to 104.8 µs. The metadata query stays in the research patch. This experiment used the earlier reader implementation.
+
+The [wake-only probe](gate/README.md) pairs the position cache with optional archive preparation. After 250 ms idle pooled post-close p99 moved from 120.8 to 113.7 µs. The control passed 2/9 individual p99s and the probe passed 1/9. Across both warm run orders the control cleared 9/9 and the probe cleared 7/9.

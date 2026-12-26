@@ -118,3 +118,7 @@ The [window API](../../docs/crates/ipc/src/lines.md#owned-replies-with-a-movable
 On local fixed NTFS storage, run `catalog.exe serve SOURCE POSTINGS ROOT NAME signal` and connect with `ipc::Channel::overlap`. This opt-in mode includes retained readers and up to eight asynchronous read notifications. Use it for compatible in-place saves. It can wake a parked service before the ordinary directory notification arrives. It still drains the directory watcher and reads the saved bytes after the query arrives. Unsupported roots fail at startup. Per-file failures leave that file to the directory queue.
 
 Use the ordinary serve command without a final option for editors that replace files or need exclusive access. Retained handles can interfere with those saves. Read signals can also cost extra work during bursts. See [the comparison](../../docs/research/b32/notify/README.md).
+
+### Optional preparation on wake
+
+Run `catalog.exe serve SOURCE POSTINGS ROOT NAME prime` with the same client and storage requirements as `signal`. When the host wakes for a single eligible change it can query metadata on the saved source archive before the client requests the next answer. The result of this query never replaces a live read. A synchronous query can finish after the save and delay a waiting client. See the [paired experiments](../../docs/research/b32/gate/README.md) before enabling this mode. Prefer ordinary serve for atomic saves or exclusive opens.

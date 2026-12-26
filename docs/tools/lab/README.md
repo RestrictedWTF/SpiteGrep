@@ -1017,3 +1017,31 @@ python tools/lab/b32pair.py target/b32/primerelease/idle idle stamp "$OLD/exampl
 python tools/lab/b32pair.py docs/research/b32/reader/release/warm
 python tools/lab/b32pair.py docs/research/b32/reader/release/idle
 ```
+
+## B32 parked preparation
+
+Use the B32 fixtures and x86-64-v3 environment from above. Run one trial at a time from the repository root. The directories for new trials must be absent. The regular and instrumented builds use separate target directories.
+
+```powershell
+$m = "tools/catalog/Cargo.toml"
+cargo build --manifest-path $m --release --offline --locked --bins --example edits --target-dir target/catalog
+cargo build --manifest-path $m --release --offline --locked --bins --example edits --features phases --target-dir target/b32/gatephase
+python tools/lab/b32gate.py target/b32/gate/burst target/b32/gatephase/release burst
+python tools/lab/b32gate.py target/b32/gate/warm target/catalog/release warm
+python tools/lab/b32gate.py target/b32/gate/phases target/b32/gatephase/release phases
+python tools/lab/b32gate.py target/b32/gate/idle target/catalog/release idle
+python tools/lab/b32gate.py target/b32/gate/reverse target/catalog/release reverse
+python tools/lab/b32gate.py target/b32/gate
+```
+
+Regenerate the [archived summaries](../../research/b32/gate/README.md) without running either executable.
+
+```powershell
+foreach ($trial in 'burst','warm','phases','idle','reverse') {
+    python tools/lab/b32gate.py "docs/research/b32/gate/$trial"
+    if ($LASTEXITCODE) { throw $trial }
+}
+python tools/lab/b32gate.py docs/research/b32/gate
+```
+
+See [the runner notes](b32gate.md) for the clock definitions and ordering checks.

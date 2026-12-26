@@ -23,3 +23,5 @@ The window arm uses the same channel, save schedule and retained-file service as
 The signal arm pairs the same movable private copy and overlap mailbox as window with the host's explicit signal option. No path hints, edit bytes or extra client messages are sent. The driver verifies the parked state after idle and checks the complete first reply.
 
 The release driver measures three consecutive instants before fs::write, immediately after its return and immediately after search finishes. The write_close_ns field covers the first interval. The original full_ns field covers the second interval through the complete owned answer. The transaction_ns field spans both using the same start and end. The optional sleep, preparation of the edit bytes, byte oracle, CSV output and resets are outside these clocks. The phases build keeps the historical cross-process format.
+
+The prime arm is identical to signal on the client side. Only the host argument changes. The client records both clocks in regular release mode. Its phases build retains the common timeline and still validates every first reply.
