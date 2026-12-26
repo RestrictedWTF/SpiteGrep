@@ -12,4 +12,10 @@ Directory searches with multiple workers default to `--schedule=queue`. Use `--s
 
 Use `--session [--no-mmap] FILE` for [persistent requests](session.md). Supply one regular file, one worker and no positional pattern or `-c`. Send the pattern and output mode in each request. Sessions map by default. The last explicit mapping flag wins.
 
-For a directory use `--session --tree [-jN] [--mmap] DIR`. The default copies regular files into an in-memory snapshot. `--no-mmap` also selects the snapshot for a tree. `--mmap` uses guarded views and requires stable files. `--schedule` and `--buffer-kib` do not change tree sessions. See [tree search](tree.md).
+For a directory use `--session --tree [-jN] [--mmap] DIR`. The default copies regular files into an in-memory snapshot. `--no-mmap` also selects the snapshot for a tree. `--mmap` uses guarded views and requires stable files. `--schedule=bytes` balances input bytes by default. `--schedule=files` uses the B7 grouping. `--buffer-kib` has no effect on stored tree bytes. Use `--cache-counts` to reuse counts across unchanged documents. See [tree search](tree.md).
+
+## Local service
+
+`--serve=NAME [-jN] [--cache-counts] [--schedule=bytes|files] DIR` owns an editable tree snapshot. It prints `ready` when the named pipe is bound. Keep the process running. Use `--connect=NAME [-c] PATTERN` from another command. Output and match exit codes follow the directory CLI. Configure the backend, strategy and workers on the server. Use `--connect=NAME --stop` to shut it down.
+
+The default client checks membership and metadata before searching. `--changed=relative/path` forces one existing file update and skips all other checks. `--cached` skips all refresh work. These options are mutually exclusive. See [examples](../../../decisions/0008-refresh.md) and the [local transport](../../ipc/src/lib.md).

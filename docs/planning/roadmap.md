@@ -10,6 +10,7 @@
 | [B5](../research/b5/README.md) | Trace Windows startup and file reads. Compare a work queue against static partitions on four P-cores. |
 | [B6](../research/b6/README.md) | Launch benchmarks in Rust, reuse stable mappings and measure module startup costs. |
 | [B7](../research/b7/README.md) | Measure first access, trace parent and child waits, and retain searchable source trees. |
-| Next | Evaluate byte-balanced tree workers, bounded output and selective snapshot refresh. |
+| [B8](../research/b8/README.md) | Refresh snapshots incrementally, balance byte ranges and query a local service across CLI invocations. |
+| Next | Evaluate automatic change notifications, bounded output and larger mixed-edit workloads. |
 
 B2 adds scan for byte primitives and CPU selection, engine for query planning and verification, and cli for the command. Keep the measurement lab opt-in. Test changes against both B0 patterns and additional inputs with common prefixes, low and high match rates, and varying line lengths before changing the default verifier. Track file and resident results separately. Evaluate syntax and persistent indexing as separate comparisons.

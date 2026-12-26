@@ -7,3 +7,6 @@ publish.workspace = true
 [[bin]]
 name = "launch"
 path = "src/main.rs"
+
+[dependencies]
+ipc = { path = "../../crates/ipc" }

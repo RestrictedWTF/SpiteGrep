@@ -229,3 +229,26 @@ python tools/lab/b7stats.py
 ```
 
 The driver argument identifies the module to classify on the recorded machine. It never changes the driver. Check event loss, symbol resolution, clock alignment and the validity of the relevant events on a different host. Use `python tools/lab/b7stats.py docs/research/b7` to recalculate the published summaries without new traces or benchmarks.
+
+## B8
+
+Use the B7 native build environment above. Preserve the B7 `spitegrep.exe` at `target/b8/b7.exe` from `60377bd`. Prepare the original B5 CPython tree under `target/b5/trees/python`. From the repository root, run the following commands in an ordinary shell with tracing off. The edit benchmark needs a **disposable physical copy**. Let the Python script create it. Never redirect the generated tree to a checkout.
+
+```powershell
+cargo build --release --locked --features native -p spitegrep -p bench
+python tools/lab/b8.py
+if ($LASTEXITCODE) { throw 'fixture error' }
+$ErrorActionPreference='Stop'
+foreach ($seed in 811,812,813) {
+    $cpus=if($seed -eq 812){'8'}else{'8,10,12,14'}
+    & target/release/launch.exe $cpus 80 $seed edit target/b8/b7.exe target/release/spitegrep.exe | Set-Content -Encoding ascii "target/b8/edit$seed.csv"
+    if($LASTEXITCODE){throw "edit $seed failed"}
+    Write-Output "$seed $((Get-Content target/b8/edit$seed.csv).Count)"
+}
+& target/release/launch.exe 8,10,12,14 200 814 burst target/release/spitegrep.exe | Set-Content -Encoding ascii target/b8/burst.csv
+if ($LASTEXITCODE) { throw 'burst failed' }
+python -c "import sys;sys.path.insert(0,'tools/lab');import b8;print(len(b8.verify()))"
+python tools/lab/b8stats.py
+```
+
+Keep target/b8/python idle during the tests. Each run alternates two equal-size versions and restores the original generated file on normal completion. The final verification should report 725 files. The Rust launcher prints the two worker layouts on stderr and writes only timings and receipts on stdout. The burst order is fixed. Use `python tools/lab/b8stats.py docs/research/b8` to reproduce summaries from the archived CSVs without launching services or touching a source tree.

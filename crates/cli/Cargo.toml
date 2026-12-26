@@ -1,6 +1,6 @@
 [package]
 name = "spitegrep"
-version = "0.6.0"
+version = "0.7.0"
 edition.workspace = true
 publish.workspace = true
 
@@ -11,3 +11,5 @@ native = ["engine/native"]
 memmap2 = "=0.9.12"
 memchr = "=2.8.4"
 engine = { path = "../engine" }
+
+ipc = { path = "../ipc" }

@@ -11,3 +11,5 @@ Directory mode walks regular files, skipping dot-prefixed entries and Windows re
 Parallel workers buffer their entire output before merging. Peak memory can grow with output size, path count and the longest records. Use one worker for bounded streaming output. The main thread writes the merged output in path order.
 
 The [tree session](tree.md) reuses the same traversal function. Both paths apply the same filename and reparse-point exclusions before sorting.
+
+B8 passes the metadata already obtained during enumeration to the traversal callback. Tree refresh can compare stamps without opening unchanged files individually. The one-shot callbacks retain their previous behavior.

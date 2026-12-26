@@ -22,12 +22,26 @@ Mapped mode holds a read-only file handle with Windows read sharing for the life
 
 `--no-mmap` checks the path at open and reopens on each search. This allows a producer to update the file between requests. Concurrent writes during a scan may give inconsistent results. This mode retains a reusable read buffer.
 
-Both modes keep up to eight recently used compiled patterns. A hit promotes the pattern. Every request scans the input again. No matches are cached. The response buffer drains at record boundaries once it reaches 128 KiB. Buffer sizes can grow to fit the longest record. The protocol expects a trusted local client.
+Both single-file modes keep up to eight recently used compiled patterns. A hit promotes the pattern. Every request scans the input again. No matches are cached. The response buffer drains at record boundaries once it reaches 128 KiB. Buffer sizes can grow to fit the longest record. The protocol expects a trusted local client.
 
 ## Directory sessions
 
-`spitegrep --session --tree -j4 DIR` takes a directory snapshot. It retains the [worker pool and file contents](tree.md) until `release`, `reload` or shutdown. The default reads each file once and leaves it writable. `--no-mmap` selects this same tree behavior. Changes become visible on `reload`, which repeats traversal and refreshes the data. Keep the directory stable during loading if consistent versions matter. A failed reload leaves the session released, including any views opened by other workers.
+`spitegrep --session --tree -j4 DIR` takes a directory snapshot. It retains the [worker pool and file contents](tree.md) until `release`, `reload` or shutdown. The default reads each file once and leaves it writable. `--no-mmap` selects this same tree behavior. Use `refresh` to reconcile additions, edits and deletions, or `reload` to rebuild from scratch. Keep the directory stable during loading if consistent versions matter. A failed reload leaves the session released, including any views opened by other workers.
 
 `--mmap` uses a guarded view per nonempty file and a read handle even for an empty file. Keep the directory stable throughout the session. Release before editing or replacing files. Consider the number of open handles on large trees.
 
-**Tree count requests also emit data frames.** The payload matches directory CLI output. Each positive file contributes `path:N` for count or one `path:line` per selected line for lines. Read each payload by length and concatenate them. Tree frames can split records at 128 KiB. The terminal `ok<TAB>N` reports matching lines across all files. An empty tree or zero hits yields only `ok<TAB>0`. The cache is shared across workers and survives reload. Search results are never reused.
+**Tree count requests also emit data frames.** The payload matches directory CLI output. Each positive file contributes `path:N` for count or one `path:line` per selected line for lines. Read each payload by length and concatenate them. Tree frames can split records at 128 KiB. The terminal `ok<TAB>N` reports matching lines across all files. An empty tree or zero hits yields only `ok<TAB>0`. Compiled queries are shared across workers and survive reload. Per-document counts survive only while the same document and query remain cached.
+
+## Incremental updates
+
+| Tree command | Result |
+|---|---|
+| `refresh` | Reconcile added, modified, renamed and removed paths with the owned snapshot |
+| `refresh<TAB>path` | Force a reread of one existing root-relative file using its exact tracked spelling |
+| `layout` | Return `layout` followed by one tab-separated `files:bytes` field per active range |
+| `auto<TAB>count<TAB>pattern` | Refresh the whole inventory, then answer the query |
+| `changed<TAB>path<TAB>count<TAB>pattern` | Reread one tracked file, then answer the query |
+
+The two combined forms also accept `lines`. An explicit successful refresh replies `refreshed<TAB>loaded<TAB>removed<TAB>bytes` with file counts and bytes reread. A failed refresh returns an error and retains the previous snapshot. It does not run the attached query. A mapped tree requires release and reload for updates.
+
+A metadata pass compares size, creation time and last-write time. Same-size rewrites that preserve both timestamps may go unnoticed. Force a reread for that path or use `reload`. Additions and deletions require the inventory pass. Use raw `count` or `lines` only when the caller wants the current snapshot. The [service](../../ipc/src/lib.md) uses the combined forms for ordinary clients. `--cache-counts` controls repeated count computation separately from file refresh behavior.

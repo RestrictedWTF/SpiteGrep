@@ -63,3 +63,9 @@
 - [Tree session decision](decisions/0007-trees.md), [workers](crates/cli/src/tree.md), [protocol](crates/cli/src/session.md) and [tests](crates/cli/tests/session.md)
 - [Mapping phases](crates/cli/examples/touch.md), [launcher tail controls](tools/bench/src/tail.md), [ETW capture and analysis](tools/lab/tail.md)
 - [Fixture checks](tools/lab/b7.md), [tree launcher](tools/bench/src/tree.md), [statistics](tools/lab/b7stats.md) and [results](research/b7/README.md)
+
+## B8
+
+- [Refresh and service decision](decisions/0008-refresh.md), [worker scheduling and counts](crates/cli/src/tree.md), [session commands](crates/cli/src/session.md) and [local IPC](crates/ipc/src/lib.md)
+- [CLI](crates/cli/src/main.md), [session tests](crates/cli/tests/session.md) and [independent clients](crates/cli/tests/service.md)
+- [Edit fixtures](tools/lab/b8.md), [Rust benchmark](tools/bench/src/edit.md), [statistics](tools/lab/b8stats.md) and [results](research/b8/README.md)

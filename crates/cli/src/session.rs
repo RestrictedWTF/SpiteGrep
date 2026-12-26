@@ -13,7 +13,12 @@ use std::{
 pub enum Mode {
     Live,
     Mapped,
-    Tree { workers: usize, mapping: bool },
+    Tree {
+        workers: usize,
+        mapping: bool,
+        balanced: bool,
+        cache: bool,
+    },
 }
 
 pub struct Mapping {
@@ -60,9 +65,12 @@ impl Source {
                 Ok(Self::Live)
             }
             Mode::Mapped => Mapping::open(path).map(Self::Mapped),
-            Mode::Tree { workers, mapping } => {
-                super::tree::Tree::open(path, workers, mapping).map(Self::Tree)
-            }
+            Mode::Tree {
+                workers,
+                mapping,
+                balanced,
+                cache,
+            } => super::tree::Tree::open(path, workers, mapping, balanced, cache).map(Self::Tree),
         }
     }
 }
@@ -86,107 +94,159 @@ fn answer(result: io::Result<u64>, out: &mut impl Write) -> io::Result<()> {
     }
 }
 
-pub fn serve(
-    path: &Path,
+pub struct Session<'a> {
+    path: &'a Path,
     mode: Mode,
     backend: Backend,
     strategy: Strategy,
-    size: usize,
-    input: impl BufRead,
-    out: &mut impl Write,
-) -> io::Result<()> {
-    let mut source = Some(Source::open(path, mode)?);
-    let mut queries = VecDeque::<(String, Arc<Query>)>::new();
-    let mut buf = if matches!(mode, Mode::Live) {
-        vec![0; size]
-    } else {
-        vec![]
-    };
-    let mut pending = Vec::with_capacity(128 * 1024);
-    writeln!(out, "ready")?;
-    out.flush()?;
-    for request in input.lines() {
-        let request = request?;
-        match request.as_str() {
-            "quit" => break,
-            "release" => {
-                source = None;
-                writeln!(out, "released")?;
-            }
-            "reload" => {
-                drop(source.take());
-                match Source::open(path, mode) {
-                    Ok(next) => {
-                        source = Some(next);
-                        writeln!(out, "ready")?;
-                    }
-                    Err(e) => answer(Err(e), out)?,
-                }
-            }
-            _ => {
-                let Some((op, pattern)) = request
-                    .split_once('\t')
-                    .filter(|(op, _)| matches!(*op, "count" | "lines"))
-                else {
-                    writeln!(out, "error\tunknown command")?;
-                    out.flush()?;
-                    continue;
-                };
-                let Some(src) = &mut source else {
-                    writeln!(out, "error\treload required")?;
-                    out.flush()?;
-                    continue;
-                };
-                if let Some(i) = queries.iter().position(|(key, _)| key == pattern) {
-                    let hit = queries.remove(i).unwrap();
-                    queries.push_front(hit);
-                } else {
-                    let Ok(q) = Query::new(pattern, backend, strategy) else {
-                        writeln!(out, "error\tinvalid regex")?;
-                        out.flush()?;
-                        continue;
-                    };
-                    if queries.len() == 8 {
-                        queries.pop_back();
-                    }
-                    queries.push_front((pattern.to_owned(), Arc::new(q)));
-                }
-                let q = &queries[0].1;
-                let count = op == "count";
-                pending.clear();
-                let mut emit = |s: &[u8]| {
-                    pending.extend_from_slice(s);
-                    pending.push(b'\n');
-                    if pending.len() >= 128 * 1024 {
-                        chunk(out, &mut pending)?;
-                    }
-                    Ok(())
-                };
-                let result = match src {
-                    Source::Tree(tree) => tree.search(q, count, |bytes| {
-                        for part in bytes.chunks(128 * 1024) {
-                            writeln!(out, "data\t{}", part.len())?;
-                            out.write_all(part)?;
-                        }
-                        Ok(())
-                    }),
-                    Source::Mapped(m) if count => q.count(m.data()),
-                    Source::Mapped(m) => q.search(m.data(), &mut emit),
-                    Source::Live => File::open(path).and_then(|file| {
-                        if count {
-                            q.buffered::<true>(file, &mut buf, |_| Ok(()))
-                        } else {
-                            q.buffered::<false>(file, &mut buf, &mut emit)
-                        }
-                    }),
-                };
-                if result.is_ok() {
-                    chunk(out, &mut pending)?;
-                }
-                answer(result, out)?;
-            }
-        }
-        out.flush()?;
+    source: Option<Source>,
+    queries: VecDeque<(String, Arc<Query>)>,
+    buf: Vec<u8>,
+    pending: Vec<u8>,
+}
+
+impl<'a> Session<'a> {
+    pub fn open(
+        path: &'a Path,
+        mode: Mode,
+        backend: Backend,
+        strategy: Strategy,
+        size: usize,
+    ) -> io::Result<Self> {
+        let source = Some(Source::open(path, mode)?);
+        let buf = if matches!(mode, Mode::Live) {
+            vec![0; size]
+        } else {
+            vec![]
+        };
+        Ok(Self {
+            path,
+            mode,
+            backend,
+            strategy,
+            source,
+            queries: VecDeque::new(),
+            buf,
+            pending: Vec::with_capacity(128 * 1024),
+        })
     }
-    Ok(())
+
+    fn refresh(&mut self, path: Option<&str>) -> io::Result<(usize, usize, u64)> {
+        match &mut self.source {
+            Some(Source::Tree(tree)) => tree.refresh(path.map(Path::new)),
+            _ => Err(io::Error::other("expected an active tree snapshot")),
+        }
+    }
+
+    pub fn serve(&mut self, input: impl BufRead, out: &mut impl Write) -> io::Result<()> {
+        writeln!(out, "ready")?;
+        out.flush()?;
+        for line in input.lines() {
+            let line = line?;
+            match line.as_str() {
+                "quit" => break,
+                "layout" => match &self.source {
+                    Some(Source::Tree(tree)) => writeln!(out, "{}", tree.layout())?,
+                    _ => writeln!(out, "error\texpected an active tree")?,
+                },
+                "release" => {
+                    self.source = None;
+                    writeln!(out, "released")?;
+                }
+                "reload" => {
+                    drop(self.source.take());
+                    match Source::open(self.path, self.mode) {
+                        Ok(next) => {
+                            self.source = Some(next);
+                            writeln!(out, "ready")?;
+                        }
+                        Err(e) => answer(Err(e), out)?,
+                    }
+                }
+                cmd if cmd == "refresh" || cmd.starts_with("refresh\t") => {
+                    match self.refresh(cmd.strip_prefix("refresh\t")) {
+                        Ok((loaded, removed, bytes)) => {
+                            writeln!(out, "refreshed\t{loaded}\t{removed}\t{bytes}")?
+                        }
+                        Err(e) => answer(Err(e), out)?,
+                    }
+                }
+                cmd => self.respond(cmd, out)?,
+            }
+            out.flush()?;
+        }
+        Ok(())
+    }
+
+    pub fn respond(&mut self, request: &str, out: &mut impl Write) -> io::Result<()> {
+        let result = self.search(request, out);
+        answer(result, out)
+    }
+
+    fn search(&mut self, request: &str, out: &mut impl Write) -> io::Result<u64> {
+        let request = if let Some(cmd) = request.strip_prefix("auto\t") {
+            self.refresh(None)?;
+            cmd
+        } else if let Some(rest) = request.strip_prefix("changed\t") {
+            let (path, cmd) = rest
+                .split_once('\t')
+                .ok_or_else(|| io::Error::other("expected file and query"))?;
+            self.refresh(Some(path))?;
+            cmd
+        } else {
+            request
+        };
+        let (op, pattern) = request
+            .split_once('\t')
+            .filter(|(op, _)| matches!(*op, "count" | "lines"))
+            .ok_or_else(|| io::Error::other("unknown command"))?;
+        let src = self
+            .source
+            .as_mut()
+            .ok_or_else(|| io::Error::other("reload required"))?;
+        let queries = &mut self.queries;
+        if let Some(i) = queries.iter().position(|(key, _)| key == pattern) {
+            let hit = queries.remove(i).unwrap();
+            queries.push_front(hit);
+        } else {
+            let q = Query::new(pattern, self.backend, self.strategy)
+                .map_err(|_| io::Error::other("invalid regex"))?;
+            if queries.len() == 8 {
+                queries.pop_back();
+            }
+            queries.push_front((pattern.to_owned(), Arc::new(q)));
+        }
+        let q = &queries[0].1;
+        let count = op == "count";
+        let pending = &mut self.pending;
+        pending.clear();
+        let mut emit = |s: &[u8]| {
+            pending.extend_from_slice(s);
+            pending.push(b'\n');
+            if pending.len() >= 128 * 1024 {
+                chunk(out, pending)?;
+            }
+            Ok(())
+        };
+        let n = match src {
+            Source::Tree(tree) => tree.search(q, count, |bytes| {
+                for part in bytes.chunks(128 * 1024) {
+                    writeln!(out, "data\t{}", part.len())?;
+                    out.write_all(part)?;
+                }
+                Ok(())
+            }),
+            Source::Mapped(m) if count => q.count(m.data()),
+            Source::Mapped(m) => q.search(m.data(), &mut emit),
+            Source::Live => File::open(self.path).and_then(|file| {
+                if count {
+                    q.buffered::<true>(file, &mut self.buf, |_| Ok(()))
+                } else {
+                    q.buffered::<false>(file, &mut self.buf, &mut emit)
+                }
+            }),
+        }?;
+        chunk(out, pending)?;
+        Ok(n)
+    }
 }

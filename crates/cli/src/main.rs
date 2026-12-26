@@ -13,6 +13,13 @@ use std::{
 fn run() -> Result<bool, Box<dyn std::error::Error>> {
     let mut count = false;
     let mut session = false;
+    let mut server = None;
+    let mut client = None;
+    let mut changed = None;
+    let mut cached = false;
+    let mut cache = false;
+    let mut stop = false;
+    let mut schedule = None;
     let mut tree = false;
     let mut stream = false;
     let mut mapping = false;
@@ -32,6 +39,14 @@ fn run() -> Result<bool, Box<dyn std::error::Error>> {
                 "--schedule=queue" => dynamic = true,
                 "--session" => session = true,
                 "--tree" => tree = true,
+                "--schedule=bytes" => schedule = Some(true),
+                "--schedule=files" => schedule = Some(false),
+                "--cached" => cached = true,
+                "--cache-counts" => cache = true,
+                "--stop" => stop = true,
+                flag if flag.starts_with("--serve=") => server = Some(flag[8..].to_owned()),
+                flag if flag.starts_with("--connect=") => client = Some(flag[10..].to_owned()),
+                flag if flag.starts_with("--changed=") => changed = Some(flag[10..].to_owned()),
                 "--mmap" => {
                     mapping = true;
                     stream = false;
@@ -61,7 +76,7 @@ fn run() -> Result<bool, Box<dyn std::error::Error>> {
                 }
                 "-h" | "--help" => {
                     println!(
-                        "spitegrep [-c] [-jN] [--schedule=queue|static] [--buffer-kib=N] [--mmap] [--backend=archmage|scalar|ispc|highway] [--strategy=auto|first|sparse|fused|filtered|regex] PATTERN [PATH|-]\nspitegrep --session [--no-mmap] FILE\nspitegrep --session --tree [-jN] [--mmap] DIR\nTree mode snapshots regular files in memory. Use reload to refresh. --mmap holds read handles on stable tree files.\nSingle-file mode maps a stable file and holds a read lock. Send count<TAB>regex, lines<TAB>regex, release, reload or quit. --no-mmap reopens the file per request.\nLF text search. Directories skip dot entries and reparse points, with no ignore processing. Use --mmap only with stable files and -j1. ISPC and Highway require a native build."
+                        "spitegrep [-c] [-jN] [--schedule=queue|static] [--buffer-kib=N] [--mmap] [--backend=archmage|scalar|ispc|highway] [--strategy=auto|first|sparse|fused|filtered|regex] PATTERN [PATH|-]\nspitegrep --session [--no-mmap] FILE\nspitegrep --session --tree [-jN] [--mmap] [--cache-counts] DIR\nspitegrep --serve=NAME [-jN] [--cache-counts] DIR\nspitegrep --connect=NAME [-c] [--changed=RELATIVE_FILE|--cached] PATTERN\nspitegrep --connect=NAME --stop\nTree snapshots accept refresh or refresh<TAB>FILE. Scheduling: --schedule=bytes (default) or --schedule=files. Clients check tree metadata unless given a changed file or --cached.\nTree mode snapshots regular files in memory. Use refresh to pick up edits. --mmap holds read handles on stable tree files.\nSingle-file mode maps a stable file and holds a read lock. Send count<TAB>regex, lines<TAB>regex, release, reload or quit. --no-mmap reopens the file per request.\nLF text search. Directories skip dot entries and reparse points, with no ignore processing. Use --mmap only with stable files. Single-file mapping requires -j1. ISPC and Highway require a native build."
                     );
                     return Ok(true);
                 }
@@ -85,31 +100,91 @@ fn run() -> Result<bool, Box<dyn std::error::Error>> {
             args.push(value);
         }
     }
-    if tree && !session {
+
+    if let Some(name) = client {
+        if server.is_some()
+            || session
+            || tree
+            || mapping
+            || stream
+            || cache
+            || schedule.is_some()
+            || workers != 1
+            || cached && changed.is_some()
+        {
+            return Err("conflicting client options".into());
+        }
+        let request = if stop {
+            if !args.is_empty() || count || cached || changed.is_some() {
+                return Err("--stop takes no query".into());
+            }
+            "stop".to_string()
+        } else {
+            let [pattern] = args.as_slice() else {
+                return Err("expected one client pattern".into());
+            };
+            let pattern = pattern.to_str().ok_or("pattern must be UTF-8")?;
+            let mode = if count { "count" } else { "lines" };
+            let prefix = if let Some(file) = changed {
+                if file.is_empty() || file.contains('\t') {
+                    return Err("expected a changed file".into());
+                }
+                format!("changed\t{file}\t")
+            } else if cached {
+                String::new()
+            } else {
+                "auto\t".to_string()
+            };
+            format!("{prefix}{mode}\t{pattern}")
+        };
+        let mut out = BufWriter::with_capacity(128 * 1024, io::stdout().lock());
+        let n = ipc::request(&name, &request, &mut out)?;
+        out.flush()?;
+        return Ok(stop || n > 0);
+    }
+    if cached || changed.is_some() || stop {
+        return Err("client flag needs --connect=NAME".into());
+    }
+    if server.is_some() {
+        if session || mapping || stream {
+            return Err("service uses a tree snapshot".into());
+        }
+        tree = true;
+    }
+    if tree && !session && server.is_none() {
         return Err("--tree requires --session".into());
     }
-    if session {
+    if !tree && (schedule.is_some() || cache) {
+        return Err("tree scheduling and count caching require a tree session or service".into());
+    }
+    if session || server.is_some() {
         if args.len() != 1 || args[0] == "-" || (!tree && workers != 1) || count {
-            return Err(
-                "session requires one path, count or lines on stdin and -j1 for a single file"
-                    .into(),
-            );
+            return Err("session needs one path and queries on the request channel".into());
         }
-        session::serve(
-            Path::new(&args[0]),
-            if tree {
-                session::Mode::Tree { workers, mapping }
-            } else if stream {
-                session::Mode::Live
-            } else {
-                session::Mode::Mapped
-            },
-            backend,
-            strategy,
-            size,
-            io::stdin().lock(),
-            &mut BufWriter::with_capacity(128 * 1024, io::stdout().lock()),
-        )?;
+        let mode = if tree {
+            session::Mode::Tree {
+                workers,
+                mapping,
+                balanced: schedule.unwrap_or(true),
+                cache,
+            }
+        } else if stream {
+            session::Mode::Live
+        } else {
+            session::Mode::Mapped
+        };
+        let mut state = session::Session::open(Path::new(&args[0]), mode, backend, strategy, size)?;
+        if let Some(name) = server {
+            let listener = ipc::Listener::bind(&name)?;
+            println!("ready");
+            io::stdout().flush()?;
+            listener.run(|request, out| state.respond(request, out))?;
+        } else {
+            state.serve(
+                io::stdin().lock(),
+                &mut BufWriter::with_capacity(128 * 1024, io::stdout().lock()),
+            )?;
+        }
         return Ok(true);
     }
     if !(1..=2).contains(&args.len()) {

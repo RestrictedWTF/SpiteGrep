@@ -12,6 +12,8 @@ B6 adds [persistent file sessions](docs/crates/cli/src/session.md) and a native 
 
 [B7](docs/research/b7/README.md) adds persistent source-tree search. Four-worker snapshots of 725 CPython files answered a warm literal count in **0.88–0.99 ms** across two runs. The report separates loading, repeated requests and cleanup and follows long process-exit waits through Windows scheduler traces.
 
+[B8](docs/research/b8/README.md) adds incremental refresh, byte-balanced workers and a local Windows search service. On that CPython subset, a resident Rust client got a repeated count in **0.221 ms** after saving a known file. This uses the optional per-file count cache. Starting a fresh CLI client for the same operation took **5.3–5.6 ms**.
+
 [B3 results](docs/research/b3/README.md) · [B2 comparison](docs/research/b2/README.md) · [Reproduce the runs](docs/tools/lab/README.md) · [B0 and B1](docs/research/i7-14650hx/README.md) · [B1 disassembly](docs/research/i7-14650hx/paired/asm/index.csv)
 
 ## Try it
@@ -35,11 +37,30 @@ For repeated searches on a stable file, send tab-separated commands to a session
 
 Mapped sessions hold the file open with read sharing. Send `release` before replacing it, then `reload`. Use `--session --no-mmap` to reopen a changing file per request.
 
-For source trees, add `--tree`. The default snapshot keeps owned bytes and worker threads alive. Use `reload` to pick up edits. Both tree commands return length-prefixed data with paths, followed by the total match count. See the [binary pipe protocol](docs/crates/cli/src/session.md).
+For source trees, add `--tree`. The default snapshot keeps owned bytes and worker threads alive. Use `refresh` to pick up edits or `reload` to rebuild. Both tree commands return length-prefixed data with paths, followed by the total match count. See the [binary pipe protocol](docs/crates/cli/src/session.md).
 
 ```powershell
 @("count`tResult|Option", "lines`tpub fn", "quit") | .\target\release\spitegrep.exe --session --tree -j4 .\crates
 ```
+
+## Share a tree across commands
+
+Run the foreground service in one terminal.
+
+```powershell
+.\target\release\spitegrep.exe --serve=project -j4 --cache-counts .\crates
+```
+
+Use a second terminal for queries and shutdown.
+
+```powershell
+$sg = '.\target\release\spitegrep.exe'
+& $sg --connect=project -c 'Result|Option'
+& $sg --connect=project --changed=cli\src\main.rs -c 'Result|Option'
+& $sg --connect=project --stop
+```
+
+By default each client checks tree metadata. Use `--changed` only when you know the single tracked file that changed. Use `--cached` to read the existing snapshot without checking for edits. [Service details and limitations](docs/decisions/0008-refresh.md).
 
 ## Project structure
 
@@ -48,6 +69,7 @@ For source trees, add `--tree`. The default snapshot keeps owned bytes and worke
 | [crates/scan](crates/scan) | CPU selection, adaptive probes and byte classification |
 | [crates/engine](crates/engine) | Query planning, verification and streaming |
 | [crates/cli](crates/cli) | Command, file I/O, tree traversal and ordered parallel search |
+| [crates/ipc](crates/ipc) | Windows named pipe listener and client |
 | [tools/bench](tools/bench) | Native Windows process and session benchmarks |
 | [tools/lab](tools/lab) | Opt-in benchmark harness and analysis |
 | [docs](docs/README.md) | Source mirrors, decisions, research and raw data |

@@ -20,7 +20,7 @@ pub struct Job {
 
 pub(crate) fn collect(
     path: &Path,
-    files: &mut impl FnMut(PathBuf) -> io::Result<()>,
+    files: &mut impl FnMut(PathBuf, &std::fs::Metadata) -> io::Result<()>,
 ) -> io::Result<()> {
     for result in read_dir(path)? {
         let entry = result?;
@@ -34,7 +34,7 @@ pub(crate) fn collect(
         if meta.is_dir() {
             collect(&entry.path(), files)?;
         } else if meta.is_file() {
-            files(entry.path())?;
+            files(entry.path(), &meta)?;
         }
     }
     Ok(())
@@ -147,7 +147,7 @@ impl Job {
             for _ in 1..self.workers {
                 workers.push(thread::Builder::new().spawn_scoped(scope, consume)?);
             }
-            collect(root, &mut |p| {
+            collect(root, &mut |p, _| {
                 send.send(p)
                     .map_err(|_| io::Error::other("worker queue closed"))
             })?;
@@ -199,7 +199,7 @@ impl Job {
                     return self.queued(path, out);
                 }
                 let mut paths = vec![];
-                collect(path, &mut |p| {
+                collect(path, &mut |p, _| {
                     paths.push(p);
                     Ok(())
                 })?;

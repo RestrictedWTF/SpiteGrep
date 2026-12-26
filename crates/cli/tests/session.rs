@@ -270,3 +270,103 @@ fn failed_tree_reload_drops_every_view() {
     fs::remove_file(b).unwrap();
     fs::remove_dir(root).unwrap();
 }
+
+#[test]
+fn incremental_tree_refresh() {
+    use std::os::windows::fs::OpenOptionsExt;
+    let root = std::env::temp_dir().join(format!("spite-incremental-{}", std::process::id()));
+    fs::create_dir(&root).unwrap();
+    let a = root.join("a");
+    let b = root.join("b");
+    let c = root.join("c");
+    let mut client = Client::spawn(root.clone(), &["--tree", "-j4"]);
+    assert_eq!(client.send("refresh"), "refreshed\t0\t0\t0\n");
+    fs::write(&a, b"old").unwrap();
+    fs::write(&b, b"unchanged").unwrap();
+    assert_eq!(client.send("refresh"), "refreshed\t2\t0\t12\n");
+    client.check_tree("count\told", 1, format!("{}:1\n", a.display()).as_bytes());
+    let time = fs::metadata(&a).unwrap().modified().unwrap();
+    fs::write(&a, b"new").unwrap();
+    fs::File::options()
+        .write(true)
+        .open(&a)
+        .unwrap()
+        .set_modified(time)
+        .unwrap();
+    let guard = fs::File::options()
+        .read(true)
+        .share_mode(0)
+        .open(&b)
+        .unwrap();
+    assert_eq!(client.send("refresh\ta"), "refreshed\t1\t0\t3\n");
+    client.check_tree("count\tnew", 1, format!("{}:1\n", a.display()).as_bytes());
+    assert!(client.send("refresh\t..\\a").starts_with("error\t"));
+    assert!(client.send("refresh\tmissing").starts_with("error\t"));
+    fs::write(&a, b"updated").unwrap();
+    assert_eq!(client.send("refresh"), "refreshed\t1\t0\t7\n");
+    assert_eq!(client.send("refresh"), "refreshed\t0\t0\t0\n");
+    drop(guard);
+    fs::rename(&b, &c).unwrap();
+    fs::write(&a, b"other").unwrap();
+    let guard = fs::File::options()
+        .read(true)
+        .share_mode(0)
+        .open(&c)
+        .unwrap();
+    assert!(client.send("refresh").starts_with("error\t"));
+    client.check_tree(
+        "count\tupdated",
+        1,
+        format!("{}:1\n", a.display()).as_bytes(),
+    );
+    client.check_tree(
+        "count\tunchanged",
+        1,
+        format!("{}:1\n", b.display()).as_bytes(),
+    );
+    drop(guard);
+    assert_eq!(client.send("refresh"), "refreshed\t2\t1\t14\n");
+    assert_eq!(client.send("layout"), "layout\t1:5\t1:9\n");
+    client.check_tree(
+        "lines\tother|unchanged",
+        2,
+        format!("{}:other\n{}:unchanged\n", a.display(), c.display()).as_bytes(),
+    );
+    fs::remove_file(&a).unwrap();
+    fs::remove_file(&c).unwrap();
+    assert_eq!(client.send("refresh"), "refreshed\t0\t2\t0\n");
+    client.check_tree("count\t.", 0, b"");
+    client.finish(true);
+    fs::remove_dir(root).unwrap();
+}
+
+#[test]
+fn byte_partition_preserves_output() {
+    let root = std::env::temp_dir().join(format!("spite-partition-{}", std::process::id()));
+    fs::create_dir(&root).unwrap();
+    for (name, n) in [("a", 20), ("b", 2), ("c", 8), ("d", 9)] {
+        fs::write(root.join(name), vec![b'x'; n]).unwrap();
+    }
+    let mut client = Client::spawn(root.clone(), &["--tree", "-j2"]);
+    let mut control = Client::spawn(root.clone(), &["--tree", "-j2", "--schedule=files"]);
+    assert_eq!(client.send("layout"), "layout\t1:20\t3:19\n");
+    assert_eq!(control.send("layout"), "layout\t2:22\t2:17\n");
+    fs::write(root.join("a"), b"x").unwrap();
+    assert_eq!(client.send("refresh\ta"), "refreshed\t1\t0\t1\n");
+    assert_eq!(client.send("layout"), "layout\t3:11\t1:9\n");
+    let expected = ["a", "b", "c", "d"]
+        .map(|n| format!("{}:1\n", root.join(n).display()))
+        .concat();
+    for mut c in [client, control] {
+        c.check_tree("count\tx", 4, expected.as_bytes());
+        c.finish(false);
+    }
+    let mut mapped = Client::spawn(root.clone(), &["--tree", "--mmap"]);
+    assert!(mapped.send("refresh").starts_with("error\t"));
+    mapped.check_tree("count\tx", 4, expected.as_bytes());
+    mapped.finish(false);
+    for n in ["a", "b", "c", "d"] {
+        fs::remove_file(root.join(n)).unwrap();
+    }
+    fs::remove_dir(root).unwrap();
+}
