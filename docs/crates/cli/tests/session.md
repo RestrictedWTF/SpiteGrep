@@ -9,3 +9,5 @@ Read length-prefixed chunks as bytes on both paths. A 150,000-byte line forces m
 The tree tests check empty trees, dot entries, nested paths, zero-byte files, repeated counts, large split records, ordering, snapshot staleness, mapped sharing, release and a new traversal. They also hold an exclusive handle during a two-worker reload and verify that a different file from the failed load is writable after the error.
 
 B8 exercises incremental additions, renames, deletions, empty-to-populated snapshots, no-op refresh and same-size updates with restored timestamps. Locking an unchanged file verifies reuse. Locking a new file verifies recovery after a failed merge. Compare two schedules on uneven inputs, verify changed partitions and exact ordered output, and reject incremental updates to a mapped tree.
+
+Index a tree with an absent query, replace a file and check the cached answer, an uncached anchored search and removal of the old term. Worker cut tests in [tree](../src/tree.md) compare retained boundaries with fresh partitions after deterministic resizes.

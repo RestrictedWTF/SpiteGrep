@@ -165,13 +165,15 @@ fn schedule(lab: &mut Lab, case: &str) -> Vec<(usize, usize)> {
 
 pub(super) fn run(lab: &mut Lab, exe: &str, tree: &str, arm: &str, case: &str) -> io::Result<()> {
     require(
-        matches!(arm, "b9" | "pipe" | "stream" | "shared" | "page")
-            && matches!(
-                case,
-                "hot" | "mixed" | "batch" | "churn" | "wide" | "resize"
-            ),
+        matches!(
+            arm,
+            "b9" | "pipe" | "stream" | "shared" | "page" | "indexed" | "trigram"
+        ) && matches!(
+            case,
+            "hot" | "mixed" | "batch" | "cold" | "churn" | "wide" | "resize"
+        ),
     )?;
-    let rotating = matches!(case, "churn" | "wide");
+    let rotating = matches!(case, "cold" | "churn" | "wide");
     let mut work = Work::load(tree, if rotating { 12 } else { 3 })?;
     if case == "resize" {
         for (i, edit) in work.edits.iter_mut().enumerate() {
@@ -184,16 +186,25 @@ pub(super) fn run(lab: &mut Lab, exe: &str, tree: &str, arm: &str, case: &str) -
         .arg(format!("-j{}", lab.cpu.count_ones()))
         .arg("--cache-lines")
         .stdin(Stdio::null());
+    if arm == "indexed" {
+        cmd.arg("--trigram-index");
+    }
+    if arm == "trigram" {
+        cmd.arg("--strategy=trigram");
+    }
     if case == "wide" {
         cmd.arg("--cache-queries=16");
     }
     cmd.arg(format!(r"target\b10\{tree}"));
-    let (_, mut child) = lab.spawn(&mut cmd)?;
+    let (launch, mut child) = lab.spawn(&mut cmd)?;
     let seed = lab.seed;
     let result = (|| -> io::Result<()> {
         require(header(&mut BufReader::new(child.stdout.take().unwrap()))? == "ready\n")?;
         let start = now();
-        let mapped = matches!(arm, "shared" | "page");
+        if std::env::var_os("SPITE_REPORT_LOAD").is_some() {
+            eprintln!("{}", lab.ns(start - launch));
+        }
+        let mapped = matches!(arm, "shared" | "page" | "indexed" | "trigram");
         let channel = if mapped || arm == "stream" {
             Some(ipc::Channel::connect(&name, mapped)?)
         } else {
@@ -227,6 +238,7 @@ pub(super) fn run(lab: &mut Lab, exe: &str, tree: &str, arm: &str, case: &str) -
                 }
             }
             let (q, bits) = jobs[pos];
+            let bits = if case == "cold" { 0 } else { bits };
             state ^= bits;
             let query = &work.commands[q];
             let answer = &work.answers[q][state];

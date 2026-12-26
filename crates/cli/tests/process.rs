@@ -109,6 +109,10 @@ fn queue_matches_serial_order() {
     for flag in ["-a", "-c"] {
         let expected = invoke(&["-j1", flag, "ERROR|WARN", tree], b"");
         assert!(expected.status.success());
+        assert_eq!(
+            expected.stdout,
+            invoke(&[flag, "ERROR|WARN", tree], b"").stdout
+        );
         for schedule in ["--schedule=queue", "--schedule=static"] {
             for jobs in ["-j2", "-j4", "-j8"] {
                 let found = invoke(&[jobs, schedule, flag, "ERROR|WARN", tree], b"");
@@ -121,4 +125,26 @@ fn queue_matches_serial_order() {
         fs::remove_file(path).unwrap();
     }
     fs::remove_dir(root).unwrap();
+}
+
+#[test]
+fn automatic_file_and_active_writer() {
+    use std::fs;
+    let path = std::env::temp_dir().join(format!("spite-big-{}", std::process::id()));
+    let name = path.to_str().unwrap();
+    let mut data = b"long lines\n".repeat(900000);
+    data.extend_from_slice(b"abc\nabcDEF abc\nabc");
+    fs::write(&path, data).unwrap();
+    assert_eq!(
+        invoke(&["abc", name], b"").stdout,
+        b"abc\nabcDEF abc\nabc\n"
+    );
+    let handle = fs::File::options().write(true).open(&path).unwrap();
+    assert_eq!(invoke(&["-c", "abc", name], b"").stdout, b"3\n");
+    drop(handle);
+    fs::remove_file(&path).unwrap();
+    assert_eq!(
+        invoke(&["--trigram-index", "abc"], b"").status.code(),
+        Some(2)
+    );
 }

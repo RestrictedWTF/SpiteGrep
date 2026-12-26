@@ -1,6 +1,10 @@
 mod probe;
+mod trigram;
 use archmage::prelude::*;
 pub use probe::Probe;
+pub use trigram::{
+    fill as fill_trigrams, hash as trigram_hash, select as select_trigram, trigrams,
+};
 
 #[derive(Clone, Copy, Debug)]
 pub enum Backend {

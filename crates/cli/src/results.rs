@@ -70,6 +70,21 @@ impl ResultSet {
         let start = if pos == 0 { 0 } else { self.parts[pos - 1].end };
         let existing = self.parts.get(pos).filter(|p| p.index == index);
         let end = existing.map_or(start, |p| p.end);
+        if let Some(part) = existing
+            && matches != 0
+            && end - start == bytes.len()
+        {
+            self.total = self.total - part.matches + matches;
+            self.parts[pos].matches = matches;
+            if &self.bytes[start..end] != bytes {
+                self.bytes[start..end].copy_from_slice(bytes);
+                self.change = Some(match self.change.take() {
+                    Some(prev) => prev.start.min(start)..prev.end.max(end),
+                    None => start..end,
+                });
+            }
+            return true;
+        }
         let length = self.bytes.len() - (end - start) + bytes.len();
         let entries =
             self.parts.len() - usize::from(existing.is_some()) + usize::from(matches != 0);
@@ -82,22 +97,13 @@ impl ResultSet {
         } else if matches == 0 {
             return true;
         }
-        let stop = if end - start == bytes.len() {
-            end
-        } else {
-            length
-        };
         self.change = Some(match self.change.take() {
-            Some(prev) => prev.start.min(start)..prev.end.max(stop).min(length),
-            None => start..stop,
+            Some(prev) => prev.start.min(start)..length,
+            None => start..length,
         });
-        if end - start == bytes.len() {
-            self.bytes[start..end].copy_from_slice(bytes);
-        } else {
-            self.bytes.splice(start..end, bytes.iter().copied());
-            for part in &mut self.parts[pos..] {
-                part.end = part.end - (end - start) + bytes.len();
-            }
+        self.bytes.splice(start..end, bytes.iter().copied());
+        for part in &mut self.parts[pos..] {
+            part.end = part.end - (end - start) + bytes.len();
         }
         if matches != 0 {
             self.parts.insert(

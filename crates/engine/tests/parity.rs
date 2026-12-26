@@ -31,6 +31,7 @@ fn check(pattern: &str, src: &[u8], widths: &[usize]) {
         for st in [
             Strategy::Auto,
             Strategy::First,
+            Strategy::Trigram,
             Strategy::Sparse,
             Strategy::Fused,
             Strategy::Filtered,
@@ -42,6 +43,9 @@ fn check(pattern: &str, src: &[u8], widths: &[usize]) {
             }
             if st == Strategy::Sparse && pattern == R {
                 assert_eq!(q.kind(), "ordered");
+            }
+            if !expected.is_empty() {
+                assert!(engine::Signature::build(src).candidate(&q));
             }
             for &width in widths {
                 assert_eq!(q.count(src).unwrap() as usize, expected.len());
@@ -147,4 +151,31 @@ fn adaptive_literals() {
     ] {
         check(p, &data, &[0, 511, 512, 513, 1024, 4093]);
     }
+}
+
+#[test]
+fn mandatory_trigrams() {
+    let mut src = vec![];
+    for i in 0..132 {
+        src.extend(vec![b'a'; i]);
+        src.extend_from_slice(b"\xffabcxyz abcxyz\nabc09x\nz\xc3\xa9a\n");
+    }
+    src.extend_from_slice(b"abcxyz");
+    for p in [
+        "abcxyz",
+        "abc[0-9]+x$",
+        "abc",
+        "absent",
+        "a{3}abc",
+        "éa",
+        "aaa",
+        "(?:abcxyz)?xyz",
+        "(?i)ABc",
+        "aa\\nbb",
+    ] {
+        check(p, &src, &[0, 31, 129]);
+    }
+    check(&"a".repeat(65), &src, &[0, 17]);
+    let query = Query::new("abcdef", Backend::default(), Strategy::Auto).unwrap();
+    assert!(!engine::Signature::build(b"").candidate(&query));
 }

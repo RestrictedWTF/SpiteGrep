@@ -11,3 +11,5 @@ Both modes share a least-recently-used budget, by default 16 MiB. Charge allocat
 ## Publishing edits
 
 Assign each answer a distinct process-local ID. Coalesce changes across sorted dirty files into a byte interval. A same-length edit changes just its segment. A size change also shifts the suffix, so extend the range through the new end. Clamp to the final length after shrinkage. Emit the range once alongside the complete cached answer. A clean hit carries an empty range. A fresh result after eviction has a new ID. The [shared channel](../../ipc/src/shared.md) uses IDs and intervals to avoid recopying unchanged bytes.
+
+B11 updates a surviving equal-size part in place. Compare that slice before copying. If its contents are identical, leave the pending patch unchanged. A changed matching-line count still updates the total.

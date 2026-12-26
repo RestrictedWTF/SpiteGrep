@@ -12,7 +12,7 @@ use std::{
     os::windows::fs::{MetadataExt, OpenOptionsExt},
     path::{Path, PathBuf},
     sync::{
-        Arc,
+        Arc, OnceLock,
         mpsc::{self, Receiver, Sender},
     },
     thread::{self, JoinHandle},
@@ -24,6 +24,7 @@ enum Contents {
 }
 
 struct Document {
+    signature: OnceLock<engine::Signature>,
     prefix: String,
     contents: Contents,
 }
@@ -50,6 +51,7 @@ impl Document {
         }
         Ok((
             Self {
+                signature: OnceLock::new(),
                 prefix: format!("{}:", path.display()),
                 contents: Contents::Owned(bytes),
             },
@@ -60,6 +62,7 @@ impl Document {
     fn load(path: &Path, stamp: Stamp, mapping: bool) -> io::Result<Self> {
         if mapping {
             return Ok(Self {
+                signature: OnceLock::new(),
                 prefix: format!("{}:", path.display()),
                 contents: Contents::Mapped(Mapping::open(path)?),
             });
@@ -73,11 +76,20 @@ impl Document {
         Ok(document)
     }
 
-    fn search(&self, query: &Arc<Query>, count: bool, out: &mut Vec<u8>) -> io::Result<u64> {
-        let bytes = match &self.contents {
+    fn bytes(&self) -> &[u8] {
+        match &self.contents {
             Contents::Owned(v) => v.as_slice(),
             Contents::Mapped(m) => m.data(),
-        };
+        }
+    }
+
+    fn index(&self) -> &engine::Signature {
+        self.signature
+            .get_or_init(|| engine::Signature::build(self.bytes()))
+    }
+
+    fn search(&self, query: &Arc<Query>, count: bool, out: &mut Vec<u8>) -> io::Result<u64> {
+        let bytes = self.bytes();
         if count {
             let n = query.count(bytes)?;
             if n != 0 {
@@ -164,7 +176,12 @@ fn partition(
     if count == 0 {
         return vec![];
     }
-    if !balanced || prefix[len] == 0 {
+    if balanced && prefix[len] == 0 {
+        return (0..count)
+            .map(|i| i * len / count..(i + 1) * len / count)
+            .collect();
+    }
+    if !balanced {
         let size = len.div_ceil(count);
         return (0..len)
             .step_by(size)
@@ -189,12 +206,44 @@ fn partition(
     ranges
 }
 
+fn weights(docs: &[Entry], ranges: &[Range<usize>]) -> Vec<u64> {
+    ranges
+        .iter()
+        .map(|r| docs[r.clone()].iter().map(|e| e.stamp.len).sum())
+        .collect()
+}
+
+fn stable(ranges: &[Range<usize>], weights: &[u64], length: impl Fn(usize) -> u64) -> bool {
+    if ranges.len() < 2 {
+        return true;
+    }
+    let total: u64 = weights.iter().sum();
+    if total == 0 {
+        return false;
+    }
+    let len = ranges.last().unwrap().end;
+    let count = ranges.len();
+    let mut prefix = 0;
+    for (i, r) in ranges[..count - 1].iter().enumerate() {
+        prefix += weights[i];
+        let target = (total as u128 * (i + 1) as u128 / count as u128) as u64;
+        let d = prefix.abs_diff(target);
+        if r.len() > 1 && (prefix - length(r.end - 1)).abs_diff(target) <= d
+            || r.end < len - (count - i - 1) && (prefix + length(r.end)).abs_diff(target) <= d
+        {
+            return false;
+        }
+    }
+    true
+}
+
 struct Request {
     docs: Arc<Vec<Entry>>,
     range: Range<usize>,
     query: Arc<Query>,
     count: bool,
     capture: bool,
+    indexed: bool,
     out: Vec<u8>,
 }
 
@@ -222,12 +271,16 @@ impl Worker {
                 query,
                 count,
                 capture,
+                indexed,
                 mut out,
             } in rx
             {
                 out.clear();
                 let mut parts = vec![];
                 let n = range.try_fold(0u64, |n, index| -> io::Result<_> {
+                    if indexed && !docs[index].document.index().candidate(&query) {
+                        return Ok(n);
+                    }
                     let matches = docs[index].document.search(&query, count, &mut out)?;
                     if capture && matches != 0 {
                         parts.push(Part {
@@ -267,6 +320,7 @@ pub struct Options {
     pub workers: usize,
     pub mapping: bool,
     pub balanced: bool,
+    pub index: bool,
     pub counts: bool,
     pub lines: bool,
     pub limit: usize,
@@ -284,6 +338,7 @@ pub struct Tree {
     pool: Vec<Worker>,
     docs: Arc<Vec<Entry>>,
     ranges: Vec<Range<usize>>,
+    weights: Vec<u64>,
 }
 
 impl Tree {
@@ -305,8 +360,12 @@ impl Tree {
                     group
                         .iter()
                         .map(|(path, stamp)| {
+                            let document = Arc::new(Document::load(path, *stamp, mapping)?);
+                            if options.index {
+                                document.index();
+                            }
                             Ok(Entry {
-                                document: Arc::new(Document::load(path, *stamp, mapping)?),
+                                document,
                                 path: path.clone(),
                                 stamp: *stamp,
                             })
@@ -332,6 +391,7 @@ impl Tree {
             scratch: vec![],
             spare: vec![],
             pool,
+            weights: weights(&docs, &ranges),
             docs: Arc::new(docs),
             ranges,
         })
@@ -438,7 +498,6 @@ impl Tree {
 
     fn update(&mut self, known: &[(usize, &Path)]) -> io::Result<(usize, usize, u64)> {
         let mut batch = Vec::with_capacity(known.len());
-        let mut resized = false;
         let mut bytes = 0;
         for &(i, relative) in known {
             let mut current = self.root.clone();
@@ -453,9 +512,12 @@ impl Tree {
             }
             let reusable = self.spare.pop().unwrap_or_default();
             let (doc, stamp) = Document::read(&self.docs[i].path, reusable)?;
-            resized |= stamp.len != self.docs[i].stamp.len;
             bytes += stamp.len;
             batch.push((i, Arc::new(doc), stamp));
+        }
+        let mut resized = false;
+        for &(i, _, stamp) in &batch {
+            resized |= self.resize(i, stamp.len);
         }
         let docs = Arc::make_mut(&mut self.docs);
         for (i, document, stamp) in batch {
@@ -473,9 +535,27 @@ impl Tree {
             self.results.mark(i);
         }
         if resized {
-            self.ranges = self.ranges(&self.docs);
+            let updated = Arc::clone(&self.docs);
+            self.rebalance(&updated);
         }
         Ok((known.len(), 0, bytes))
+    }
+
+    fn resize(&mut self, index: usize, length: u64) -> bool {
+        let old = self.docs[index].stamp.len;
+        if old == length {
+            return false;
+        }
+        let slot = self.ranges.partition_point(|r| r.end <= index);
+        self.weights[slot] = self.weights[slot] - old + length;
+        true
+    }
+
+    fn rebalance(&mut self, docs: &[Entry]) {
+        if self.options.balanced && !stable(&self.ranges, &self.weights, |i| docs[i].stamp.len) {
+            self.ranges = self.ranges(docs);
+            self.weights = weights(docs, &self.ranges);
+        }
     }
 
     fn reconcile(&mut self, changes: &Changes) -> io::Result<(usize, usize, u64)> {
@@ -521,11 +601,19 @@ impl Tree {
         }
         let removed = self.docs.len() - retained;
         if loaded != 0 || removed != 0 {
-            let ranges = self.ranges(&next);
-            while self.pool.len() < ranges.len() {
-                self.pool.push(Worker::start()?);
+            if removed != 0 || retained != next.len() {
+                let ranges = self.ranges(&next);
+                while self.pool.len() < ranges.len() {
+                    self.pool.push(Worker::start()?);
+                }
+                self.weights = weights(&next, &ranges);
+                self.ranges = ranges;
+            } else {
+                for &i in &dirty {
+                    self.resize(i, next[i].stamp.len);
+                }
+                self.rebalance(&next);
             }
-            self.ranges = ranges;
             if changes.lost || removed != 0 || retained != next.len() {
                 self.results = Results::default();
             } else {
@@ -540,11 +628,7 @@ impl Tree {
 
     pub fn layout(&self) -> String {
         let mut output = String::from("layout");
-        for range in &self.ranges {
-            let bytes = self.docs[range.clone()]
-                .iter()
-                .map(|e| e.stamp.len)
-                .sum::<u64>();
+        for (range, bytes) in self.ranges.iter().zip(&self.weights) {
             output.push_str(&format!("\t{}:{bytes}", range.len()));
         }
         output
@@ -593,6 +677,7 @@ impl Tree {
                 query: q.clone(),
                 count,
                 capture: enabled,
+                indexed: self.options.index,
                 out: std::mem::take(&mut worker.buffer),
             };
             if worker.requests.as_ref().unwrap().send(r).is_err() {
@@ -629,6 +714,43 @@ mod tests {
     use super::*;
     use engine::{Backend, Strategy};
     #[test]
+    fn stable_cuts_agree_with_full_partition() {
+        let mut state = 101u64;
+        for n in 2..48 {
+            for k in 1..=n.min(12) {
+                let mut data: Vec<_> = (0..n)
+                    .map(|_| {
+                        state = state.wrapping_mul(6364136223846793005).wrapping_add(1);
+                        (state >> 32) % 16
+                    })
+                    .collect();
+                let ranges = partition(data.iter().copied(), k, true);
+                for i in 0..n {
+                    let old = data[i];
+                    data[i] = (old + i as u64) % 17;
+                    let sums: Vec<_> = ranges
+                        .iter()
+                        .map(|r| data[r.clone()].iter().sum())
+                        .collect();
+                    if stable(&ranges, &sums, |j| data[j]) {
+                        assert_eq!(ranges, partition(data.iter().copied(), k, true));
+                    }
+                    data[i] = old;
+                }
+            }
+        }
+        assert!(stable(&[0..2, 2..4], &[21, 20], |i| if i == 0 {
+            11
+        } else {
+            10
+        }));
+        assert!(!stable(&[0..2, 2..4], &[100, 20], |i| if i == 0 {
+            90
+        } else {
+            10
+        }));
+    }
+    #[test]
     fn lost_events_replace_equal_stamp_and_cached_bytes() {
         let root = std::env::temp_dir().join(format!("b9-lost-{}", std::process::id()));
         fs::create_dir(&root).unwrap();
@@ -641,6 +763,7 @@ mod tests {
                 workers: 1,
                 mapping: false,
                 balanced: true,
+                index: false,
                 counts: true,
                 lines: true,
                 limit: 1024,

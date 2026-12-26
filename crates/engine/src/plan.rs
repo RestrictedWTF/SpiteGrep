@@ -122,6 +122,9 @@ pub(crate) struct Ordered {
 }
 
 impl Ordered {
+    pub(crate) fn prefixes(&self) -> [&[u8]; 2] {
+        [&self.left.prefix, &self.right.prefix]
+    }
     pub(crate) fn matches(&self, line: &[u8], hit: usize) -> bool {
         let Some(i) = self.left.first(line) else {
             return false;
@@ -188,7 +191,12 @@ pub(crate) fn compile(pattern: &str) -> Option<Plan> {
     })
 }
 
-pub(crate) fn required(pattern: &str) -> Option<memchr::memmem::Finder<'static>> {
+pub(crate) struct Anchor {
+    pub finder: memchr::memmem::Finder<'static>,
+    pub exact: bool,
+    pub offset: usize,
+}
+pub(crate) fn required(pattern: &str) -> Option<Anchor> {
     let hir = regex_syntax::parse(pattern).ok()?;
     let parts = match hir.kind() {
         HirKind::Literal(_) => std::slice::from_ref(&hir),
@@ -202,5 +210,9 @@ pub(crate) fn required(pattern: &str) -> Option<memchr::memmem::Finder<'static>>
             _ => None,
         })
         .max_by_key(|s| s.len())?;
-    Some(memchr::memmem::Finder::new(literal).into_owned())
+    Some(Anchor {
+        finder: memchr::memmem::Finder::new(literal).into_owned(),
+        exact: matches!(hir.kind(), HirKind::Literal(_)),
+        offset: scan::select_trigram(literal),
+    })
 }

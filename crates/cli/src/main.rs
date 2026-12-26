@@ -28,9 +28,11 @@ fn run() -> Result<bool, Box<dyn std::error::Error>> {
     let mut stop = false;
     let mut schedule = None;
     let mut tree = false;
+    let mut index = false;
     let mut stream = false;
     let mut mapping = false;
     let mut workers = 1;
+    let mut auto = true;
     let mut dynamic = true;
     let mut size = 256 * 1024;
     let mut backend = Backend::default();
@@ -46,6 +48,7 @@ fn run() -> Result<bool, Box<dyn std::error::Error>> {
                 "--schedule=queue" => dynamic = true,
                 "--session" => session = true,
                 "--tree" => tree = true,
+                "--trigram-index" => index = true,
                 "--schedule=bytes" => schedule = Some(true),
                 "--schedule=files" => schedule = Some(false),
                 "--cached" => cached = true,
@@ -82,6 +85,7 @@ fn run() -> Result<bool, Box<dyn std::error::Error>> {
                 }
                 "--no-config" | "--color=never" | "--no-ignore" | "-a" | "--text" => (),
                 flag if flag.starts_with("-j") => {
+                    auto = false;
                     workers = flag[2..].parse::<usize>()?;
                     if !(1..=64).contains(&workers) {
                         return Err("expected -j1 through -j64".into());
@@ -101,7 +105,7 @@ fn run() -> Result<bool, Box<dyn std::error::Error>> {
                 }
                 "-h" | "--help" => {
                     println!(
-                        "spitegrep [-c] [-jN] [--schedule=queue|static] [--buffer-kib=N] [--mmap] [--backend=archmage|scalar|ispc|highway] [--strategy=auto|first|sparse|fused|filtered|regex] PATTERN [PATH|-]\nspitegrep --session [--no-mmap] FILE\nspitegrep --session --tree [-jN] [--mmap] [--cache-counts] [--cache-lines] [--cache-mib=N] [--cache-queries=N] [--watch|--no-watch] DIR\nspitegrep --serve=NAME [-jN] [--cache-counts] [--cache-lines] [--cache-mib=N] [--cache-queries=N] [--watch|--no-watch] DIR\nspitegrep --connect=NAME [--shared] [-c] [--changed=RELATIVE_FILE|--cached] PATTERN\nspitegrep --connect=NAME --shared --session\nspitegrep --connect=NAME --stop\nTree snapshots accept refresh or refresh<TAB>FILE. Scheduling: --schedule=bytes (default) or --schedule=files. Services watch by default. Use --no-watch for metadata checks. Tree sessions use auto<TAB>count|lines<TAB>regex to refresh. Result caches share a 16 MiB default budget.\nTree mode snapshots regular files in memory. Use refresh to pick up edits. --mmap holds read handles on stable tree files.\nSingle-file mode maps a stable file and holds a read lock. Send count<TAB>regex, lines<TAB>regex, release, reload or quit. --no-mmap reopens the file per request.\nLF text search. Directories skip dot entries and reparse points, with no ignore processing. Use --mmap only with stable files. Single-file mapping requires -j1. ISPC and Highway require a native build."
+                        "spitegrep [-c] [-jN] [--schedule=queue|static] [--buffer-kib=N] [--mmap] [--backend=archmage|scalar|ispc|highway] [--strategy=auto|trigram|first|sparse|fused|filtered|regex] PATTERN [PATH|-]\nspitegrep --session [--no-mmap] FILE\nspitegrep --session --tree [-jN] [--mmap] [--cache-counts] [--cache-lines] [--cache-mib=N] [--cache-queries=N] [--trigram-index] [--watch|--no-watch] DIR\nspitegrep --serve=NAME [-jN] [--cache-counts] [--cache-lines] [--cache-mib=N] [--cache-queries=N] [--trigram-index] [--watch|--no-watch] DIR\nspitegrep --connect=NAME [--shared] [-c] [--changed=RELATIVE_FILE|--cached] PATTERN\nspitegrep --connect=NAME --shared --session\nspitegrep --connect=NAME --stop\nTree snapshots accept refresh or refresh<TAB>FILE. Scheduling: --schedule=bytes (default) or --schedule=files. Services watch by default. Use --no-watch for metadata checks. Tree sessions use auto<TAB>count|lines<TAB>regex to refresh. Result caches share a 16 MiB default budget.\nTree mode snapshots regular files in memory. Use refresh to pick up edits. --mmap holds read handles on stable tree files.\nSingle-file mode maps a stable file and holds a read lock. Send count<TAB>regex, lines<TAB>regex, release, reload or quit. --no-mmap reopens the file per request.\nLF text search. Automatic workers for trees and large files. Use -j1 to force serial search. Directories skip dot entries and reparse points, with no ignore processing. Use --mmap only with stable files. Single-file mapping requires -j1. ISPC and Highway require a native build."
                     );
                     return Ok(true);
                 }
@@ -112,6 +116,7 @@ fn run() -> Result<bool, Box<dyn std::error::Error>> {
                     strategy = match &flag[11..] {
                         "auto" => Strategy::Auto,
                         "first" => Strategy::First,
+                        "trigram" => Strategy::Trigram,
                         "sparse" => Strategy::Sparse,
                         "fused" => Strategy::Fused,
                         "filtered" => Strategy::Filtered,
@@ -126,8 +131,8 @@ fn run() -> Result<bool, Box<dyn std::error::Error>> {
         }
     }
 
-    if capacity.is_some() && (client.is_some() || !(tree || server.is_some())) {
-        return Err("query capacity requires a tree session or service".into());
+    if (index || capacity.is_some()) && (client.is_some() || !(tree || server.is_some())) {
+        return Err("trigram index and query capacity require a tree session or service".into());
     }
     if let Some(name) = client {
         if server.is_some()
@@ -218,8 +223,15 @@ fn run() -> Result<bool, Box<dyn std::error::Error>> {
         }
         let mode = if tree {
             session::Mode::Tree(tree::Options {
-                workers,
+                workers: if auto {
+                    std::thread::available_parallelism()
+                        .map_or(1, usize::from)
+                        .min(24)
+                } else {
+                    workers
+                },
                 mapping,
+                index,
                 balanced: schedule.unwrap_or(true),
                 counts: cache,
                 lines,
@@ -260,7 +272,20 @@ fn run() -> Result<bool, Box<dyn std::error::Error>> {
         backend,
         strategy,
     )?;
+    let path = args.get(1).filter(|p| *p != "-").map(Path::new);
+    if auto
+        && !mapping
+        && let Some(p) = path
+        && let Ok(meta) = p.metadata()
+    {
+        workers = input::parallelism(
+            std::thread::available_parallelism().map_or(1, usize::from),
+            meta.is_dir(),
+            meta.len(),
+        );
+    }
     let job = input::Job {
+        auto,
         query,
         count,
         size,
@@ -268,7 +293,6 @@ fn run() -> Result<bool, Box<dyn std::error::Error>> {
         dynamic,
         mapping,
     };
-    let path = args.get(1).filter(|p| *p != "-").map(Path::new);
     let mut output = BufWriter::with_capacity(128 * 1024, io::stdout().lock());
     let n = job.run(path, &mut output)?;
     output.flush()?;

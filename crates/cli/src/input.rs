@@ -9,11 +9,20 @@ use std::{
     thread,
 };
 
+pub fn parallelism(cpus: usize, directory: bool, len: u64) -> usize {
+    if directory {
+        cpus.clamp(1, 24)
+    } else {
+        cpus.min((len / (4 * 1024 * 1024)) as usize).clamp(1, 8)
+    }
+}
+
 pub struct Job {
     pub query: Query,
     pub count: bool,
     pub size: usize,
     pub workers: usize,
+    pub auto: bool,
     pub dynamic: bool,
     pub mapping: bool,
 }
@@ -211,7 +220,24 @@ impl Job {
                 return ordered(chunks, out, |chunk, bytes| self.files(chunk, bytes));
             }
             if self.mapping || self.workers > 1 {
-                let file = File::options().read(true).share_mode(1).open(path)?;
+                let file = match File::options().read(true).share_mode(1).open(path) {
+                    Err(e)
+                        if self.auto
+                            && !self.mapping
+                            && e.raw_os_error()
+                                == Some(
+                                    windows_sys::Win32::Foundation::ERROR_SHARING_VIOLATION as i32,
+                                ) =>
+                    {
+                        let n =
+                            self.stream(File::open(path)?, &mut vec![0; self.size], b"", out)?;
+                        if self.count && n > 0 {
+                            writeln!(out, "{n}")?;
+                        }
+                        return Ok(n);
+                    }
+                    result => result?,
+                };
                 let meta = file.metadata()?;
                 if !meta.is_file() {
                     return Err(io::Error::other("expected regular file"));
@@ -246,7 +272,17 @@ impl Job {
                     })?
                 }
             } else {
-                self.stream(File::open(path)?, &mut vec![0; self.size], b"", out)?
+                self.stream(
+                    File::options()
+                        .read(true)
+                        .custom_flags(
+                            windows_sys::Win32::Storage::FileSystem::FILE_FLAG_SEQUENTIAL_SCAN,
+                        )
+                        .open(path)?,
+                    &mut vec![0; self.size],
+                    b"",
+                    out,
+                )?
             }
         } else {
             if self.mapping {
@@ -259,4 +295,14 @@ impl Job {
         }
         Ok(n)
     }
+}
+
+#[test]
+fn worker_budget() {
+    assert_eq!(parallelism(64, true, 0), 24);
+    assert_eq!(parallelism(2, true, 0), 2);
+    assert_eq!(parallelism(24, false, 8 * 1024 * 1024 - 1), 1);
+    assert_eq!(parallelism(24, false, 8 * 1024 * 1024), 2);
+    assert_eq!(parallelism(1, false, 1 << 30), 1);
+    assert_eq!(parallelism(24, false, 1 << 30), 8);
 }

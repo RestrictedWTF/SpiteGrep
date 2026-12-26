@@ -370,3 +370,25 @@ fn byte_partition_preserves_output() {
     }
     fs::remove_dir(root).unwrap();
 }
+
+#[test]
+fn index_tracks_replaced_files() {
+    let root = std::env::temp_dir().join(format!("spite-index-{}", std::process::id()));
+    fs::create_dir(&root).unwrap();
+    let path = root.join("sample");
+    fs::write(&path, b"before").unwrap();
+    let mut c = Client::spawn(
+        root.clone(),
+        &["--tree", "--trigram-index", "--cache-lines"],
+    );
+    c.check_tree("lines\tafter", 0, b"");
+    fs::write(&path, b"after").unwrap();
+    assert_eq!(c.send("refresh\tsample"), "refreshed\t1\t0\t5\n");
+    let result = format!("{}:after\n", path.display());
+    c.check_tree("lines\tafter", 1, result.as_bytes());
+    c.check_tree("lines\t^after$", 1, result.as_bytes());
+    c.check_tree("lines\tbefore", 0, b"");
+    c.finish(false);
+    fs::remove_file(path).unwrap();
+    fs::remove_dir(root).unwrap();
+}

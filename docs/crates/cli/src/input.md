@@ -13,3 +13,7 @@ Parallel workers buffer their entire output before merging. Peak memory can grow
 The [tree session](tree.md) reuses the same traversal function. Both paths apply the same filename and reparse-point exclusions before sorting.
 
 B8 passes the metadata already obtained during enumeration to the traversal callback. Tree refresh can compare stamps without opening unchanged files individually. The one-shot callbacks retain their previous behavior.
+
+## Automatic workers
+
+For a directory use the available logical CPU count capped at 24. For a single streamed file budget one worker per full 4 MiB, clamped to one through eight and limited by CPU availability. Thus the second worker starts at 8 MiB. Serial file input requests Windows sequential scan. If a writer prevents the automatic read guard, fall back to ordinary streaming. Explicit parallel or mapped requests keep strict sharing. Single-file mappings and stdin never gain automatic workers.

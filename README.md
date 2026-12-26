@@ -2,6 +2,8 @@
 
 An experimental Rust search command for LF-delimited files, source trees and stdin on Windows x64. Archmage handles SIMD filtering by default. ISPC and Google Highway are optional comparison backends.
 
+[B11](docs/research/b11/README.md) won all four Blood CLI cases by median on an i7-14650HX in two run orders, with fresh processes and application caches disabled. Literal count took **14.99 ms** against bgrep’s **15.64 ms**. Automatic workers cut the default 10,000-file search to **33.06 ms** against **44.06 ms**. The report also covers the optional trigram index and a missed latency target. Hot edits took **79.8 µs median and 167.6 µs p95** with a resident client.
+
 On an i7-14650HX, SpiteGrep B3 counted lines matching `ERROR|WARN` on a 50 MB log in **15.00 ms**. The same one-worker run measured **16.09 ms** for bgrep 0.1.9 and **31.61 ms** for ripgrep 16. The report includes a replication, process overhead and recursive searches of 1,029 source files across three public projects.
 
 B4 adds adaptive SIMD probes. On a 725-file CPython source subset, the one-worker literal count fell from **24.41 ms** with B3 to **22.39 ms**. The [B4 report](docs/research/b4/README.md) includes the repeat, four-worker results and measured Windows startup and read costs.
@@ -31,7 +33,7 @@ cargo build --locked --release
 .\target\release\spitegrep.exe 'svc-(0[0-9]|1[0-5]).*ms=[89][0-9]{2}' .\app.log
 ```
 
-The [command](docs/crates/cli/src/main.md) writes each matching line once. It uses the Rust bytes regex engine for patterns without a specialized search plan. Directory searches skip dot entries and reparse points. Ignore files and binary detection are unsupported. Use the default single worker to stream output, or opt into ordered parallel search with `-jN`. Each worker buffers its results before merging.
+The [command](docs/crates/cli/src/main.md) writes each matching line once. It uses the Rust bytes regex engine for patterns without a specialized search plan. Directory searches skip dot entries and reparse points. Ignore files and binary detection are unsupported. Directories and large files use automatic parallelism. Use `-j1` for streaming output or `-jN` to set the worker budget. Parallel workers buffer their results before merging. Tree sessions and services also accept `--trigram-index` to filter files on new queries.
 
 For repeated searches on a stable file, send tab-separated commands to a session. PowerShell inserts a tab with `` `t `` inside double quotes.
 

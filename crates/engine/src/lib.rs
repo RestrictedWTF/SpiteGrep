@@ -1,4 +1,6 @@
+mod index;
 mod plan;
+pub use index::Signature;
 
 use memchr::{memchr, memchr_iter, memrchr};
 use plan::{Check, Plan};
@@ -15,6 +17,7 @@ pub enum Strategy {
     Fused,
     Filtered,
     Reference,
+    Trigram,
 }
 
 struct Short {
@@ -36,7 +39,7 @@ impl Short {
 pub struct Query {
     regex: Regex,
     plan: Option<Plan>,
-    required: Option<memchr::memmem::Finder<'static>>,
+    required: Option<plan::Anchor>,
     backend: Backend,
     strategy: Strategy,
 }
@@ -49,7 +52,11 @@ impl Query {
         } else {
             plan::compile(pattern)
         };
-        let required = if plan.is_none() && matches!(strategy, Strategy::Auto | Strategy::First) {
+        let required = if plan.is_none()
+            && matches!(
+                strategy,
+                Strategy::Auto | Strategy::First | Strategy::Trigram
+            ) {
             plan::required(pattern)
         } else {
             None
@@ -141,17 +148,71 @@ impl Query {
                 self.fast::<false>(plan, src, emit)
             };
         }
-        if let Some(finder) = &self.required {
+        if let Some(anchor) = &self.required {
+            let finder = &anchor.finder;
+            let needle = finder.needle();
+            if src.len() < needle.len() {
+                return Ok(0);
+            }
+            if (self.strategy == Strategy::Trigram
+                || (self.strategy == Strategy::Auto && src.len() < 4096))
+                && let Backend::Archmage(token) = self.backend
+                && needle.len() <= 64
+            {
+                let skip = anchor.offset;
+                let key = needle[skip..skip + 3].try_into().unwrap();
+                let mut floor = 0;
+                let mut total = 0;
+                let short = (needle.len() <= 8).then(|| Short::new(needle));
+                let visit = |at: usize| {
+                    if at < floor {
+                        return Ok(());
+                    }
+                    let tail = &src[at..];
+                    let hit = if let Some(short) = &short
+                        && let Some(w) = tail.first_chunk::<8>()
+                    {
+                        u64::from_le_bytes(*w) & short.mask == short.value
+                    } else {
+                        tail.starts_with(needle)
+                    };
+                    if !hit {
+                        return Ok(());
+                    }
+                    let after = at + needle.len();
+                    let end = memchr(10, &src[after..]).map_or(src.len(), |n| after + n);
+                    if COUNT && anchor.exact {
+                        total += 1;
+                    } else {
+                        let start = memrchr(10, &src[floor..at]).map_or(floor, |n| floor + n + 1);
+                        let line = &src[start..end];
+                        if anchor.exact || self.regex.is_match(line) {
+                            total += 1;
+                            emit(line)?;
+                        }
+                    }
+                    floor = end + 1;
+                    Ok::<(), io::Error>(())
+                };
+                let n = src.len() - needle.len() + 1;
+                scan::trigrams(token, &src[skip..skip + n + 2], key, visit)?;
+                return Ok(total);
+            }
             let mut total = 0;
             let mut floor = 0;
             while let Some(i) = finder.find(&src[floor..]) {
                 let at = floor + i;
-                let start = memrchr(10, &src[floor..at]).map_or(floor, |p| floor + p + 1);
-                let end = memchr(10, &src[at..]).map_or(src.len(), |p| at + p);
-                let line = &src[start..end];
-                if self.regex.is_match(line) {
+                let after = at + needle.len();
+                let end = memchr(10, &src[after..]).map_or(src.len(), |p| after + p);
+                if COUNT && anchor.exact {
                     total += 1;
-                    emit(line)?;
+                } else {
+                    let start = memrchr(10, &src[floor..at]).map_or(floor, |p| floor + p + 1);
+                    let line = &src[start..end];
+                    if anchor.exact || self.regex.is_match(line) {
+                        total += 1;
+                        emit(line)?;
+                    }
                 }
                 if end == src.len() {
                     break;

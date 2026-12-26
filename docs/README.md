@@ -81,3 +81,9 @@
 - [Shared output decision](decisions/0010-delivery.md), [transport](crates/ipc/src/lib.md), [mapped replies](crates/ipc/src/shared.md) and [dirty ranges](crates/cli/src/results.md)
 - [Batch updates](crates/cli/src/tree.md), [client commands](crates/cli/src/main.md), [sessions](crates/cli/src/session.md) and [service tests](crates/cli/tests/service.md)
 - [Edit fixtures](tools/lab/b10.md), [delivery benchmark](tools/bench/src/delivery.md), [statistics](tools/lab/b10stats.md) and [measurements](research/b10/README.md)
+
+## B11
+
+- [Automatic workers and filtering](decisions/0011-parallelism.md), [input](crates/cli/src/input.md), [ranges](crates/cli/src/tree.md) and [results](crates/cli/src/results.md)
+- [SIMD probes](crates/scan/src/trigram.md), [signatures](crates/engine/src/index.md), [plans](crates/engine/src/plan.md) and [parity](crates/engine/tests/parity.md)
+- [Fresh commands](tools/lab/b11.md), [service launcher](tools/bench/src/delivery.md), [resize audit](tools/lab/b11cuts.md), [analysis](tools/lab/b11stats.md) and [measurements](research/b11/README.md)

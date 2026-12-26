@@ -1,0 +1,7 @@
+# Per-document trigram signatures
+
+[Source](../../../../crates/engine/src/index.rs) · [Tree ownership](../../cli/src/tree.md)
+
+Hash every overlapping three-byte window into a bit array. Round one bit per byte up to a power of two with an eight-byte minimum and 32 KiB maximum per document. The [vector builder](../../scan/src/trigram.md) uses a wrapping 32-bit multiply and high bits. Check at most the last 24 windows per required string. Collisions, saturation, cross-line windows and ignored windows can only admit extra documents.
+
+An exact or mandatory string needs all tested bits. Either alternative may qualify for a literal pair. Both ordered prefixes must qualify. A short string or unsupported expression cannot exclude a file. This scalar test precedes the ordinary search, which can use SIMD and always verifies candidates. No postings, answer bytes or positions live in this index.

@@ -285,3 +285,22 @@ if ($LASTEXITCODE) { throw 'delivery' }
 ```
 
 Compare target/b10/fixtures.csv with the [archived manifest](../../research/b10/fixtures.csv) before comparing timings. One current shared arm needs only the B10 build and prepared inputs. Run `target/release/launch.exe 8,10,12,14 360 1011 delivery target/release/spitegrep.exe cpython shared mixed` followed by `python tools/lab/b10.py verify`. To regenerate the analysis from the archived CSV files, run `python tools/lab/b10stats.py docs/research/b10`.
+
+## B11
+
+Prepare the three B10 fixtures as above. Copy a preserved native release CLI from `d6bebfe` into `target/b11/spitegrep.exe`. Set `$bg` to the full path of the packaged Windows bgrep 0.1.9 executable. Use the same Windows native environment, `RUSTFLAGS=-C target-cpu=x86-64-v3`, ISPC and Highway as B10. The runner expects CPU 8 for the serial trials and CPUs 8, 10, 12 and 14 for the service. Leave default tree commands unrestricted.
+
+```powershell
+cargo build --release --locked --features native -p spitegrep -p bench
+if ($LASTEXITCODE) { throw 'build' }
+python tools/lab/b11.py $bg
+if ($LASTEXITCODE) { throw 'fresh commands' }
+python tools/lab/b11stats.py run
+if ($LASTEXITCODE) { throw 'service' }
+python tools/lab/b11stats.py colocated
+if ($LASTEXITCODE) { throw 'scheduling control' }
+python tools/lab/b11cuts.py
+if ($LASTEXITCODE) { throw 'resize audit' }
+```
+
+The [fresh suite](b11.md) creates or checks generated inputs and records SHA-256 digests. The [service suite](b11stats.md) checks the same binaries, edits disposable B10 trees and verifies restoration. Avoid concurrent changes to these fixtures. Use `python tools/lab/b11stats.py docs/research/b11` to regenerate both summaries offline. See [results](../../research/b11/README.md).
