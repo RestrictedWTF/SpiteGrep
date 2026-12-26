@@ -41,33 +41,5 @@ function Close-SpiteGrep {
     $Session.Dispose()
 }
 
-function Invoke-SpiteGrep {
-    [CmdletBinding()]
-    param(
-        [Parameter(Mandatory,Position=0)][AllowEmptyString()][string]$Pattern,
-        [Parameter(Position=1)][string]$Path = '.',
-        [string]$Glob,
-        [ValidateRange(0,64)][int]$Workers = 0,
-        [switch]$Count,
-        [switch]$IgnoreCase,
-        [switch]$Fixed,
-        [switch]$LineNumber,
-        [switch]$Hidden,
-        [switch]$NoIgnore,
-        [switch]$Text,
-        [switch]$Bytes
-    )
-    $provider = $null
-    $drive = $null
-    $root = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($Path, [ref]$provider, [ref]$drive)
-    if ($provider.Name -ne 'FileSystem') { throw 'Expected a filesystem path.' }
-    $flags = [int]$Count.IsPresent + 2*[int]$IgnoreCase.IsPresent + 4*[int]$Fixed.IsPresent + 8*[int]$LineNumber.IsPresent +
-        16*[int]$Hidden.IsPresent + 32*[int]$NoIgnore.IsPresent + 64*[int]$Text.IsPresent
-    $data = [SpiteGrep.Session]::SearchPath($root, $Pattern, $Glob, $flags, $Workers)
-    if ($Bytes) { return ,$data }
-    if ($data.Length) {
-        [Text.Encoding]::UTF8.GetString($data, 0, $data.Length - 1).Split([char]10)
-    }
-}
-
-Export-ModuleMember -Function Open-SpiteGrep, Find-SpiteGrep, Close-SpiteGrep, Invoke-SpiteGrep
+Import-Module -Assembly ([SpiteGrep.Session].Assembly) -Cmdlet Invoke-SpiteGrep -Scope Local -ErrorAction Stop
+Export-ModuleMember -Function Open-SpiteGrep, Find-SpiteGrep, Close-SpiteGrep -Cmdlet Invoke-SpiteGrep

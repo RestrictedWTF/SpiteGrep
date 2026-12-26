@@ -179,3 +179,7 @@
 
 - [Decision](decisions/0026-disk.md), [Rust disk API](crates/cli/src/disk.md), [C ABI](crates/native/include/spitegrep.md#b26), [implementation](crates/native/src/lib.md#b26), [binding](tools/pwsh/Session.md#b26), [module](tools/pwsh/SpiteGrep.md#b26) and [module checks](tools/pwsh/test.md#b26)
 - [Rust example](crates/native/examples/path.md), [C, PowerShell and Python drivers](tools/lab/b26.md), [build](tools/lab/b26build.md), [commands](tools/lab/README.md#b26) and [report](research/b26/README.md)
+
+## B27
+
+- [Decision](decisions/0027-cmdlet.md), [compiled command](tools/pwsh/Session.md#b27), [module](tools/pwsh/SpiteGrep.md#b27), [drivers](tools/lab/b27.md), [commands](tools/lab/README.md#b27) and [results](research/b27/README.md)

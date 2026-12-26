@@ -42,3 +42,7 @@ Use two folded SIMD probes, conservative Unicode fallback and a line counter tha
 ## B26 · Search a path from a running application
 
 Use the CLI's new traversal, binary and case handling from Rust, a C static library or DLL, and PowerShell without an open snapshot. Check startup removal with the filesystem work inside the timer. See [design](../decisions/0026-disk.md) and [results](../research/b26/README.md).
+
+## B27 · Compile the fresh PowerShell command
+
+Measure parameter binding, first-use costs and steady-state counts with equal-size edits across three input sizes. Keep the [raw evidence](../research/b27/README.md) separate from session benchmarks.

@@ -603,3 +603,16 @@ python tools/lab/b26.py docs/research/b26
 ```
 
 Each timing run starts with validation. The final command regenerates the summary from archived durations. Paths are absolute in host outputs and change the result digests on another checkout. The native drivers use narrow Windows argv and require a checkout path representable by the host encoding. Use UTF-8 in the C ABI.
+
+## B27
+
+Keep the module from commit e0781db in target/b26/old/SpiteGrep. Build the new binding using the same DLL. The runner compares the DLL bytes before starting. Use the same release environment as B26 and a fresh shell.
+
+```powershell
+./tools/pwsh/build.ps1
+./tools/pwsh/test.ps1
+python tools/lab/b27.py target/b26/old/SpiteGrep target/embed/SpiteGrep target/b27/host
+python tools/lab/b27.py docs/research/b27
+```
+
+If rebuilding in separate checkout paths changes the DLL digest, use a copy of the same B26-compatible DLL for both modules. All native code is unchanged in B27.

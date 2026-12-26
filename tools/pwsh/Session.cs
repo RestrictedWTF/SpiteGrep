@@ -133,3 +133,44 @@ namespace SpiteGrep {
         }
     }
 }
+
+namespace SpiteGrep {
+    using System.Management.Automation;
+
+    [Cmdlet(VerbsLifecycle.Invoke, "SpiteGrep")]
+    [OutputType(typeof(byte[]), typeof(string))]
+    public sealed class InvokeSpiteGrepCommand : PSCmdlet {
+        [Parameter(Mandatory = true, Position = 0)]
+        [AllowEmptyString]
+        public string Pattern { get; set; }
+
+        [Parameter(Position = 1)]
+        [ValidateNotNullOrEmpty]
+        public string Path { get; set; } = ".";
+
+        [Parameter] public string Glob { get; set; }
+        [Parameter] [ValidateRange(0, 64)] public int Workers { get; set; }
+        [Parameter] public SwitchParameter Count { get; set; }
+        [Parameter] public SwitchParameter IgnoreCase { get; set; }
+        [Parameter] public SwitchParameter Fixed { get; set; }
+        [Parameter] public SwitchParameter LineNumber { get; set; }
+        [Parameter] public SwitchParameter Hidden { get; set; }
+        [Parameter] public SwitchParameter NoIgnore { get; set; }
+        [Parameter] public SwitchParameter Text { get; set; }
+        [Parameter] public SwitchParameter Bytes { get; set; }
+
+        protected override void ProcessRecord() {
+            ProviderInfo provider;
+            PSDriveInfo drive;
+            string root = SessionState.Path.GetUnresolvedProviderPathFromPSPath(Path, out provider, out drive);
+            if (!String.Equals(provider.Name, "FileSystem", StringComparison.OrdinalIgnoreCase))
+                throw new ArgumentException("Expected a filesystem path.");
+            uint flags = (Count ? 1u : 0u) | (IgnoreCase ? 2u : 0u) | (Fixed ? 4u : 0u) |
+                (LineNumber ? 8u : 0u) | (Hidden ? 16u : 0u) | (NoIgnore ? 32u : 0u) | (Text ? 64u : 0u);
+            byte[] data = Session.SearchPath(root, Pattern, Glob, flags, (uint)Workers);
+            if (Bytes) WriteObject(data, false);
+            else if (data.Length != 0)
+                WriteObject(System.Text.Encoding.UTF8.GetString(data, 0, data.Length - 1).Split('\n'), true);
+        }
+    }
+}
