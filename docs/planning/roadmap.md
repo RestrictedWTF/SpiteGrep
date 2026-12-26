@@ -83,3 +83,5 @@ Use the [parked watcher experiments](../research/b32/wake/README.md) to separate
 The [changed-line study](../research/b32/lines/README.md) compares SIMD mismatch detection and read notifications. Continue testing the complete private reply after real saves, both during bursts and after parking.
 
 The [read preparation trials](../research/b32/prepare/README.md) show the cost of introducing another synchronous operation in the watcher. Compare the [optional movable copy](../research/b32/window/README.md) against ordinary vectors using both clocks. Keep testing the parked service at normal priority without processor selection. A warm aggregate does not establish the post-idle objective.
+
+The [early read experiment](../research/b32/early/README.md) rejected blocking file work in the wake callback. Preserve the early notification benefit while avoiding synchronous I/O before the request. Check both clocks and keep the automatic directory watcher as a fallback.

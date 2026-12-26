@@ -229,3 +229,7 @@
 ### B32 owned copies
 
 - [Client API](crates/ipc/src/lines.md#owned-replies-with-a-movable-start), [decision](decisions/0032-postings.md#choosing-where-a-private-answer-begins), [driver](tools/lab/b32window.md), [commands](tools/lab/README.md#b32-owned-results) and [timings](research/b32/window/README.md)
+
+### B32 early reads
+
+- [Guarded early reads](research/b32/early/README.md), [analyzer](tools/lab/b32early.md), [trace validation](tools/lab/b32trace.md) and [commands](tools/lab/README.md#b32-early-file-reads)

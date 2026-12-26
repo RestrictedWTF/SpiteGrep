@@ -160,3 +160,5 @@ The [cached read experiment](prepare/README.md) compared four preparations with 
 The [movable private copy](window/README.md#regular-release) passed 9/9 warm workloads in the pilot and the regular release. With the release build, 23/27 groups passed when further split by pattern. The instrumented post-idle comparison with experimental read signals passed 0/9 for both copy policies.
 
 In the [longer 250 ms idle trial](window/README.md#regular-release-after-250-ms-idle) the same release binaries measured 164.7 µs p99 with fixed output and 162.2 µs with movable output. Both passed 0/9. Even the smallest pattern, with no staging, exceeded 160 µs p99 in both runs.
+
+[Early reads on CPython](early/README.md) matched all 374 shadow candidates against full saved bytes. Reusing candidates reduced median file work after dispatch from 29.0 to 1.7 µs, but increased post-close p99 from 116.6 to 163.3 µs. Synchronous speculative reads remain excluded from the shipping host.

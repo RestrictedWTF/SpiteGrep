@@ -1,0 +1,277 @@
+--- a/crates/watch/src/signal.rs
++++ b/crates/watch/src/signal.rs
+@@ -49,4 +49,25 @@
+     pub fn event(&self) -> io::Result<OwnedHandle> {
+         self.event.try_clone()
++    }
++    pub fn reusable(&self) -> bool {
++        self.target.is_some() && !self.pending
++    }
++    pub fn same(&self, other: &File) -> bool {
++        use windows_sys::Win32::Storage::FileSystem::{
++            BY_HANDLE_FILE_INFORMATION, GetFileInformationByHandle,
++        };
++        let Some((_, file)) = &self.target else {
++            return false;
++        };
++        let id = |f: &File| {
++            let mut info = BY_HANDLE_FILE_INFORMATION::default();
++            let ok = unsafe { GetFileInformationByHandle(f.as_raw_handle(), &mut info) };
++            (ok != 0).then_some((
++                info.dwVolumeSerialNumber,
++                info.nFileIndexHigh,
++                info.nFileIndexLow,
++            ))
++        };
++        id(file).is_some_and(|v| (v.1 != 0 || v.2 != 0) && id(other) == Some(v))
+     }
+     pub fn close(&mut self) {
+--- a/tools/catalog/src/live.rs
++++ b/tools/catalog/src/live.rs
+@@ -15,4 +15,5 @@
+ #[derive(Clone, Copy, Debug, Default, PartialEq)]
+ pub struct Refresh {
++    pub candidate: u8,
+     pub notifications: usize,
+     pub changed: usize,
+@@ -78,5 +79,14 @@
+ }
+
++#[derive(Default)]
++struct Forecast {
++    rank: Option<usize>,
++    stamp: Option<Stamp>,
++    bytes: Vec<u8>,
++    use_early: bool,
++}
++
+ pub struct Watched<'a> {
++    forecast: Forecast,
+     watch: Watch,
+     root: PathBuf,
+@@ -101,4 +111,5 @@
+         .snapshot();
+         let mut live = Watched {
++            forecast: Forecast::default(),
+             watch,
+             root,
+@@ -134,4 +145,5 @@
+     pub fn resync(&mut self) -> io::Result<()> {
+         self.retry = true;
++        self.forecast.rank = None;
+         self.readers.clear();
+         let docs = crate::read(&self.root)?;
+@@ -210,11 +222,37 @@
+         #[cfg(feature = "phases")]
+         let start = Instant::now();
+-        reader.load(
+-            &self.watch,
+-            path,
+-            self.retain,
++        let early = &mut self.forecast;
++        let prepared = early.rank == Some(rank) && self.retain && reader.file.is_some();
++        let valid = prepared
++            && early.stamp.is_some()
++            && Stamp::query(reader.file.as_ref().unwrap(), true).ok() == early.stamp;
++        if valid && early.use_early {
++            std::mem::swap(&mut reader.bytes, &mut early.bytes);
+             #[cfg(feature = "phases")]
+-            stats,
+-        )?;
++            {
++                stats.candidate = 3;
++            }
++        } else {
++            reader.load(
++                &self.watch,
++                path,
++                self.retain,
++                #[cfg(feature = "phases")]
++                stats,
++            )?;
++            if prepared {
++                #[cfg(feature = "phases")]
++                {
++                    stats.candidate = if valid { 2 } else { 1 };
++                }
++                if valid {
++                    assert!(
++                        reader.bytes == early.bytes,
++                        "guard accepted different file bytes"
++                    );
++                }
++            }
++        }
++        early.rank = None;
+         #[cfg(feature = "phases")]
+         {
+@@ -286,4 +324,5 @@
+         let mut rebuild = retry || changes.lost;
+         if !changes.structural.is_empty() {
++            self.forecast.rank = None;
+             self.readers.clear();
+         }
+@@ -445,4 +484,8 @@
+             }
+         }
++        let early = std::env::var("SPITE_EARLY").unwrap_or_default();
++        let wait_directory = early.starts_with("next");
++        self.forecast.use_early = early.ends_with("guard");
++        let mut verified = [false; 8];
+         let prime = std::env::var_os("SPITE_PRIME").is_some();
+         let touch = std::env::var_os("SPITE_TOUCH").is_some();
+@@ -470,14 +513,21 @@
+                 if arm && !interrupted() {
+                     arm = false;
+-                    for (s, reader) in signals.iter_mut().zip(&self.readers) {
++                    for (slot, (s, reader)) in signals.iter_mut().zip(&self.readers).enumerate() {
+                         let path = Path::new(self.view.docs[reader.rank].name.as_ref());
+                         if s.arm(&self.watch, path).is_err() {
+                             failures += 1;
++                            verified[slot] = false;
++                        } else {
++                            verified[slot] = !early.is_empty()
++                                && reader.file.as_ref().is_some_and(|f| s.same(f));
+                         }
+                     }
+                 }
+-                for s in &mut signals {
++                let mut broken = None;
++                for (i, s) in signals.iter_mut().enumerate() {
+                     if s.collect(&mut pending) {
++                        self.forecast.rank = None;
+                         signals_seen += 1;
++                        broken = Some(i);
+                     }
+                 }
+@@ -496,5 +546,5 @@
+                     };
+                 }
+-                if pending.paths.len() != count {
++                if pending.paths.len() != count || broken.is_some() {
+                     #[cfg(feature = "phases")]
+                     {
+@@ -505,5 +555,77 @@
+                         sample.collected = timeline::now();
+                     }
+-                    self.prepare_read(prime, touch, &pending, interrupted);
++                    let mut read_now = !wait_directory;
++                    if wait_directory {
++                        self.prepare_read(prime, touch, &pending, interrupted);
++                        if broken.is_some()
++                            && pending.paths.len() == 1
++                            && pending.structural.is_empty()
++                            && !pending.lost
++                        {
++                            let start = std::time::Instant::now();
++                            let mut notice = Changes::default();
++                            while !interrupted() && start.elapsed().as_micros() < 180 {
++                                self.watch.collect(&mut notice)?;
++                                if notice.lost || !notice.paths.is_empty() {
++                                    read_now = notice.paths == pending.paths;
++                                    pending.lost |= notice.lost;
++                                    pending.paths.append(&mut notice.paths);
++                                    pending.structural.append(&mut notice.structural);
++                                    break;
++                                }
++                                std::hint::spin_loop();
++                            }
++                        }
++                    }
++                    if read_now
++                        && let Some(i) = broken
++                        && verified[i]
++                        && !self.retry
++                        && !pending.lost
++                        && pending.structural.is_empty()
++                        && pending.paths.len() == 1
++                        && !interrupted()
++                        && let Some(reader) = self.readers.get(i)
++                        && let Some(file) = reader.file.as_ref()
++                        && let Some(path) = pending.paths.first()
++                        && path.to_str() == Some(self.view.docs[reader.rank].name.as_ref())
++                    {
++                        let prior = self.view.docs[reader.rank].data.len();
++                        if prior <= 256 * 1024 {
++                            let guard = &mut signals[i];
++                            for _ in 0..if wait_directory { 1 } else { 2 } {
++                                if interrupted()
++                                    || !guard.reusable()
++                                    || guard.arm(&self.watch, path).is_err()
++                                {
++                                    break;
++                                }
++                                #[cfg(feature = "phases")]
++                                {
++                                    sample.attempts += 1;
++                                }
++                                let forecast = &mut self.forecast;
++                                forecast.bytes.resize(prior + 4096, 0);
++                                let got = file.seek_read(&mut forecast.bytes, 0);
++                                let stamp = Stamp::query(file, true);
++                                let mut discard = Changes::default();
++                                if guard.collect(&mut discard) {
++                                    signals_seen += 1;
++                                    continue;
++                                }
++                                if let (Ok(n), Ok(stamp)) = (got, stamp)
++                                    && n as u64 == stamp.len
++                                {
++                                    forecast.bytes.truncate(n);
++                                    forecast.stamp = Some(stamp);
++                                    forecast.rank = Some(reader.rank);
++                                }
++                                break;
++                            }
++                        }
++                    }
++                    if !wait_directory {
++                        self.prepare_read(prime, touch, &pending, interrupted);
++                    }
+                     #[cfg(feature = "phases")]
+                     {
+@@ -534,8 +656,13 @@
+             for s in &mut signals {
+                 if s.collect(&mut pending) {
++                    self.forecast.rank = None;
+                     signals_seen += 1;
+                 }
+             }
++            if pending.paths.len() != 1 {
++                self.forecast.rank = None;
++            }
+             let _report = self.refresh_from(std::mem::take(&mut pending))?;
++            self.forecast.rank = None;
+             if _report.rescanned || self.readers.len() < signals.len() {
+                 for s in signals.iter_mut().skip(self.readers.len()) {
+--- a/tools/catalog/src/timeline.rs
++++ b/tools/catalog/src/timeline.rs
+@@ -35,4 +35,5 @@
+     pub collected: u64,
+     pub prepared: u64,
++    pub attempts: u32,
+     pub callbacks: u32,
+     pub enter: u64,
+@@ -71,5 +72,5 @@
+         writeln!(
+             out,
+-            "serial,wake,collected,callbacks,enter,refreshed,updated,published,host_start,host_end,paths,changed,rescan,drain_ns,read_ns,transfer_ns,prepared"
++            "serial,wake,collected,callbacks,enter,refreshed,updated,published,host_start,host_end,paths,changed,rescan,drain_ns,read_ns,transfer_ns,prepared,attempts,candidate"
+         )?;
+         for s in self.samples {
+@@ -77,5 +78,5 @@
+             writeln!(
+                 out,
+-                "{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{}",
++                "{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{}",
+                 s.serial,
+                 s.wake,
+@@ -94,5 +95,7 @@
+                 r.read_ns,
+                 r.transfer_ns,
+-                s.prepared
++                s.prepared,
++                s.attempts,
++                r.candidate
+             )?;
+         }

@@ -8,7 +8,7 @@ from b29 import read
 from b32 import CASES, TREES, timing
 
 
-def join(folder, tree):
+def join(folder, tree, *, guarded=False):
     client = read(folder / f"{tree}.client.csv")
     host = read(folder / f"{tree}.host.csv")
     assert len(host) == len(client) + 21
@@ -46,7 +46,11 @@ def join(folder, tree):
             <= r["applied"]
             <= r["finished"]
         )
-        assert r["read_ns"] >= r["transfer_ns"] > 0
+        if guarded and r["candidate"] == 3:
+            assert r["read_ns"] > 0 and r["transfer_ns"] == 0
+            assert r["attempts"] > 0 and r["callbacks"] > 0
+        else:
+            assert r["read_ns"] >= r["transfer_ns"] > 0
         assert r["kept"] <= min(r["staged"], r["bytes"])
         if r["callbacks"]:
             assert 0 < r["wake"] <= r["collected"] <= r["enter"]

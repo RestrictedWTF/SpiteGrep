@@ -928,3 +928,26 @@ python tools/lab/b32window.py target/b32/parked $RELEASE idle
 For offline results use `python tools/lab/b32window.py docs/research/b32/window/regular`. Substitute pilot or trace to check the earlier prototype captures. Generate [the overview](b32view.md) from the B32 directory and [the timelines](b32wake.md) from the trace directory.
 
 For the archived prototypes apply the notification and preparation patches from [the preparation experiment](#b32-preparing-a-read) and [driver.diff](../../research/b32/window/driver.diff) in a separate scratch copy. Use only disposable local C drive fixtures. Both variants run as overlap. Set SPITE_WINDOW to 1 for the movable start and leave it absent for the fixed start. Keep SPITE_TOUCH and SPITE_PRIME absent. The warm pilot runs the same order as [the new driver](../../../tools/lab/b32window.py) with SPITE_SIGNAL absent and no instrumentation. The traces use a phases build, SPITE_SIGNAL set to 1 and SPITE_CATALOG_TIMELINE set to a fresh absolute host CSV path per process. Run `edits.exe TREE overlap 250 36` and capture standard output as the matching client CSV. Run Blood, full CPython and the smaller subset in that order. Alternate first position starting with the movable start.
+
+## B32 early file reads
+
+Use the [B32 fixtures](#b32) on a disposable local C drive tree with a compatible writer. Work from 930011a in a separate checkout and apply [signal.diff](../../research/b32/lines/signal.diff), [warm.diff](../../research/b32/prepare/warm.diff), then [early.diff](../../research/b32/early/early.diff). Use the v3 release flags, `--bins --example edits --features phases` and a separate target directory. No driver patch. Keep SPITE_PRIME and SPITE_TOUCH unset. Set SPITE_SIGNAL to 1. Set RELEASE to the scratch release directory and OUT to a fresh absolute output directory. Capture the topology using the procedure for [the parked trials](#b32-parked-watchers).
+
+```powershell
+$ErrorActionPreference = 'Stop'
+$PSNativeCommandUseErrorActionPreference = $true
+$env:SPITE_SIGNAL = '1'
+try {
+    foreach ($mode in 'shadow','next','guard','nextguard','fallback') {
+        $env:SPITE_EARLY = if ($mode -eq 'fallback') { $null } else { $mode }
+        $d = New-Item -ItemType Directory "$OUT/idle${mode}trace"
+        $env:SPITE_CATALOG_TIMELINE = "$d/cpython.host.csv"
+        & "$RELEASE/examples/edits.exe" cpython window 250 36 > "$d/cpython.client.csv"
+    }
+} finally {
+    Remove-Item Env:SPITE_EARLY, Env:SPITE_SIGNAL, Env:SPITE_CATALOG_TIMELINE -ErrorAction SilentlyContinue
+}
+python tools/lab/b32early.py $OUT
+```
+
+Start with the shadow checks when running a new build. The [report](../../research/b32/early/README.md) identifies the order used for the archived data. This diagnostic changes writer timing and has only been evaluated on the controlled in-place workload.
