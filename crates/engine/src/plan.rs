@@ -196,6 +196,15 @@ pub(crate) struct Anchor {
     pub exact: bool,
     pub offset: usize,
 }
+impl Anchor {
+    pub(crate) fn literal(bytes: &[u8], exact: bool) -> Self {
+        Self {
+            finder: memchr::memmem::Finder::new(bytes).into_owned(),
+            exact,
+            offset: scan::select_trigram(bytes),
+        }
+    }
+}
 pub(crate) fn required(pattern: &str) -> Option<Anchor> {
     let hir = regex_syntax::parse(pattern).ok()?;
     let parts = match hir.kind() {
@@ -210,9 +219,8 @@ pub(crate) fn required(pattern: &str) -> Option<Anchor> {
             _ => None,
         })
         .max_by_key(|s| s.len())?;
-    Some(Anchor {
-        finder: memchr::memmem::Finder::new(literal).into_owned(),
-        exact: matches!(hir.kind(), HirKind::Literal(_)),
-        offset: scan::select_trigram(literal),
-    })
+    Some(Anchor::literal(
+        literal,
+        matches!(hir.kind(), HirKind::Literal(_)),
+    ))
 }

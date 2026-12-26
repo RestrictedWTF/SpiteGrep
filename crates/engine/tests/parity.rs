@@ -179,3 +179,15 @@ fn mandatory_trigrams() {
     let query = Query::new("abcdef", Backend::default(), Strategy::Auto).unwrap();
     assert!(!engine::Signature::build(b"").candidate(&query));
 }
+
+#[test]
+fn exact_count_long_and_dense() {
+    let mut data = b"abc abc abc\n\nabc-X \xc3\xa9\n".to_vec();
+    data.extend(b"abc".repeat(10000));
+    data.extend_from_slice(b"\nabc-X abc\r\nabc X");
+    for p in [
+        "abc", "abc-X", "abc X", r"abc.X", r"abc\W", "^abc", "abc|xyz",
+    ] {
+        check(p, &data, &[0, 256, 4096]);
+    }
+}

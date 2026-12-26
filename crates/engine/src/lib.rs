@@ -37,7 +37,7 @@ impl Short {
 }
 
 pub struct Query {
-    regex: Regex,
+    regex: Option<Regex>,
     plan: Option<Plan>,
     required: Option<plan::Anchor>,
     backend: Backend,
@@ -46,7 +46,21 @@ pub struct Query {
 
 impl Query {
     pub fn new(pattern: &str, backend: Backend, strategy: Strategy) -> Result<Self, regex::Error> {
-        let regex = Regex::new(pattern)?;
+        if strategy == Strategy::Auto
+            && (3..=256).contains(&pattern.len())
+            && pattern
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b' ' | b'-'))
+        {
+            return Ok(Self {
+                regex: None,
+                plan: None,
+                required: Some(plan::Anchor::literal(pattern.as_bytes(), true)),
+                backend,
+                strategy,
+            });
+        }
+        let regex = Some(Regex::new(pattern)?);
         let plan = if strategy == Strategy::Reference {
             None
         } else {
@@ -68,6 +82,12 @@ impl Query {
             backend,
             strategy,
         })
+    }
+
+    fn verifier(&self) -> &Regex {
+        self.regex
+            .as_ref()
+            .expect("only exact literals omit the verifier")
     }
 
     pub fn kind(&self) -> &'static str {
@@ -154,6 +174,17 @@ impl Query {
             if src.len() < needle.len() {
                 return Ok(0);
             }
+            if COUNT && anchor.exact && self.strategy == Strategy::Auto && src.len() >= 4096 {
+                let mut count = 0;
+                let mut remaining = src;
+                while let Some(at) = finder.find(remaining) {
+                    count += 1;
+                    let tail = &remaining[at + needle.len()..];
+                    let Some(end) = memchr(10, tail) else { break };
+                    remaining = &tail[end + 1..];
+                }
+                return Ok(count);
+            }
             if (self.strategy == Strategy::Trigram
                 || (self.strategy == Strategy::Auto && src.len() < 4096))
                 && let Backend::Archmage(token) = self.backend
@@ -186,7 +217,7 @@ impl Query {
                     } else {
                         let start = memrchr(10, &src[floor..at]).map_or(floor, |n| floor + n + 1);
                         let line = &src[start..end];
-                        if anchor.exact || self.regex.is_match(line) {
+                        if anchor.exact || self.verifier().is_match(line) {
                             total += 1;
                             emit(line)?;
                         }
@@ -209,7 +240,7 @@ impl Query {
                 } else {
                     let start = memrchr(10, &src[floor..at]).map_or(floor, |p| floor + p + 1);
                     let line = &src[start..end];
-                    if anchor.exact || self.regex.is_match(line) {
+                    if anchor.exact || self.verifier().is_match(line) {
                         total += 1;
                         emit(line)?;
                     }
@@ -227,7 +258,7 @@ impl Query {
             if begin >= src.len() {
                 break;
             }
-            if self.regex.is_match(&src[begin..end]) {
+            if self.verifier().is_match(&src[begin..end]) {
                 total += 1;
                 emit(&src[begin..end])?;
             }
@@ -271,7 +302,7 @@ impl Query {
                     let line = &src[start..end];
                     let hit = at - start;
                     let ok = if self.strategy == Strategy::Filtered {
-                        self.regex.is_match(line)
+                        self.verifier().is_match(line)
                     } else {
                         match &plan.check {
                             Check::Literals(a, b) => {
@@ -279,11 +310,11 @@ impl Query {
                                 if tail.starts_with(a) || tail.starts_with(b) {
                                     true
                                 } else {
-                                    self.regex.is_match(line)
+                                    self.verifier().is_match(line)
                                 }
                             }
                             Check::Ordered(order) if line.is_ascii() => order.matches(line, hit),
-                            Check::Ordered(_) => self.regex.is_match(line),
+                            Check::Ordered(_) => self.verifier().is_match(line),
                         }
                     };
                     if ok {
@@ -307,35 +338,43 @@ impl Query {
 
     pub fn buffered<const COUNT: bool>(
         &self,
-        mut reader: impl Read,
+        reader: impl Read,
         buf: &mut Vec<u8>,
         mut emit: impl FnMut(&[u8]) -> io::Result<()>,
     ) -> io::Result<u64> {
-        assert!(!buf.is_empty());
         let mut emit = |line: &[u8]| if COUNT { Ok(()) } else { emit(line) };
-        let mut held = 0;
-        let mut count = 0;
-        loop {
-            if held == buf.len() {
-                buf.resize(held * 2, 0);
-            }
-            let n = match reader.read(&mut buf[held..]) {
-                Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
-                other => other?,
-            };
-            if n == 0 {
-                return Ok(count + self.execute::<COUNT>(&buf[..held], emit)?);
-            }
-            let end = held + n;
-            let Some(last) = memrchr(10, &buf[held..end]) else {
-                held = end;
-                continue;
-            };
-            let cut = held + last + 1;
-            count += self.execute::<COUNT>(&buf[..cut], &mut emit)?;
-            buf.copy_within(cut..end, 0);
-            held = end - cut;
+        chunks(reader, buf, |src| self.execute::<COUNT>(src, &mut emit))
+    }
+}
+
+pub fn chunks(
+    mut reader: impl Read,
+    buf: &mut Vec<u8>,
+    mut run: impl FnMut(&[u8]) -> io::Result<u64>,
+) -> io::Result<u64> {
+    assert!(!buf.is_empty());
+    let mut held = 0;
+    let mut count = 0;
+    loop {
+        if held == buf.len() {
+            buf.resize(held * 2, 0);
         }
+        let n = match reader.read(&mut buf[held..]) {
+            Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
+            other => other?,
+        };
+        if n == 0 {
+            return Ok(count + run(&buf[..held])?);
+        }
+        let end = held + n;
+        let Some(last) = memrchr(10, &buf[held..end]) else {
+            held = end;
+            continue;
+        };
+        let cut = held + last + 1;
+        count += run(&buf[..cut])?;
+        buf.copy_within(cut..end, 0);
+        held = end - cut;
     }
 }
 

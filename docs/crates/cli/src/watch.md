@@ -9,3 +9,7 @@ A manual-reset event signals completion. A boxed OVERLAPPED and an aligned 64 Ki
 At each automatic request drain signaled completions without a sleep. Decode checked, even-length UTF-16 names and aligned record offsets. Ignore dot components, deduplicate paths and record which names had structural events. A zero-size completion, invalid record, enumeration loss or a full 64-drain cycle requests a complete reread. Other completion errors disable watching and require a full reread before metadata polling resumes.
 
 The replacement test observes a real temporary file renamed over a tracked file. The [tree tests](tree.md) also inject the loss condition with identical timestamps.
+
+## Watched file opens
+
+For a known relative path, pass the open root handle to [NtCreateFile](https://learn.microsoft.com/en-us/windows/win32/api/winternl/nf-winternl-ntcreatefile). Construct a counted UTF-16 name from normal path components, rejecting prefixes, parent traversal, NUL and stream names. Use [OBJ_DONT_REPARSE](https://learn.microsoft.com/en-us/windows/win32/api/ntdef/ns-ntdef-_object_attributes), synchronous non-directory access and read sharing only. The backing name and root stay alive through the call. Only a successful open transfers ownership to File. Convert NT failures to Win32 errors for existing refresh and retry handling. Tests check nested Unicode names, write exclusion, rejected components and directory symlinks when available.

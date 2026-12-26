@@ -20,6 +20,7 @@ pub fn parallelism(cpus: usize, directory: bool, len: u64) -> usize {
 pub struct Job {
     pub query: Query,
     pub count: bool,
+    pub numbered: bool,
     pub size: usize,
     pub workers: usize,
     pub auto: bool,
@@ -115,6 +116,11 @@ impl Job {
     ) -> io::Result<u64> {
         if self.count {
             self.query.buffered::<true>(reader, scratch, |_| Ok(()))
+        } else if self.numbered {
+            let mut number = 1;
+            engine::chunks(reader, scratch, |slice| {
+                self.numbered(slice, &mut number, prefix, out)
+            })
         } else {
             self.query.buffered::<false>(reader, scratch, |line| {
                 out.write_all(prefix)?;
@@ -122,6 +128,27 @@ impl Job {
                 out.write_all(b"\n")
             })
         }
+    }
+
+    fn numbered(
+        &self,
+        src: &[u8],
+        number: &mut u64,
+        prefix: &[u8],
+        out: &mut impl Write,
+    ) -> io::Result<u64> {
+        let mut last = 0;
+        let count = self.query.search(src, |line| {
+            let at = line.as_ptr().addr() - src.as_ptr().addr();
+            *number += memchr::memchr_iter(10, &src[last..at]).count() as u64;
+            last = at + line.len();
+            out.write_all(prefix)?;
+            write!(out, "{number}:")?;
+            out.write_all(line)?;
+            out.write_all(b"\n")
+        })?;
+        *number += memchr::memchr_iter(10, &src[last..]).count() as u64;
+        Ok(count)
     }
 
     fn queued(&self, root: &Path, out: &mut impl Write) -> io::Result<u64> {
@@ -219,7 +246,7 @@ impl Job {
                 let chunks = paths.chunks(paths.len().div_ceil(self.workers)).collect();
                 return ordered(chunks, out, |chunk, bytes| self.files(chunk, bytes));
             }
-            if self.mapping || self.workers > 1 {
+            if self.mapping || (self.workers > 1 && !self.numbered) {
                 let file = match File::options().read(true).share_mode(1).open(path) {
                     Err(e)
                         if self.auto
@@ -252,6 +279,8 @@ impl Job {
                     let map = unsafe { Mmap::map(&file) }?;
                     if self.count {
                         self.query.count(&map)?
+                    } else if self.numbered {
+                        self.numbered(&map, &mut 1, b"", out)?
                     } else {
                         self.query.search(&map, |line| {
                             out.write_all(line)?;

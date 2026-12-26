@@ -87,3 +87,11 @@
 - [Automatic workers and filtering](decisions/0011-parallelism.md), [input](crates/cli/src/input.md), [ranges](crates/cli/src/tree.md) and [results](crates/cli/src/results.md)
 - [SIMD probes](crates/scan/src/trigram.md), [signatures](crates/engine/src/index.md), [plans](crates/engine/src/plan.md) and [parity](crates/engine/tests/parity.md)
 - [Fresh commands](tools/lab/b11.md), [service launcher](tools/bench/src/delivery.md), [resize audit](tools/lab/b11cuts.md), [analysis](tools/lab/b11stats.md) and [measurements](research/b11/README.md)
+
+## B12
+
+- [Decision](decisions/0012-phases.md), [service phases](crates/cli/src/phase.md), [watch](crates/cli/src/watch.md) and [tree](crates/cli/src/tree.md)
+- [Numbered input](crates/cli/src/input.md), [queries](crates/engine/src/lib.md), [process tests](crates/cli/tests/process.md) and [parity](crates/engine/tests/parity.md)
+- [CLI comparison](tools/lab/b12.md), [service runs](tools/lab/b12service.md), [delivery](tools/bench/src/delivery.md), [statistics](tools/lab/b12stats.md) and [results](research/b12/README.md)
+
+- [Local Rust caller](crates/cli/examples/local.md), [replay](tools/lab/b12local.md) and [literal replication](tools/lab/b12literal.md)

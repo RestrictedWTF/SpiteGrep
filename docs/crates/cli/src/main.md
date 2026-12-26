@@ -2,7 +2,7 @@
 
 [Source](../../../../crates/cli/src/main.rs)
 
-Run `spitegrep [-c] [-jN] PATTERN [PATH|-]`. A missing path reads stdin. Use `--` before a pattern starting with a dash. Search is case sensitive by default. The command treats input as LF-delimited text, preserves CR and NUL bytes, and adds LF to a selected unterminated record. It buffers 128 KiB of output. With `-c`, only positive counts are printed. Status is 0 for matches or a closed output pipe, 1 for no matches and 2 for errors.
+Run `spitegrep [-c] [-n] [-jN] PATTERN [PATH|-]`. A missing path reads stdin. Use `--` before a pattern starting with a dash. Search is case sensitive by default. The command treats input as LF-delimited text, preserves CR and NUL bytes, and adds LF to a selected unterminated record. It buffers 128 KiB of output. Use `-n` or `--line-number` on one-shot searches to include one-based line numbers. `-c` takes precedence and prints only positive counts. Status is 0 for matches or a closed output pipe, 1 for no matches and 2 for errors.
 
 The default selects Archmage when available and uses automatic planning. Select `--backend=scalar|archmage|ispc|highway` and `--strategy=auto|trigram|first|sparse|fused|filtered|regex` to compare engines. Auto chooses adaptive SIMD positions for eligible Archmage literal alternatives. First retains the B3 first-byte scan. External backends require the native feature. The flags `-a`, `--text`, `--no-config`, `--color=never` and `--no-ignore` describe existing behavior.
 
@@ -25,3 +25,5 @@ Ordinary requests drain [filesystem events](watch.md) before searching. Use `--n
 Add `--shared` to `--connect=NAME` for a mapped result, or combine it with `--session` for an interactive client. The persistent form reads tab-separated [queries](session.md) and automatically refreshes the service on each one. The client holds the only connection until quit or EOF. Close it before sending `--stop`. A single CLI invocation pays process and mapping setup each time.
 
 For a tree session or server, `--cache-queries=N` sets the number of compiled patterns retained, from 1 to 64. The default is eight. Retaining a pattern enables reuse of its line or count entry when that mode is enabled and the result still fits the byte budget.
+
+A build with `phases` adds a [service recorder](phase.md) around request handling. The normal CLI and service use the uninstrumented native release.

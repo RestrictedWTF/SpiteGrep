@@ -103,6 +103,70 @@ impl Watch {
         Ok(watch)
     }
 
+    pub fn open_relative(&self, relative: &Path) -> io::Result<File> {
+        use std::os::windows::ffi::OsStrExt;
+        use windows_sys::{
+            Wdk::{
+                Foundation::OBJECT_ATTRIBUTES,
+                Storage::FileSystem::{
+                    FILE_NON_DIRECTORY_FILE, FILE_OPEN, FILE_SYNCHRONOUS_IO_NONALERT, NtCreateFile,
+                },
+            },
+            Win32::{
+                Foundation::{OBJ_DONT_REPARSE, RtlNtStatusToDosError, UNICODE_STRING},
+                Storage::FileSystem::{FILE_GENERIC_READ, FILE_SHARE_READ},
+            },
+        };
+        let mut path = Vec::new();
+        for component in relative.components() {
+            let std::path::Component::Normal(part) = component else {
+                return Err(io::ErrorKind::InvalidInput.into());
+            };
+            if !path.is_empty() {
+                path.push(92);
+            }
+            path.extend(part.encode_wide());
+        }
+        if path.is_empty() || path.contains(&0) || path.contains(&58) {
+            return Err(io::ErrorKind::InvalidInput.into());
+        }
+        let len = u16::try_from(size_of_val(path.as_slice())).map_err(io::Error::other)?;
+        let name = UNICODE_STRING {
+            Length: len,
+            MaximumLength: len,
+            Buffer: path.as_mut_ptr(),
+        };
+        let attrs = OBJECT_ATTRIBUTES {
+            Length: size_of::<OBJECT_ATTRIBUTES>() as u32,
+            RootDirectory: self.dir.as_raw_handle(),
+            ObjectName: &name,
+            Attributes: OBJ_DONT_REPARSE,
+            ..Default::default()
+        };
+        let mut raw = null_mut();
+        let status = unsafe {
+            NtCreateFile(
+                &mut raw,
+                FILE_GENERIC_READ,
+                &attrs,
+                &mut Default::default(),
+                null(),
+                0,
+                FILE_SHARE_READ,
+                FILE_OPEN,
+                FILE_NON_DIRECTORY_FILE | FILE_SYNCHRONOUS_IO_NONALERT,
+                null(),
+                0,
+            )
+        };
+        if status < 0 {
+            return Err(io::Error::from_raw_os_error(
+                unsafe { RtlNtStatusToDosError(status) } as i32,
+            ));
+        }
+        Ok(unsafe { File::from_raw_handle(raw) })
+    }
+
     fn arm(&mut self) -> io::Result<()> {
         let event = self.event.as_raw_handle();
         if unsafe { ResetEvent(event) } == 0 {
@@ -190,6 +254,36 @@ impl Drop for Watch {
 mod tests {
     use super::*;
     use std::fs;
+    #[test]
+    fn relative_reads_are_guarded() {
+        let root = std::env::temp_dir().join(format!("b12-read-{}", std::process::id()));
+        let folder = root.join("nested");
+        fs::create_dir_all(&folder).unwrap();
+        let path = folder.join("é.txt");
+        fs::write(&path, b"text").unwrap();
+        let watch = Watch::open(&root).unwrap();
+        for name in ["", r"..\other", r"C:\other", r"nested\é.txt:alt"] {
+            assert!(watch.open_relative(Path::new(name)).is_err());
+        }
+        let file = watch.open_relative(Path::new("nested/é.txt")).unwrap();
+        assert!(File::options().write(true).open(&path).is_err());
+        drop(file);
+        let link = root.join("link");
+        match std::os::windows::fs::symlink_dir(&folder, &link) {
+            Ok(()) => {
+                let result = watch.open_relative(Path::new("link/é.txt"));
+                fs::remove_dir(&link).unwrap();
+                assert!(result.is_err());
+            }
+            Err(e) if e.raw_os_error() == Some(1314) => (),
+            Err(e) => panic!("{e}"),
+        }
+        drop(watch);
+        fs::remove_file(path).unwrap();
+        fs::remove_dir(folder).unwrap();
+        fs::remove_dir(root).unwrap();
+    }
+
     #[test]
     fn replacement_events() {
         let root = std::env::temp_dir().join(format!("b9-rename-{}", std::process::id()));

@@ -9,3 +9,5 @@ B3 adds automatic strategy and count-only checks. The held-out expressions exerc
 B4 compares auto and forced first-byte search to the same independent oracle on many common-prefix near misses, different branch lengths, repeated candidates and matches across 511, 512 and 513 byte read boundaries. Also check the count-only specialization.
 
 B11 adds forced trigrams and checks that a positive oracle result passes the signature. Sweep offsets across multiple SIMD blocks with invalid bytes, multi-byte literals, repeated matches, long anchors, optional text, misses and an unterminated suffix.
+
+B12 exercises short exact counts over long dense lines and validates the ordinary regex path on wildcard, escaped, anchored and alternate expressions.

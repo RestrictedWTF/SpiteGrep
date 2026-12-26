@@ -148,3 +148,33 @@ fn automatic_file_and_active_writer() {
         Some(2)
     );
 }
+
+#[test]
+fn numbered_lines() {
+    let mut data = b"\nabc\r\nabc abc\n".to_vec();
+    data.extend(vec![b'x'; 3000]);
+    data.extend_from_slice(b"\n\nabc");
+    let r = invoke(&["--buffer-kib=1", "-n", "abc"], &data);
+    assert_eq!(r.stdout, b"2:abc\r\n3:abc abc\n6:abc\n");
+    assert_eq!(invoke(&["--line-number", "^$"], &data).stdout, b"1:\n5:\n");
+    assert_eq!(invoke(&["-n", "-c", "abc"], &data).stdout, b"3\n");
+    let root = std::env::temp_dir().join(format!("spite-n-{}", std::process::id()));
+    std::fs::create_dir(&root).unwrap();
+    let a = root.join("a");
+    let b = root.join("b");
+    std::fs::write(&a, b"\nabc").unwrap();
+    std::fs::write(&b, b"abc\n").unwrap();
+    let r = invoke(&["-n", "-j2", "abc", root.to_str().unwrap()], b"");
+    assert_eq!(
+        r.stdout,
+        format!("{}:2:abc\n{}:1:abc\n", a.display(), b.display()).as_bytes()
+    );
+    assert_eq!(
+        invoke(&["-n", "--mmap", "abc", a.to_str().unwrap()], b"").stdout,
+        b"2:abc\n"
+    );
+    for p in [a, b] {
+        std::fs::remove_file(p).unwrap();
+    }
+    std::fs::remove_dir(root).unwrap();
+}

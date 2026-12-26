@@ -223,8 +223,10 @@ pub(super) fn run(lab: &mut Lab, exe: &str, tree: &str, arm: &str, case: &str) -
         };
         let mut jobs = schedule(lab, case);
         let mut state = 0;
+        let profile = std::env::var_os("SPITE_PHASES").is_some();
+        let suffix = if profile { ",close_qpc,frequency" } else { "" };
         println!(
-            "tree,arm,case,seed,round,query,edit,mask,input_bytes,matches,bytes,setup_ns,write_ns,ready_ns,owned_ns,repeat_ns"
+            "tree,arm,case,seed,round,query,edit,mask,input_bytes,matches,bytes,setup_ns,write_ns,ready_ns,owned_ns,repeat_ns{suffix}"
         );
         for round in -12..lab.rounds {
             let pos = round.rem_euclid(12) as usize;
@@ -247,8 +249,13 @@ pub(super) fn run(lab: &mut Lab, exe: &str, tree: &str, arm: &str, case: &str) -
             let close = now();
             let (ready, owned) = client.check(query, answer, close)?;
             let (repeat, _) = client.check(query, answer, now())?;
+            let extra = if profile {
+                format!(",{close},{}", lab.freq)
+            } else {
+                String::new()
+            };
             println!(
-                "{tree},{arm},{case},{seed},{round},{q},{bits},{state},{size},{},{},{setup},{},{},{},{}",
+                "{tree},{arm},{case},{seed},{round},{q},{bits},{state},{size},{},{},{setup},{},{},{},{}{extra}",
                 answer.total,
                 answer.bytes.len(),
                 lab.ns(close - before),

@@ -1,3 +1,11 @@
+#[cfg(feature = "phases")]
+mod phase;
+macro_rules! phase {
+    ($name:ident) => {
+        #[cfg(feature = "phases")]
+        super::phase::mark(super::phase::Phase::$name);
+    };
+}
 mod input;
 mod results;
 mod session;
@@ -14,6 +22,7 @@ use std::{
 
 fn run() -> Result<bool, Box<dyn std::error::Error>> {
     let mut count = false;
+    let mut numbered = false;
     let mut session = false;
     let mut server = None;
     let mut client = None;
@@ -99,13 +108,14 @@ fn run() -> Result<bool, Box<dyn std::error::Error>> {
                     size = kib * 1024;
                 }
                 "-c" | "--count" => count = true,
+                "-n" | "--line-number" => numbered = true,
                 "--version" => {
                     println!("spitegrep {}", env!("CARGO_PKG_VERSION"));
                     return Ok(true);
                 }
                 "-h" | "--help" => {
                     println!(
-                        "spitegrep [-c] [-jN] [--schedule=queue|static] [--buffer-kib=N] [--mmap] [--backend=archmage|scalar|ispc|highway] [--strategy=auto|trigram|first|sparse|fused|filtered|regex] PATTERN [PATH|-]\nspitegrep --session [--no-mmap] FILE\nspitegrep --session --tree [-jN] [--mmap] [--cache-counts] [--cache-lines] [--cache-mib=N] [--cache-queries=N] [--trigram-index] [--watch|--no-watch] DIR\nspitegrep --serve=NAME [-jN] [--cache-counts] [--cache-lines] [--cache-mib=N] [--cache-queries=N] [--trigram-index] [--watch|--no-watch] DIR\nspitegrep --connect=NAME [--shared] [-c] [--changed=RELATIVE_FILE|--cached] PATTERN\nspitegrep --connect=NAME --shared --session\nspitegrep --connect=NAME --stop\nTree snapshots accept refresh or refresh<TAB>FILE. Scheduling: --schedule=bytes (default) or --schedule=files. Services watch by default. Use --no-watch for metadata checks. Tree sessions use auto<TAB>count|lines<TAB>regex to refresh. Result caches share a 16 MiB default budget.\nTree mode snapshots regular files in memory. Use refresh to pick up edits. --mmap holds read handles on stable tree files.\nSingle-file mode maps a stable file and holds a read lock. Send count<TAB>regex, lines<TAB>regex, release, reload or quit. --no-mmap reopens the file per request.\nLF text search. Automatic workers for trees and large files. Use -j1 to force serial search. Directories skip dot entries and reparse points, with no ignore processing. Use --mmap only with stable files. Single-file mapping requires -j1. ISPC and Highway require a native build."
+                        "spitegrep [-c] [-n] [-jN] [--schedule=queue|static] [--buffer-kib=N] [--mmap] [--backend=archmage|scalar|ispc|highway] [--strategy=auto|trigram|first|sparse|fused|filtered|regex] PATTERN [PATH|-]\nspitegrep --session [--no-mmap] FILE\nspitegrep --session --tree [-jN] [--mmap] [--cache-counts] [--cache-lines] [--cache-mib=N] [--cache-queries=N] [--trigram-index] [--watch|--no-watch] DIR\nspitegrep --serve=NAME [-jN] [--cache-counts] [--cache-lines] [--cache-mib=N] [--cache-queries=N] [--trigram-index] [--watch|--no-watch] DIR\nspitegrep --connect=NAME [--shared] [-c] [--changed=RELATIVE_FILE|--cached] PATTERN\nspitegrep --connect=NAME --shared --session\nspitegrep --connect=NAME --stop\nTree snapshots accept refresh or refresh<TAB>FILE. Scheduling: --schedule=bytes (default) or --schedule=files. Services watch by default. Use --no-watch for metadata checks. Tree sessions use auto<TAB>count|lines<TAB>regex to refresh. Result caches share a 16 MiB default budget.\nTree mode snapshots regular files in memory. Use refresh to pick up edits. --mmap holds read handles on stable tree files.\nSingle-file mode maps a stable file and holds a read lock. Send count<TAB>regex, lines<TAB>regex, release, reload or quit. --no-mmap reopens the file per request.\nLF text search. Automatic workers for trees and large files. Use -j1 to force serial search. Directories skip dot entries and reparse points, with no ignore processing. Use --mmap only with stable files. Single-file mapping requires -j1. ISPC and Highway require a native build."
                     );
                     return Ok(true);
                 }
@@ -131,6 +141,9 @@ fn run() -> Result<bool, Box<dyn std::error::Error>> {
         }
     }
 
+    if numbered && (session || server.is_some() || client.is_some()) {
+        return Err("line numbers require a one-shot search".into());
+    }
     if (index || capacity.is_some()) && (client.is_some() || !(tree || server.is_some())) {
         return Err("trigram index and query capacity require a tree session or service".into());
     }
@@ -255,7 +268,16 @@ fn run() -> Result<bool, Box<dyn std::error::Error>> {
             let listener = ipc::Listener::bind(&name)?;
             println!("ready");
             io::stdout().flush()?;
-            listener.run(|request, out| state.search(request, out))?;
+            listener.run(|request, out| {
+                #[cfg(feature = "phases")]
+                phase::start();
+                let response = state.search(request, out);
+                #[cfg(feature = "phases")]
+                phase::finish();
+                response
+            })?;
+            #[cfg(feature = "phases")]
+            phase::flush()?;
         } else {
             state.serve(
                 io::stdin().lock(),
@@ -285,6 +307,7 @@ fn run() -> Result<bool, Box<dyn std::error::Error>> {
         );
     }
     let job = input::Job {
+        numbered: numbered && !count,
         auto,
         query,
         count,

@@ -2,6 +2,8 @@
 
 An experimental Rust search command for LF-delimited files, source trees and stdin on Windows x64. Archmage handles SIMD filtering by default. ISPC and Google Highway are optional comparison backends.
 
+[B12](docs/research/b12/README.md) adds numbered lines and profiles automatic edits. On an i7-14650HX, the piped 50 MB regex took **25.58 ms** against **77.54 ms** for bgrep, **91.21 ms** for ripgrep 14 and **67.54 ms** for ripgrep 16. The source command uses a public compiler proxy. The four-worker in-process example reached **60–89 µs p95** across three pooled warm edit workloads, while the separate service took **152–176 µs p95**.
+
 [B11](docs/research/b11/README.md) won all four Blood CLI cases by median on an i7-14650HX in two run orders, with fresh processes and application caches disabled. Literal count took **14.99 ms** against bgrep’s **15.64 ms**. Automatic workers cut the default 10,000-file search to **33.06 ms** against **44.06 ms**. The report also covers the optional trigram index and a missed latency target. Hot edits took **79.8 µs median and 167.6 µs p95** with a resident client.
 
 On an i7-14650HX, SpiteGrep B3 counted lines matching `ERROR|WARN` on a 50 MB log in **15.00 ms**. The same one-worker run measured **16.09 ms** for bgrep 0.1.9 and **31.61 ms** for ripgrep 16. The report includes a replication, process overhead and recursive searches of 1,029 source files across three public projects.

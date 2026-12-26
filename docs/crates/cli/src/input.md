@@ -17,3 +17,7 @@ B8 passes the metadata already obtained during enumeration to the traversal call
 ## Automatic workers
 
 For a directory use the available logical CPU count capped at 24. For a single streamed file budget one worker per full 4 MiB, clamped to one through eight and limited by CPU availability. Thus the second worker starts at 8 MiB. Serial file input requests Windows sequential scan. If a writer prevents the automatic read guard, fall back to ordinary streaming. Explicit parallel or mapped requests keep strict sharing. Single-file mappings and stdin never gain automatic workers.
+
+## Numbered output
+
+A numbered search counts LF bytes between successive borrowed matches using memchr, including the separator after a previous match. Carry the last count across complete chunks and reset to one at each file boundary. Prefix a tree record with the path and then the number. A numbered single file stays serial to avoid a second pass for partition offsets. Directory workers still process different files concurrently. Counting takes priority over numbering.

@@ -304,3 +304,38 @@ if ($LASTEXITCODE) { throw 'resize audit' }
 ```
 
 The [fresh suite](b11.md) creates or checks generated inputs and records SHA-256 digests. The [service suite](b11stats.md) checks the same binaries, edits disposable B10 trees and verifies restoration. Avoid concurrent changes to these fixtures. Use `python tools/lab/b11stats.py docs/research/b11` to regenerate both summaries offline. See [results](../../research/b11/README.md).
+
+## B12
+
+Prepare the B10 fixtures and use the B11 native environment including `RUSTFLAGS=-C target-cpu=x86-64-v3`. Put the B11 native CLI from `cd8cde0` at `target/b12/spitegrep.exe`. Set `$bg`, `$rg14` and `$rg16` to the absolute paths of the Windows x64 binaries in the [manifest](../../research/b12/programs.csv). The ripgrep builds are the official [14.1.0](https://github.com/BurntSushi/ripgrep/releases/tag/14.1.0) and [16.0.0](https://github.com/BurntSushi/ripgrep/releases/tag/16.0.0) MSVC archives.
+
+Download the [pinned upstream receipt](https://raw.githubusercontent.com/anomalyco/blood-benchmarks/a093f1b164ce82a11b5e2d418816631dace3a19e/results/v0.0.17/cli-suite.json) to `target/b12/receipt.json` and the [public compiler proxy](https://codeload.github.com/anomalyco/blood/zip/2d107f137191b2c89b36998034017627a48fbf34) to `target/b12/source.zip`. Use the commit URL to preserve the archive prefix. Keep only generated inputs in `target/b12/compiler` and `target/b12/tree`. Run from the repository root with Python 3.11 or newer.
+
+```powershell
+cargo build --release --locked -p spitegrep -p bench --features native,phases
+if ($LASTEXITCODE) { throw 'profile build' }
+Copy-Item target/release/spitegrep.exe target/b12/profile.exe
+cargo build --release --locked -p spitegrep -p bench --features native
+if ($LASTEXITCODE) { throw 'release build' }
+python tools/lab/b12.py $bg $rg14 $rg16
+if ($LASTEXITCODE) { throw 'fresh processes' }
+python tools/lab/b12service.py
+if ($LASTEXITCODE) { throw 'service trials' }
+python tools/lab/b12stats.py target/b12
+if ($LASTEXITCODE) { throw 'summary' }
+```
+
+The [CLI suite](b12.md) records program digests. The [service suite](b12service.md) verifies them and writes only to disposable fixture copies and local trace files. Run sequentially on an idle host. Regenerate the archived summaries with `python tools/lab/b12stats.py docs/research/b12`. See the [report](../../research/b12/README.md).
+
+After the main B12 series run the [local control](b12local.md) and the [literal replication](b12literal.md) sequentially.
+
+```powershell
+cargo build --release --locked -p spitegrep --features native --example local
+if ($LASTEXITCODE) { throw 'example build' }
+python tools/lab/b12local.py run
+if ($LASTEXITCODE) { throw 'local control' }
+python tools/lab/b12literal.py run $bg
+if ($LASTEXITCODE) { throw 'literal replication' }
+```
+
+Use `python tools/lab/b12local.py docs/research/b12` and `python tools/lab/b12literal.py docs/research/b12` for offline reanalysis.

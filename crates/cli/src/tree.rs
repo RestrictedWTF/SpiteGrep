@@ -30,25 +30,34 @@ struct Document {
 }
 
 impl Document {
-    fn read(path: &Path, mut bytes: Vec<u8>) -> io::Result<(Self, Stamp)> {
+    fn read(path: &Path, bytes: Vec<u8>) -> io::Result<(Self, Stamp)> {
         use windows_sys::Win32::Storage::FileSystem::FILE_FLAG_OPEN_REPARSE_POINT;
-        let mut file = File::options()
+        let file = File::options()
             .read(true)
             .share_mode(1)
             .custom_flags(FILE_FLAG_OPEN_REPARSE_POINT)
             .open(path)?;
+        Self::read_handle(path, bytes, file)
+    }
+
+    fn read_handle(path: &Path, mut bytes: Vec<u8>, mut file: File) -> io::Result<(Self, Stamp)> {
+        phase!(Open);
         let meta = file.metadata()?;
         if !meta.is_file() || meta.file_attributes() & 0x400 != 0 {
             return Err(io::Error::other("expected a regular file, use refresh"));
         }
         let stamp = Stamp::from(&meta);
+        phase!(Stat);
         bytes.resize(stamp.len.try_into().map_err(io::Error::other)?, 0);
         file.read_exact(&mut bytes)?;
+        phase!(Read);
         if Stamp::from(&file.metadata()?) != stamp {
             return Err(io::Error::other(
                 "file changed while loading, retry refresh",
             ));
         }
+        drop(file);
+        phase!(Verify);
         Ok((
             Self {
                 signature: OnceLock::new(),
@@ -415,6 +424,7 @@ impl Tree {
         } else if !self.pending.lost {
             return self.refresh(None).map(drop);
         }
+        phase!(Watch);
         if self.pending.lost || !self.pending.paths.is_empty() {
             let changes = std::mem::take(&mut self.pending);
             if let Err(e) = self.apply(&changes) {
@@ -497,21 +507,29 @@ impl Tree {
     }
 
     fn update(&mut self, known: &[(usize, &Path)]) -> io::Result<(usize, usize, u64)> {
+        phase!(Resolve);
         let mut batch = Vec::with_capacity(known.len());
         let mut bytes = 0;
         for &(i, relative) in known {
-            let mut current = self.root.clone();
-            let parent = relative
-                .parent()
-                .ok_or_else(|| io::Error::other("no parent"))?;
-            for part in parent.components() {
-                current.push(part);
-                if reparse(&current)? {
-                    return Err(io::Error::other("reparse point, use refresh"));
-                }
-            }
             let reusable = self.spare.pop().unwrap_or_default();
-            let (doc, stamp) = Document::read(&self.docs[i].path, reusable)?;
+            let (doc, stamp) = if let Some(watch) = &self.watch {
+                phase!(Parent);
+                let file = watch.open_relative(relative)?;
+                Document::read_handle(&self.docs[i].path, reusable, file)?
+            } else {
+                let mut current = self.root.clone();
+                let parent = relative
+                    .parent()
+                    .ok_or_else(|| io::Error::other("no parent"))?;
+                for part in parent.components() {
+                    current.push(part);
+                    if reparse(&current)? {
+                        return Err(io::Error::other("reparse point, use refresh"));
+                    }
+                }
+                phase!(Parent);
+                Document::read(&self.docs[i].path, reusable)?
+            };
             bytes += stamp.len;
             batch.push((i, Arc::new(doc), stamp));
         }
@@ -538,6 +556,7 @@ impl Tree {
             let updated = Arc::clone(&self.docs);
             self.rebalance(&updated);
         }
+        phase!(Commit);
         Ok((known.len(), 0, bytes))
     }
 
@@ -647,21 +666,25 @@ impl Tree {
         };
         let limit = self.options.limit;
         if enabled && let Some(mut set) = self.results.take(q, count) {
+            phase!(Lookup);
             let mut fits = true;
             for index in std::mem::take(&mut set.dirty) {
                 self.scratch.clear();
                 let n = self.docs[index]
                     .document
                     .search(q, count, &mut self.scratch)?;
+                phase!(Scan);
                 if !set.replace(index, n, &self.scratch, limit) {
                     self.scratch = vec![];
                     fits = false;
                     break;
                 }
+                phase!(Patch);
             }
             if fits {
                 let patch = set.patch();
                 emit(&set.bytes, Some(patch))?;
+                phase!(Publish);
                 let n = set.total;
                 self.results.save(set, limit);
                 return Ok(n);
