@@ -257,6 +257,15 @@ fn main() -> io::Result<()> {
             | "prime"
             | "strict"
     ));
+    #[cfg(feature = "phases")]
+    let mixed = args[3] == "mixed";
+    #[cfg(feature = "phases")]
+    let pause = if mixed {
+        0
+    } else {
+        args[3].parse::<u64>().unwrap()
+    };
+    #[cfg(not(feature = "phases"))]
     let pause = args[3].parse::<u64>().unwrap();
     let limit = args
         .get(4)
@@ -368,7 +377,7 @@ fn main() -> io::Result<()> {
     if remote.is_some() {
         write!(
             bytes,
-            ",serial,saving,closed,applied,finished,client_start,client_end,submit,swapped,sleeping,sent,stage_end,observed,client_waited,client_cycles,finish_cycles,client_switches"
+            ",serial,saving,closed,applied,finished,client_start,client_end,submit,swapped,sleeping,sent,stage_end,observed,client_waited,client_cycles,finish_cycles,client_switches,cached,requested_ms"
         )?;
     } else {
         write!(
@@ -412,6 +421,13 @@ fn main() -> io::Result<()> {
         assert_eq!(data.len(), fields[8].parse::<usize>().unwrap());
         let before = engine.as_ref().map_or(0, |live| live.revision());
         out.clear();
+        #[cfg(feature = "phases")]
+        let pause = if mixed {
+            let cycle = [0, 2, 0, 8, 0, 32, 0, 64, 0, 250, 0, 0];
+            cycle[(round + 12) as usize % cycle.len()]
+        } else {
+            pause
+        };
         let sleep = Instant::now();
         if pause != 0 {
             thread::sleep(Duration::from_millis(pause));
@@ -465,6 +481,10 @@ fn main() -> io::Result<()> {
                 r.timing,
                 catalog::timeline::now(),
                 ipc::timing::submission(),
+                #[cfg(feature = "experimental-staging")]
+                r.channel.as_ref().unwrap().window_cached(),
+                #[cfg(not(feature = "experimental-staging"))]
+                false,
             )
         });
         #[cfg(feature = "phases")]
@@ -516,12 +536,12 @@ fn main() -> io::Result<()> {
             end.duration_since(saving).as_nanos()
         )?;
         #[cfg(feature = "phases")]
-        if let Some(([serial, applied, staged_cycles], finished, push)) = endpoint {
+        if let Some(([serial, applied, staged_cycles], finished, push, cached)) = endpoint {
             let initial = initial.unwrap();
             let last = last.unwrap();
             write!(
                 bytes,
-                ",{serial},{began},{closed},{applied},{finished},{cpu},{after},{},{},{},{},{},{},{},{},{},{}",
+                ",{serial},{began},{closed},{applied},{finished},{cpu},{after},{},{},{},{},{},{},{},{},{},{},{},{pause}",
                 push.begin,
                 push.end,
                 u8::from(push.sleeping),
@@ -531,7 +551,8 @@ fn main() -> io::Result<()> {
                 u8::from(push.parked),
                 last.cycles - initial.cycles,
                 last.cycles - staged_cycles,
-                last.switches.wrapping_sub(initial.switches)
+                last.switches.wrapping_sub(initial.switches),
+                u8::from(cached)
             )?;
         } else {
             write!(

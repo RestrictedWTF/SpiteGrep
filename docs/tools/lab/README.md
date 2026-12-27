@@ -1252,3 +1252,31 @@ $study = 'docs/research/b32/stores'
 python tools/lab/b32stores.py "$study/rotation"
 python tools/lab/b32stores.py "$study/release"
 ```
+
+## B32 recent output buffers
+
+Use the disposable trees and x86-64-v3 environment from the [store trial](#b32-speculative-and-final-stores). Run from the repository root. Prepare separate copies of the original 477ca34 client and host, the instrumented rotation client from 1c7c3ea with stores.diff and the adaptive client. For the original measured code, apply [policy.diff](../../research/b32/recency/policy.diff) with `git apply --unidiff-zero` to a clean 477ca34 checkout. Use the same compiler, options and paths for comparisons. Build with `cargo build --offline --locked --release --manifest-path tools/catalog/Cargo.toml --bin catalog --example edits`. Build diagnostics separately with `--features phases`. For the current adaptive client, add `--features experimental-staging` to its release build or use `--features phases,experimental-staging` for diagnostics. The feature is off by default. Keep all binaries for a capture unchanged. Use fresh output paths.
+
+The original [store comparison](../../research/b32/stores/README.md) supplies the warm and 250 ms endpoints. For a fresh study use the same rotation client and diagnostic control host for the endpoints and the intermediate pauses. ROTATION points to the directory containing that pair. ADAPT_PHASE points to the diagnostic adaptive client in examples alongside the same diagnostic control host at its parent. CONTROL and ADAPT point to ordinary release directories without instrumentation.
+
+```powershell
+$p = 'target/b32/recency'
+python tools/lab/b32stores.py "$p/endpoints" $ROTATION
+python tools/lab/b32recency.py "$p/gaps" "$p/endpoints" $ROTATION
+python tools/lab/b32recency.py "$p/mixed" $ADAPT_PHASE
+foreach ($mode in 'warm','idle') {
+    python tools/lab/b32pair.py "$p/release/$mode" $mode client-long "$CONTROL/catalog.exe" "$CONTROL/examples/edits.exe" "$ADAPT/examples/edits.exe"
+}
+python tools/lab/b32stores.py "$p/release"
+python tools/lab/b32frame.py "$p/verify" verify $ADAPT
+```
+
+The [analysis](b32recency.md) uses the existing rotation endpoint files for the published [measurements](../../research/b32/recency/README.md). To regenerate them with assertions enabled, run the following.
+
+```powershell
+$p = 'docs/research/b32/recency'
+python tools/lab/b32recency.py "$p/gaps" docs/research/b32/stores/rotation
+python tools/lab/b32recency.py "$p/mixed"
+python tools/lab/b32stores.py "$p/release"
+python tools/lab/b32frame.py "$p/verify"
+```

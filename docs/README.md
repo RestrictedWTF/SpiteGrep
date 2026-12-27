@@ -241,6 +241,7 @@
 - [Preparing the archive on wake](research/b32/gate/README.md), [paired runner](tools/lab/b32gate.md) and [commands](tools/lab/README.md#b32-parked-preparation)
 - [Request handoff](research/b32/handoff/README.md), [IPC clocks](crates/ipc/src/timing.md), [analysis](tools/lab/b32handoff.md) and [commands](tools/lab/README.md#b32-request-timing)
 - [Processor counters](tools/lab/b32cpu.md), [DPC analysis](tools/lab/b32dpc.md), [two independent hosts](tools/lab/b32duet.md) and [race commands](tools/lab/README.md#b32-independent-hosts)
+- [Recent output buffers](research/b32/recency/README.md), [pause and query transitions](tools/lab/b32recency.md) and [commands](tools/lab/README.md#b32-recent-output-buffers)
 - [Speculative and final stores](research/b32/stores/README.md), [copy policy rotation](tools/lab/b32stores.md) and [commands](tools/lab/README.md#b32-speculative-and-final-stores)
 - [Page order on wake](research/b32/wakerev/README.md), [deadline analysis](tools/lab/b32deadline.md) and [commands](tools/lab/README.md#b32-page-order-on-wake)
 - [Source and scratch prefetch](research/b32/buffers/README.md), [rotation schedule](tools/lab/b32buffers.md) and [commands](tools/lab/README.md#b32-source-and-scratch-prefetch)

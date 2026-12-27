@@ -25,3 +25,5 @@ The [page order comparison](../../research/b32/buffers/README.md#release-check) 
 The [wake-only experiment](../../research/b32/wakerev/README.md) adds paired warm and 250 ms idle trials under Order on wake. The viewer opens on the parked forward control. Select Reverse on wake for the candidate. These results come from regular release runs, separate from the instrumented page counts.
 
 [Client stores](../../research/b32/stores/README.md) shows the regular release client comparison with the same prime host. Streaming staging is the control. Cached staging uses ordinary AVX2 stores during speculative copying and leaves the final append loop unchanged. Choose the parked or warm run to inspect each tree and workload separately.
+
+The [buffer reuse study](../../research/b32/recency/README.md) adds the fixed-host comparison and a separate confirmation using the rebuilt service and client. The initial selection is the parked confirmation if present. The comparison table shows the signed difference to the other client only for the fixed-host runs.

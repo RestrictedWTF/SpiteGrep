@@ -8,7 +8,7 @@ from b29 import read
 from b32 import CASES, TREES, timing
 
 
-def join(folder, tree, *, guarded=False):
+def join(folder, tree, *, guarded=False, pause_ms=None):
     client = read(folder / f"{tree}.client.csv")
     host = read(folder / f"{tree}.host.csv")
     assert len(host) == len(client) + 21
@@ -35,7 +35,13 @@ def join(folder, tree, *, guarded=False):
             for k, v in (client_row | server).items()
             if v and k not in ("tree", "case", "arm")
         }
-        assert (r["idle_ns"] >= 249000000) == folder.name.startswith("idle")
+        if pause_ms == "mixed":
+            ms = r["requested_ms"]
+            assert ms == 0 or (ms > 0 and r["idle_ns"] >= (ms - 1) * 1_000_000)
+        elif pause_ms is None:
+            assert (r["idle_ns"] >= 249000000) == folder.name.startswith("idle")
+        else:
+            assert pause_ms > 0 and r["idle_ns"] >= (pause_ms - 1) * 1_000_000
         assert (
             r["saving"]
             <= r["closed"]

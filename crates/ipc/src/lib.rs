@@ -526,6 +526,8 @@ pub struct Channel {
     reader: BufReader<File>,
     region: Option<Region>,
     mailbox: Option<Mailbox>,
+    #[cfg(feature = "experimental-staging")]
+    window: lines::WindowHistory,
     buffer: Vec<u8>,
     split: bool,
     broken: bool,
@@ -558,10 +560,10 @@ pub fn append_slices(slices: [&[u8]; 2], output: &mut Vec<u8>) {
 }
 
 fn append(src: &[u8], output: &mut Vec<u8>) {
-    append_chunk::<16384>(src, output);
+    append_chunk::<16384, false>(src, output);
 }
 
-fn append_chunk<const THRESHOLD: usize>(src: &[u8], output: &mut Vec<u8>) {
+fn append_chunk<const THRESHOLD: usize, const CACHED: bool>(src: &[u8], output: &mut Vec<u8>) {
     let start = output.len();
     #[cfg(target_arch = "x86_64")]
     if src.len() >= THRESHOLD.max(256)
@@ -569,7 +571,7 @@ fn append_chunk<const THRESHOLD: usize>(src: &[u8], output: &mut Vec<u8>) {
         && std::is_x86_feature_detected!("avx2")
     {
         unsafe {
-            copy_large(src, output.as_mut_ptr().add(start));
+            copy_large::<CACHED>(src, output.as_mut_ptr().add(start));
             output.set_len(start + src.len());
         }
         return;
@@ -579,7 +581,7 @@ fn append_chunk<const THRESHOLD: usize>(src: &[u8], output: &mut Vec<u8>) {
 
 #[cfg(target_arch = "x86_64")]
 #[target_feature(enable = "avx2")]
-unsafe fn copy_large(src: &[u8], dest: *mut u8) {
+unsafe fn copy_large<const CACHED: bool>(src: &[u8], dest: *mut u8) {
     use std::arch::x86_64::*;
     unsafe {
         let mut offset = dest.align_offset(64);
@@ -592,14 +594,18 @@ unsafe fn copy_large(src: &[u8], dest: *mut u8) {
             }
             for i in 0..8 {
                 let at = offset + 32 * i;
-                _mm256_stream_si256(
-                    dest.add(at).cast(),
-                    _mm256_loadu_si256(src.as_ptr().add(at).cast()),
-                );
+                let value = _mm256_loadu_si256(src.as_ptr().add(at).cast());
+                if CACHED {
+                    _mm256_store_si256(dest.add(at).cast(), value);
+                } else {
+                    _mm256_stream_si256(dest.add(at).cast(), value);
+                }
             }
             offset += 256;
         }
-        _mm_sfence();
+        if !CACHED {
+            _mm_sfence();
+        }
         std::ptr::copy_nonoverlapping(
             src.as_ptr().add(offset),
             dest.add(offset),
@@ -664,6 +670,8 @@ impl Channel {
             } else {
                 None
             },
+            #[cfg(feature = "experimental-staging")]
+            window: lines::WindowHistory::default(),
             buffer: vec![],
             split: transport == "split-v1",
             broken: false,

@@ -95,3 +95,9 @@ Retain forward page order on both paths. In the [wake-only trial](../research/b3
 ## Stores during client staging
 
 The [four-policy comparison](../research/b32/stores/README.md) supports preserving streaming writes during final assembly. Cached writes during speculative staging helped warm replies. The longer release trial found increased p95 on the largest pattern on every tree after idle and fewer passing parked workloads. Keep the current client. Archive both experimental patches and treat the two timing regimes separately. The client must still own a fresh, contiguous answer on every request.
+
+## Recent output buffers
+
+Keep the saved index and the watcher integration. Leave streaming writes as the default for movable replies. The opt-in `experimental-staging` feature selects cached speculative writes on a recently reused output address. It changes no file reads, validation rules, transport fields or scheduler settings. The 600 µs cutoff matches the existing burst window. The [gap study](../research/b32/recency/README.md) does not establish an optimal cutoff.
+
+The adaptive client reduced the largest warm query's median across all 18 matched tree passes. It also wrote more speculative data that could not be retained. The [rebuilt run](../research/b32/recency/README.md#rebuilt-confirmation) passed eight warm workloads and three after 250 ms idle. The requirement of sub-100 µs p99 in every workload remains unmet.

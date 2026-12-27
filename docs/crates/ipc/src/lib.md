@@ -82,3 +82,9 @@ B32 also exports [PendingWindow and CompletedWindow](lines.md#owned-replies-with
 Listener::run_dispatch distinguishes Dispatch::Poll for an active wait, Dispatch::Wake for a watched event returned by the OS wait and Dispatch::Request for a submitted query. The existing run_interruptible adapter maps Poll and Wake to None. The interruption callback and reply sink keep their previous contract. A wake indicates how the callback was entered. More than one event may have completed by the time the callback drains the watcher.
 
 The optional [timing module](timing.md) exposes thread-local request measurements for diagnostic builds. It shares no data between processes.
+
+## Buffered result stores
+
+The private AVX2 append helper takes a compile-time store choice. Both loops align to 64 bytes, copy 256 bytes per iteration with unaligned source loads and prefetch the same source range. The streaming path issues an SFENCE after non-temporal writes. The cached path uses ordinary aligned stores. The 32-byte destinations stay aligned after the prefix. The fallback handles small inputs, insufficient spare capacity and CPUs without AVX2.
+
+Only builds with `experimental-staging` add a [history of recent staging](lines.md#recent-output-buffers) for movable outputs. The state is local to the client and adds no shared-memory fields. Generic byte appends and final result assembly retain their original store policy.

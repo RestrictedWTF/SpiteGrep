@@ -26,9 +26,9 @@ VOLUMES = (
 )
 
 
-def samples(path, tree, offset):
+def samples(path, tree, offset, *, pause_ms=None):
     assert all(r["arm"] == "prime" for r in read(path / f"{tree}.client.csv"))
-    for case, r in join(path, tree):
+    for case, r in join(path, tree, pause_ms=pause_ms):
         validate(r)
         n = r["serial"] - 1
         assert r["policy"] == (n + (n >> 2) + offset) % 4

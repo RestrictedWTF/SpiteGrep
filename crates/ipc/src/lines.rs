@@ -282,13 +282,13 @@ impl PendingCopy<'_> {
                 let kept = available.saturating_sub(at).min(data.len());
                 retained += kept;
                 if kept < data.len() {
-                    super::append_chunk::<2048>(&data[kept..], &mut bytes);
+                    super::append_chunk::<2048, false>(&data[kept..], &mut bytes);
                 }
             } else if end <= bytes.len() {
                 bytes[at..end].copy_from_slice(data);
             } else {
                 bytes.truncate(at);
-                super::append_chunk::<2048>(data, &mut bytes);
+                super::append_chunk::<2048, false>(data, &mut bytes);
             }
             at = end;
         }
@@ -303,7 +303,11 @@ impl PendingCopy<'_> {
 }
 
 impl Lines {
-    fn stage(&mut self, out: &mut Vec<u8>, waiting: &dyn Fn() -> bool) -> Option<u64> {
+    fn stage<const CACHED: bool>(
+        &mut self,
+        out: &mut Vec<u8>,
+        waiting: &dyn Fn() -> bool,
+    ) -> Option<u64> {
         if self.len < 4096 {
             return None;
         }
@@ -320,7 +324,7 @@ impl Lines {
                 if !waiting() {
                     return through;
                 }
-                super::append_chunk::<2048>(bytes, out);
+                super::append_chunk::<2048, CACHED>(bytes, out);
             }
         }
         through
@@ -397,7 +401,40 @@ impl PendingWindow<'_> {
     }
 }
 
+#[cfg(feature = "experimental-staging")]
+#[derive(Default)]
+pub(super) struct WindowHistory {
+    previous: Option<(usize, std::time::Instant)>,
+    #[cfg(feature = "timing")]
+    cached: bool,
+}
+
+#[cfg(feature = "experimental-staging")]
+impl WindowHistory {
+    fn record(&mut self, address: usize, now: std::time::Instant) -> bool {
+        let recent = self
+            .previous
+            .replace((address, now))
+            .is_some_and(|(prior, start)| {
+                prior == address
+                    && now
+                        .checked_duration_since(start)
+                        .is_some_and(|gap| gap < std::time::Duration::from_micros(600))
+            });
+        #[cfg(feature = "timing")]
+        {
+            self.cached = recent;
+        }
+        recent
+    }
+}
+
 impl Channel {
+    #[cfg(all(feature = "timing", feature = "experimental-staging"))]
+    pub fn window_cached(&self) -> bool {
+        self.window.cached
+    }
+
     pub fn stage_window<'a>(
         &mut self,
         pattern: &str,
@@ -406,6 +443,8 @@ impl Channel {
     ) -> io::Result<PendingWindow<'a>> {
         let mut padding = 0;
         let original = lines.len;
+        #[cfg(feature = "experimental-staging")]
+        let mut history = std::mem::take(&mut self.window);
         let mut through = None;
         output.clear();
         self.update(pattern, lines, |lines, waiting| {
@@ -413,8 +452,17 @@ impl Channel {
                 padding = 1024;
                 output.resize(padding, 0);
             }
-            through = lines.stage(&mut output, waiting);
+            #[cfg(feature = "experimental-staging")]
+            if history.record(output.as_ptr().addr(), std::time::Instant::now()) {
+                through = lines.stage::<true>(&mut output, waiting);
+                return;
+            }
+            through = lines.stage::<false>(&mut output, waiting);
         })?;
+        #[cfg(feature = "experimental-staging")]
+        {
+            self.window = history;
+        }
         Ok(PendingWindow {
             copy: PendingCopy {
                 lines,
@@ -434,7 +482,7 @@ impl Channel {
         output.clear();
         let mut through = None;
         self.update(pattern, lines, |lines, waiting| {
-            through = lines.stage(&mut output, waiting);
+            through = lines.stage::<false>(&mut output, waiting);
         })?;
         Ok(PendingCopy {
             lines,
@@ -588,7 +636,7 @@ mod tests {
         );
         lines.apply(0, &p, m).unwrap();
         let mut output = Vec::with_capacity(20000);
-        let through = lines.stage(&mut output, &|| true);
+        let through = lines.stage::<false>(&mut output, &|| true);
         let (p, m) = update_packet(
             2,
             false,
@@ -611,7 +659,7 @@ mod tests {
         let mut output = answer.bytes;
         output.fill(99);
         output.clear();
-        let through = lines.stage(&mut output, &|| false);
+        let through = lines.stage::<false>(&mut output, &|| false);
         let (p, m) = update_packet(3, false, &[(1, vec![])]);
         lines.apply(2, &p, m).unwrap();
         let answer = PendingCopy {
@@ -622,6 +670,43 @@ mod tests {
         .finish();
         assert_eq!((answer.staged, answer.retained), (0, 0));
         assert!(answer.bytes == [vec![2; 8999], vec![3; 4096]].concat());
+    }
+
+    #[cfg(feature = "experimental-staging")]
+    #[test]
+    fn cached_staging_requires_recent_reuse() {
+        use std::time::{Duration, Instant};
+        let mut history = WindowHistory::default();
+        let t = Instant::now();
+        let at = |n| t + Duration::from_micros(n);
+        assert!(!history.record(1, t));
+        assert!(history.record(1, at(599)));
+        assert!(!history.record(1, at(1199)));
+        assert!(!history.record(2, at(1200)));
+        assert!(history.record(2, at(1201)));
+        assert!(!history.record(2, at(250000)));
+        assert!(!history.record(2, t));
+    }
+
+    #[test]
+    fn cached_and_streaming_appends_match_at_every_alignment() {
+        let source: Vec<u8> = (0..8300).map(|i| (i % 251) as u8).collect();
+        let mut cached = Vec::with_capacity(source.len());
+        let mut streamed = Vec::with_capacity(source.len());
+        for start in 0..64 {
+            for len in [0, 1, 2047, 2048, 2049, 2303, 2304, 2305, 8191, 8192, 8193] {
+                let input = &source[63 - start..][..len];
+                cached.clear();
+                streamed.clear();
+                cached.resize(start, 0xbd);
+                streamed.resize(start, 0xbd);
+                crate::append_chunk::<2048, true>(input, &mut cached);
+                crate::append_chunk::<2048, false>(input, &mut streamed);
+                assert_eq!(cached, streamed);
+                assert_eq!(&cached[..start], &[0xbd; 64][..start]);
+                assert_eq!(&cached[start..], input);
+            }
+        }
     }
 
     #[test]
@@ -658,7 +743,7 @@ mod tests {
                 scratch.fill(0xab);
                 scratch.clear();
                 let left = Cell::new((i as usize * 11) % 107);
-                let through = lines.stage(&mut scratch, &|| {
+                let through = lines.stage::<false>(&mut scratch, &|| {
                     let n = left.get();
                     left.set(n.saturating_sub(1));
                     n != 0
@@ -705,11 +790,12 @@ mod tests {
                 let mut output = Vec::with_capacity(70000);
                 output.resize(1024, 0xa5);
                 let left = Cell::new(steps);
-                let through = lines.stage(&mut output, &|| {
-                    let n = left.get();
-                    left.set(n - 1);
-                    n > 0
-                });
+                let through =
+                    lines.stage::<{ cfg!(feature = "experimental-staging") }>(&mut output, &|| {
+                        let n = left.get();
+                        left.set(n - 1);
+                        n > 0
+                    });
                 let next = 2048usize.checked_add_signed(shift).unwrap();
                 let (p, m) = update_packet(2, false, &[(1, vec![4; next])]);
                 lines.apply(1, &p, m).unwrap();
@@ -777,11 +863,14 @@ mod tests {
                 let original = lines.len();
                 scratch.resize(1024, 0xff);
                 let remaining = Cell::new((i * 23) % 133);
-                let through = lines.stage(&mut scratch, &|| {
-                    let n = remaining.get();
-                    remaining.set(n.saturating_sub(1));
-                    n > 0
-                });
+                let through = lines.stage::<{ cfg!(feature = "experimental-staging") }>(
+                    &mut scratch,
+                    &|| {
+                        let n = remaining.get();
+                        remaining.set(n.saturating_sub(1));
+                        n > 0
+                    },
+                );
                 let (p, m) = update_packet(i, reset, &records);
                 lines.apply(i - 1, &p, m).unwrap();
                 let answer = PendingWindow {

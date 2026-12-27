@@ -74,6 +74,8 @@ Measure the cost of compiling two literal alternatives, rerun the same distinct 
 
 ## B32 · Saved occurrence tables and watched edits
 
+**Wrapped up with the latency target open.** The catalog can reopen persisted postings and refresh its live overlay from filesystem events. The [adaptive copy experiment](../research/b32/recency/README.md#rebuilt-confirmation) remains opt-in. The rebuilt service passed 8/9 warm and 3/9 parked workloads. Keep streaming writes as the default. The study notes below record the sequence of experiments.
+
 Open validated arrays directly, reconcile edits made offline and consume filesystem events on demand. Measure reconstruction, uncached lookup and explicitly tracked results separately. See the [decision](../decisions/0032-postings.md) and [report](../research/b32/README.md).
 
 The [B32 dispatch comparison](../research/b32/dispatch/README.md) follows notifications through the caller's complete private copy using one Windows clock. Keep the post-close timer alongside the time from the start of the save.
@@ -108,4 +110,4 @@ The [write hint trial](../research/b32/intent/README.md) did not shorten large t
 
 The [buffer experiment](../research/b32/buffers/README.md) confirmed that prefetching both inputs helps large edits. Forward and reverse differ on the warm path. The [wake-only test](../research/b32/wakerev/README.md) retained all nine warm passes but missed five parked workloads and raised all three parked resize p99s. Keep forward order. Next, isolate speculative client writes from final assembly with one fixed host. Compare the current streaming stores with cached writes and measure how many staged bytes survive a shift. Retain a tiny reply control, a complete fresh copy on every call and both clocks.
 
-The [client store trials](../research/b32/stores/README.md) found a consistent warm median gain for the largest answer, but cached staging increased its parked misses. Test an adaptive policy against the same independent host. Include intermediate idle periods and output reuse across changing queries before choosing a rule. Keep exact first replies, a complete copy and the separate save-through-reply clock.
+The [client store trials](../research/b32/stores/README.md) found a consistent warm median gain for the largest answer, but cached staging increased its parked misses. The [recency study](../research/b32/recency/README.md) tested intermediate pauses, changing queries and output reuse against a fixed host, then repeated the measurement with both programs rebuilt.

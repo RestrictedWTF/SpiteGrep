@@ -42,11 +42,12 @@ def collect(root, release):
     rotate(root, release, "SPITE_HINT_PASS", samples)
 
 
-def rotate(root, release, variable, inspect):
+def rotate(root, release, variable, inspect, *, pauses=(0, 250)):
     root.mkdir(parents=True)
     capture(root / "cpus.csv")
     programs(root, release)
-    for mode in ("warm", "idle"):
+    for pause in pauses:
+        mode = {0: "warm", 250: "idle"}.get(pause, f"ms{pause}_")
         for offset in range(4):
             path = root / f"{mode}{offset}trace"
             path.mkdir()
@@ -63,15 +64,17 @@ def rotate(root, release, variable, inspect):
                             release / "examples/edits.exe",
                             tree,
                             "prime",
-                            *(("250", "36") if mode == "idle" else ("0", "120")),
+                            str(pause),
+                            "36" if pause else "120",
                         ],
                         check=True,
                         stdout=f,
                         timeout=125,
                         env=env,
                     )
-                rows = list(inspect(path, tree, offset))
-                assert len(rows) == (216 if mode == "idle" else 720)
+                options = {} if pause in (0, 250) else {"pause_ms": pause}
+                rows = list(inspect(path, tree, offset, **options))
+                assert len(rows) == (216 if pause else 720)
                 print(
                     mode,
                     offset,

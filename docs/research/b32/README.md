@@ -1,5 +1,7 @@
 # B32 · Reopening saved occurrences and watching edits
 
+**B32 outcome.** The optional catalog now reopens saved occurrence tables and updates a live overlay through filesystem notifications. On warm files, opening through the first large reply was [9.25–10.71× faster](#opening-the-same-source-generation) than rebuilding. The [final adaptive client experiment](recency/README.md#rebuilt-confirmation) reached 80.7 µs pooled p99 warm and 106.5 µs after 250 ms idle. Only 8/9 warm and 3/9 parked workloads passed. The 100 µs target across all nine remains open. Adaptive staging is opt-in and streaming remains the default.
+
 Intel Core i7-14650HX, Windows 10 Pro 19045, High performance, x86-64-v3 release. The process could use all 24 logical processors at normal priority. No priority changes, affinity restrictions, editor hints or scheduled keepalives. The overlap transport spends CPU time polling before parking. Its [mailbox](../../../crates/ipc/src/mailbox.rs) budgets 600 µs for the next request after a reply, 300 µs after a useful directory wake and 160 µs for the client waiting on the answer after staging. These are polling budgets, not bounds on elapsed time. This experiment uses the optional catalog. It leaves normal CLI search and SDK sessions independent.
 
 [Storage decision](../../decisions/0032-postings.md) · [Reproduction](../../tools/lab/README.md#b32) · [User guide](../../../tools/catalog/README.md#save-the-occurrence-index) · [Analysis](../../tools/lab/b32.md)

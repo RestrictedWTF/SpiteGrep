@@ -122,3 +122,13 @@ Use the ordinary serve command without a final option for editors that replace f
 ### Optional preparation on wake
 
 Run `catalog.exe serve SOURCE POSTINGS ROOT NAME prime` with the same client and storage requirements as `signal`. When the host wakes for a single eligible change it can query metadata on the saved source archive before the client requests the next answer. The result of this query never replaces a live read. A synchronous query can finish after the save and delay a waiting client. See the [paired experiments](../../docs/research/b32/gate/README.md) before enabling this mode. Prefer ordinary serve for atomic saves or exclusive opens.
+
+## Experimental client staging
+
+The default movable-output client uses streaming stores for eligible vector copies. To try the [B32 experiment](../../docs/research/b32/recency/README.md), build from the repository root with the lab's x86-64-v3 settings.
+
+```powershell
+cargo build --locked --release --manifest-path tools/catalog/Cargo.toml --features experimental-staging --bin catalog --example edits
+```
+
+This enables the IPC crate's feature of the same name. During speculative staging, the client uses cached AVX2 writes when the same output address returns within 600 µs. It still produces a fresh private answer. Fixed-start copies, final assembly and the search service retain their existing policies. Omit the feature to build the default client. See the [lab guide](../../docs/tools/lab/README.md#b32-recent-output-buffers) for diagnostic and comparison runs.

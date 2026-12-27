@@ -107,3 +107,11 @@ Each Lines value can reuse the allocation for one blocks-v1 request. Rebuild the
 When the connection already owns this state, avoid incrementing and decrementing its shared identity's reference count. On a new channel the version sent must be zero. Install a new identity only after the reply passes validation. The regression uses two connections, a maximum-width version, a rejected newline, reuse with a shorter pattern, an 8 KiB pipe request and a subsequent short request.
 
 The [paired experiment](../../../research/b32/frame/README.md) separates pre-submission timing from complete replies.
+
+## Recent output buffers
+
+Without `experimental-staging`, the client keeps using streaming stores for eligible appends and stores no history. With the feature enabled, when the mailbox allows preparation, stage_window records the cleared output address and a monotonic timestamp on the channel. A repeated address with a gap strictly below 600 µs selects cached stores during speculative staging. This can happen across different query objects on the same channel. The first request, a new address, a longer gap or a clock regression selects the original streaming policy. A failed update discards the history. Enabling `timing` alongside `experimental-staging` exposes the choice through window_cached.
+
+The stored integer is only a hint. It is never dereferenced. Even a newly allocated buffer at the same address still starts empty, and the previous reply cannot supply unverified bytes. The 512 KiB staging cap, interruption check, page offsets and final copy are unchanged. Fixed-start stage_copy retains streaming writes. The [comparison](../../../research/b32/recency/README.md) separates timing after idle from warm bursts.
+
+Tests compare both kernels byte for byte across all 64 destination alignments near the vector threshold and 8 KiB boundary. The history test covers exact expiry, address changes and backwards time. The existing movable-output tests exercise the cached branch, including offsets, multiple changes and resets.

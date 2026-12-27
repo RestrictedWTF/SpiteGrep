@@ -1,0 +1,192 @@
+diff --git a/crates/ipc/src/lib.rs b/crates/ipc/src/lib.rs
+index 9f7fd87..daa8136 100644
+--- a/crates/ipc/src/lib.rs
++++ b/crates/ipc/src/lib.rs
+@@ -528,0 +529 @@ pub struct Channel {
++    window: lines::WindowHistory,
+@@ -561 +562 @@ fn append(src: &[u8], output: &mut Vec<u8>) {
+-    append_chunk::<16384>(src, output);
++    append_chunk::<16384, false>(src, output);
+@@ -564 +565 @@ fn append(src: &[u8], output: &mut Vec<u8>) {
+-fn append_chunk<const THRESHOLD: usize>(src: &[u8], output: &mut Vec<u8>) {
++fn append_chunk<const THRESHOLD: usize, const CACHED: bool>(src: &[u8], output: &mut Vec<u8>) {
+@@ -572 +573 @@ fn append_chunk<const THRESHOLD: usize>(src: &[u8], output: &mut Vec<u8>) {
+-            copy_large(src, output.as_mut_ptr().add(start));
++            copy_large::<CACHED>(src, output.as_mut_ptr().add(start));
+@@ -582 +583 @@ fn append_chunk<const THRESHOLD: usize>(src: &[u8], output: &mut Vec<u8>) {
+-unsafe fn copy_large(src: &[u8], dest: *mut u8) {
++unsafe fn copy_large<const CACHED: bool>(src: &[u8], dest: *mut u8) {
+@@ -595,4 +596,6 @@ unsafe fn copy_large(src: &[u8], dest: *mut u8) {
+-                _mm256_stream_si256(
+-                    dest.add(at).cast(),
+-                    _mm256_loadu_si256(src.as_ptr().add(at).cast()),
+-                );
++                let value = _mm256_loadu_si256(src.as_ptr().add(at).cast());
++                if CACHED {
++                    _mm256_store_si256(dest.add(at).cast(), value);
++                } else {
++                    _mm256_stream_si256(dest.add(at).cast(), value);
++                }
+@@ -602 +605,3 @@ unsafe fn copy_large(src: &[u8], dest: *mut u8) {
+-        _mm_sfence();
++        if !CACHED {
++            _mm_sfence();
++        }
+@@ -666,0 +672 @@ impl Channel {
++            window: lines::WindowHistory::default(),
+diff --git a/crates/ipc/src/lines.rs b/crates/ipc/src/lines.rs
+index e039358..21b36f0 100644
+--- a/crates/ipc/src/lines.rs
++++ b/crates/ipc/src/lines.rs
+@@ -285 +285 @@ impl PendingCopy<'_> {
+-                    super::append_chunk::<2048>(&data[kept..], &mut bytes);
++                    super::append_chunk::<2048, false>(&data[kept..], &mut bytes);
+@@ -291 +291 @@ impl PendingCopy<'_> {
+-                super::append_chunk::<2048>(data, &mut bytes);
++                super::append_chunk::<2048, false>(data, &mut bytes);
+@@ -306 +306,5 @@ impl Lines {
+-    fn stage(&mut self, out: &mut Vec<u8>, waiting: &dyn Fn() -> bool) -> Option<u64> {
++    fn stage<const CACHED: bool>(
++        &mut self,
++        out: &mut Vec<u8>,
++        waiting: &dyn Fn() -> bool,
++    ) -> Option<u64> {
+@@ -323 +327 @@ impl Lines {
+-                super::append_chunk::<2048>(bytes, out);
++                super::append_chunk::<2048, CACHED>(bytes, out);
+@@ -399,0 +404,26 @@ impl PendingWindow<'_> {
++#[derive(Default)]
++pub(super) struct WindowHistory {
++    previous: Option<(usize, std::time::Instant)>,
++    #[cfg(feature = "timing")]
++    cached: bool,
++}
++
++impl WindowHistory {
++    fn record(&mut self, address: usize, now: std::time::Instant) -> bool {
++        let recent = self
++            .previous
++            .replace((address, now))
++            .is_some_and(|(prior, start)| {
++                prior == address
++                    && now
++                        .checked_duration_since(start)
++                        .is_some_and(|gap| gap < std::time::Duration::from_micros(600))
++            });
++        #[cfg(feature = "timing")]
++        {
++            self.cached = recent;
++        }
++        recent
++    }
++}
++
+@@ -400,0 +431,5 @@ impl Channel {
++    #[cfg(feature = "timing")]
++    pub fn window_cached(&self) -> bool {
++        self.window.cached
++    }
++
+@@ -408,0 +444 @@ impl Channel {
++        let mut history = std::mem::take(&mut self.window);
+@@ -416 +452,5 @@ impl Channel {
+-            through = lines.stage(&mut output, waiting);
++            through = if history.record(output.as_ptr().addr(), std::time::Instant::now()) {
++                lines.stage::<true>(&mut output, waiting)
++            } else {
++                lines.stage::<false>(&mut output, waiting)
++            };
+@@ -417,0 +458 @@ impl Channel {
++        self.window = history;
+@@ -437 +478 @@ impl Channel {
+-            through = lines.stage(&mut output, waiting);
++            through = lines.stage::<false>(&mut output, waiting);
+@@ -591 +632 @@ mod tests {
+-        let through = lines.stage(&mut output, &|| true);
++        let through = lines.stage::<false>(&mut output, &|| true);
+@@ -614 +655 @@ mod tests {
+-        let through = lines.stage(&mut output, &|| false);
++        let through = lines.stage::<false>(&mut output, &|| false);
+@@ -626,0 +668,36 @@ mod tests {
++    #[test]
++    fn cached_staging_requires_recent_reuse() {
++        use std::time::{Duration, Instant};
++        let mut history = WindowHistory::default();
++        let t = Instant::now();
++        let at = |n| t + Duration::from_micros(n);
++        assert!(!history.record(1, t));
++        assert!(history.record(1, at(599)));
++        assert!(!history.record(1, at(1199)));
++        assert!(!history.record(2, at(1200)));
++        assert!(history.record(2, at(1201)));
++        assert!(!history.record(2, at(250000)));
++        assert!(!history.record(2, t));
++    }
++
++    #[test]
++    fn cached_and_streaming_appends_match_at_every_alignment() {
++        let source: Vec<u8> = (0..8300).map(|i| (i % 251) as u8).collect();
++        let mut cached = Vec::with_capacity(source.len());
++        let mut streamed = Vec::with_capacity(source.len());
++        for start in 0..64 {
++            for len in [0, 1, 2047, 2048, 2049, 2303, 2304, 2305, 8191, 8192, 8193] {
++                let input = &source[63 - start..][..len];
++                cached.clear();
++                streamed.clear();
++                cached.resize(start, 0xbd);
++                streamed.resize(start, 0xbd);
++                crate::append_chunk::<2048, true>(input, &mut cached);
++                crate::append_chunk::<2048, false>(input, &mut streamed);
++                assert_eq!(cached, streamed);
++                assert_eq!(&cached[..start], &[0xbd; 64][..start]);
++                assert_eq!(&cached[start..], input);
++            }
++        }
++    }
++
+@@ -661 +738 @@ mod tests {
+-                let through = lines.stage(&mut scratch, &|| {
++                let through = lines.stage::<false>(&mut scratch, &|| {
+@@ -708 +785 @@ mod tests {
+-                let through = lines.stage(&mut output, &|| {
++                let through = lines.stage::<true>(&mut output, &|| {
+@@ -780 +857 @@ mod tests {
+-                let through = lines.stage(&mut scratch, &|| {
++                let through = lines.stage::<true>(&mut scratch, &|| {
+diff --git a/tools/catalog/examples/edits.rs b/tools/catalog/examples/edits.rs
+index b651b16..c85ada0 100644
+--- a/tools/catalog/examples/edits.rs
++++ b/tools/catalog/examples/edits.rs
+@@ -259,0 +260,9 @@ fn main() -> io::Result<()> {
++    #[cfg(feature = "phases")]
++    let mixed = args[3] == "mixed";
++    #[cfg(feature = "phases")]
++    let pause = if mixed {
++        0
++    } else {
++        args[3].parse::<u64>().unwrap()
++    };
++    #[cfg(not(feature = "phases"))]
+@@ -371 +380 @@ fn main() -> io::Result<()> {
+-            ",serial,saving,closed,applied,finished,client_start,client_end,submit,swapped,sleeping,sent,stage_end,observed,client_waited,client_cycles,finish_cycles,client_switches"
++            ",serial,saving,closed,applied,finished,client_start,client_end,submit,swapped,sleeping,sent,stage_end,observed,client_waited,client_cycles,finish_cycles,client_switches,cached,requested_ms"
+@@ -414,0 +424,7 @@ fn main() -> io::Result<()> {
++        #[cfg(feature = "phases")]
++        let pause = if mixed {
++            let cycle = [0, 2, 0, 8, 0, 32, 0, 64, 0, 250, 0, 0];
++            cycle[(round + 12) as usize % cycle.len()]
++        } else {
++            pause
++        };
+@@ -467,0 +484 @@ fn main() -> io::Result<()> {
++                r.channel.as_ref().unwrap().window_cached(),
+@@ -519 +536 @@ fn main() -> io::Result<()> {
+-        if let Some(([serial, applied, staged_cycles], finished, push)) = endpoint {
++        if let Some(([serial, applied, staged_cycles], finished, push, cached)) = endpoint {
+@@ -524 +541 @@ fn main() -> io::Result<()> {
+-                ",{serial},{began},{closed},{applied},{finished},{cpu},{after},{},{},{},{},{},{},{},{},{},{}",
++                ",{serial},{began},{closed},{applied},{finished},{cpu},{after},{},{},{},{},{},{},{},{},{},{},{},{pause}",
+@@ -534 +551,2 @@ fn main() -> io::Result<()> {
+-                last.switches.wrapping_sub(initial.switches)
++                last.switches.wrapping_sub(initial.switches),
++                u8::from(cached)

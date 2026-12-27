@@ -11,3 +11,5 @@ Run 120 rounds per seed and workload when warm and 36 after idle. Check query, f
 - paired.csv records the median of signed differences for the same edit across policies. Same class groups only pairs with equal client endpoint efficiency classes. Endpoints cannot prove placement during an entire request. All rows remain in the full results.
 
 On the regular release directory, recheck the [fixed-host pairs](b32pair.md), extended schedule and matching binaries across warm and parked runs. Write passes.csv with each tree and pass separate. Position is the planned execution order within a pair. For volumes.csv, sum client bytes across trees. Logical writes equal staged plus remaining, or equivalently output plus replaced. The tiny control has zero staged bytes. These values exclude the page cache, metadata, padding, reallocation and hardware effects.
+
+The optional pause_ms argument forwards the requested intermediate pause to [the trace join](b32trace.md). The original warm and 250 ms captures retain their existing checks.
